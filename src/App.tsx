@@ -128,6 +128,7 @@ const MainAppContent: React.FC = () => {
     activeRole,
     setActiveRole,
     hasSigarProfile,
+    activeInstitution,
     setActiveInstitution,
     logout,
     themeMode
@@ -174,30 +175,29 @@ const MainAppContent: React.FC = () => {
 
     return (
       <div className={`min-h-screen flex flex-col items-center justify-center p-6 text-center select-none ${
-        themeMode === 'branco' ? 'bg-white text-slate-900' : 'bg-slate-950 text-slate-100'
+        themeMode === 'branco' ? 'bg-[#F7F8FA] text-slate-900' : 'bg-[#0B1120] text-slate-100'
       }`}>
-        <div className="relative mb-6">
-          <div className={`w-16 h-16 rounded-3xl flex items-center justify-center ${
-            themeMode === 'branco' 
-              ? 'bg-sky-50 border border-sky-200' 
-              : 'bg-sky-500/10 border border-sky-500/30'
+        <div className="mb-5">
+          <div className={`w-14 h-14 rounded-2xl flex items-center justify-center border ${
+            themeMode === 'branco'
+              ? 'bg-white border-slate-200 shadow-xs'
+              : 'bg-slate-900 border-slate-800'
           }`}>
-            <Loader2 className={`w-8 h-8 animate-spin ${themeMode === 'branco' ? 'text-sky-600' : 'text-sky-400'}`} />
+            <Loader2 className={`w-7 h-7 animate-spin ${themeMode === 'branco' ? 'text-blue-700' : 'text-blue-400'}`} />
           </div>
-          <Sparkles className="w-4 h-4 text-emerald-500 absolute -top-1 -right-1 animate-pulse" />
         </div>
 
-        <h2 className={`text-xl font-bold tracking-tight ${themeMode === 'branco' ? 'text-slate-900' : 'text-white'}`}>
+        <h2 className={`text-lg font-bold tracking-tight ${themeMode === 'branco' ? 'text-slate-900' : 'text-white'}`}>
           {loadingMessage}
         </h2>
-        <p className={`text-xs mt-1.5 font-mono ${themeMode === 'branco' ? 'text-slate-500' : 'text-slate-400'}`}>
-          SIGAR PRO • Comunicação Segura com o Firestore
+        <p className={`text-xs mt-1.5 ${themeMode === 'branco' ? 'text-slate-500' : 'text-slate-400'}`}>
+          SIGAR PRO · Autenticação Institucional
         </p>
 
-        <div className={`w-48 h-1.5 rounded-full mt-6 overflow-hidden border ${
-          themeMode === 'branco' ? 'bg-slate-100 border-slate-200' : 'bg-slate-900 border-slate-800'
+        <div className={`w-48 h-1 rounded-full mt-5 overflow-hidden ${
+          themeMode === 'branco' ? 'bg-slate-200' : 'bg-slate-800'
         }`}>
-          <div className="bg-gradient-to-r from-sky-500 to-emerald-500 h-full w-2/3 animate-pulse rounded-full" />
+          <div className="bg-blue-700 h-full w-2/3 rounded-full" />
         </div>
       </div>
     );
@@ -269,8 +269,8 @@ const MainAppContent: React.FC = () => {
   // If the user is browsing the Public Portal (PARTE 3 - ZERO DADOS PRIVADOS)
   if (currentRoute === 'public_portal') {
     return (
-      <div className={`min-h-screen flex flex-col font-sans selection:bg-blue-600 selection:text-white ${
-        themeMode === 'branco' ? 'bg-white text-slate-900' : 'bg-slate-950 text-slate-100'
+      <div className={`min-h-screen flex flex-col font-sans selection:bg-blue-700 selection:text-white ${
+        themeMode === 'branco' ? 'bg-[#F7F8FA] text-slate-900' : 'bg-[#0B1120] text-slate-100'
       }`}>
         {/* Public Top Navbar strictly conforming to PARTE 3 */}
         <Navbar
@@ -314,7 +314,6 @@ const MainAppContent: React.FC = () => {
   }
 
   // Back-office Management & Enterprise Modules
-  const { activeInstitution } = useApp();
   const renderActiveView = () => {
     // If authenticated user does not have a SIGAR profile assigned yet
     if (firebaseUser && hasSigarProfile === false) {
@@ -563,8 +562,8 @@ const MainAppContent: React.FC = () => {
   };
 
   return (
-    <div className={`min-h-screen flex font-sans selection:bg-blue-600 selection:text-white ${
-      themeMode === 'branco' ? 'bg-slate-50 text-slate-900' : 'bg-[#090d16] text-slate-100'
+    <div className={`min-h-screen flex font-sans selection:bg-blue-700 selection:text-white ${
+      themeMode === 'branco' ? 'bg-[#F7F8FA] text-slate-900' : 'bg-[#0B1120] text-slate-100'
     }`}>
       {/* Enterprise Left Sidebar */}
       <Sidebar
@@ -582,7 +581,7 @@ const MainAppContent: React.FC = () => {
 
         {/* Dynamic Route View (with safe bottom padding for MobileBottomNav) */}
         <main className={`flex-1 overflow-y-auto pb-20 lg:pb-6 ${
-          themeMode === 'branco' ? 'bg-slate-50 text-slate-900' : 'bg-[#090d16] text-slate-100'
+          themeMode === 'branco' ? 'bg-[#F7F8FA] text-slate-900' : 'bg-[#0B1120] text-slate-100'
         }`}>
           {renderActiveView()}
         </main>

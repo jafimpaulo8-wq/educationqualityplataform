@@ -174,7 +174,7 @@ export const ROUTE_POLICIES: Partial<Record<AppRoute, RouteSecurityPolicy>> = {
     category: 'Direção'
   },
   configuracoes_instituicao: {
-    allowedRoles: ['SUPER_ADMIN', 'ADMIN_INSTITUICAO', 'DIRETOR'],
+    allowedRoles: ['SUPER_ADMIN', 'ADMIN_INSTITUICAO', 'DIRETOR', 'SECRETARIA'],
     title: 'Configurações da Instituição',
     category: 'Direção'
   },

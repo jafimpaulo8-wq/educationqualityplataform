@@ -1,33 +1,34 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   --mtw-primary: #1E40AF;
   --mtw-primary-dark: #0A1220;
   --mtw-secondary: #2563EB;
-  --mtw-accent: #3B82F6;
-  --mtw-background: #F1F5F9;
+  --mtw-accent: #1D4ED8;
+  --mtw-background: #F7F8FA;
   --mtw-surface: #FFFFFF;
-  --mtw-surface-dark: #09121F;
+  --mtw-surface-dark: #0F172A;
   --mtw-text: #0F172A;
-  --mtw-text-muted: #64748B;
-  --mtw-border: #E2E8F0;
+  --mtw-text-muted: #475569;
+  --mtw-border: #DCE3EC;
   --mtw-border-dark: #1E293B;
-  --mtw-success: #10B981;
-  --mtw-warning: #F59E0B;
-  --mtw-danger: #EF4444;
+  --mtw-success: #059669;
+  --mtw-warning: #D97706;
+  --mtw-danger: #DC2626;
 
-  /* SIGAR PRO Unified Theme Variables Defaults */
-  --theme-bg: #090D16;
-  --theme-card: #0F172A;
-  --theme-border: #1E293B;
-  --theme-text: #F8FAFC;
-  --theme-text-muted: #94A3B8;
-  --theme-accent: #3B82F6;
-  --theme-accent-hover: #2563EB;
+  /* SIGAR PRO Unified Institutional Theme Defaults */
+  --theme-bg: #F7F8FA;
+  --theme-card: #FFFFFF;
+  --theme-border: #DCE3EC;
+  --theme-text: #0F172A;
+  --theme-text-muted: #475569;
+  --theme-accent: #1E40AF;
+  --theme-accent-hover: #1E3A8A;
   --theme-accent-text: #FFFFFF;
-  --theme-success: #10B981;
-  --theme-error: #EF4444;
-  --theme-warning: #F59E0B;
+  --theme-success: #059669;
+  --theme-error: #DC2626;
+  --theme-warning: #D97706;
   --theme-info: #0284C7;
 }
 
@@ -36,17 +37,17 @@
     scroll-behavior: smooth;
   }
   body {
-    background-color: var(--theme-bg, #090d16);
-    color: var(--theme-text, #f8fafc);
+    background-color: var(--theme-bg, #F7F8FA);
+    color: var(--theme-text, #0F172A);
     transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
   }
   body.light {
-    background-color: var(--theme-bg, #f4f6fa);
-    color: var(--theme-text, #111827);
+    background-color: var(--theme-bg, #F7F8FA);
+    color: var(--theme-text, #0F172A);
   }
   body.dark {
-    background-color: var(--theme-bg, #090d16);
-    color: var(--theme-text, #f8fafc);
+    background-color: var(--theme-bg, #0B1120);
+    color: var(--theme-text, #F8FAFC);
   }
 }
 

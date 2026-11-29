@@ -764,15 +764,80 @@ export function validateCourseApplicationServerPayload(
   return { ok: true, clean };
 }
 
+export function normalizeSlugServer(rawSlug: unknown): string {
+  if (typeof rawSlug !== 'string') return '';
+  let decoded = rawSlug;
+  try {
+    decoded = decodeURIComponent(rawSlug);
+  } catch {
+    decoded = rawSlug;
+  }
+  return decoded
+    .trim()
+    .toLowerCase()
+    .replace(/\?.*$/, '')
+    .replace(/^[#/]+|[#/]+$/g, '')
+    .replace(/[^a-z0-9-_]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+const SAFE_DATA_IMAGE_SERVER_RE =
+  /^data:image\/(png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon|svg\+xml)(;charset=[^;,]+)?(;base64)?,(.+)$/i;
+
+export function sanitizePublicImageUrlServer(
+  rawValue: unknown,
+  maxBytes: number
+): string | undefined {
+  if (typeof rawValue !== 'string') return undefined;
+  const trimmed = rawValue.trim();
+  if (!trimmed) return undefined;
+  const byteSize = Buffer.byteLength(trimmed, 'utf8');
+  if (/^https?:\/\//i.test(trimmed)) {
+    return byteSize <= 2048 ? trimmed : undefined;
+  }
+  const match = SAFE_DATA_IMAGE_SERVER_RE.exec(trimmed);
+  if (!match) return undefined;
+  if (match[1].toLowerCase() === 'svg+xml') {
+    let svgText = match[4] || '';
+    if (match[3]) {
+      try {
+        svgText = Buffer.from(svgText, 'base64').toString('utf8');
+      } catch {
+        return undefined;
+      }
+    } else {
+      try {
+        svgText = decodeURIComponent(svgText);
+      } catch {
+        // keep raw
+      }
+    }
+    const lower = svgText.toLowerCase();
+    if (
+      lower.includes('<script') ||
+      lower.includes('javascript:') ||
+      lower.includes('<foreignobject') ||
+      /\son[a-z]+\s*=/i.test(lower)
+    ) {
+      return undefined;
+    }
+  }
+  return byteSize <= maxBytes ? trimmed : undefined;
+}
+
 export function sanitizePublicInstitutionServerPayload(
   raw: Record<string, any>,
   slug: string,
   institutionId: string
 ): Record<string, any> {
-  const safeStr = (v: unknown, max = 500) => (typeof v === 'string' ? v.slice(0, max) : undefined);
-  const safeStrArr = (arr: unknown, maxItems: number) =>
+  const safeStr = (v: unknown, max = 500) => (typeof v === 'string' ? v.trim().slice(0, max) : undefined);
+  const safeStrArr = (arr: unknown, maxItems: number, maxLen = 200) =>
     Array.isArray(arr)
-      ? arr.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, maxItems)
+      ? arr
+          .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+          .map((x) => x.trim().slice(0, maxLen))
+          .slice(0, maxItems)
       : [];
 
   const allowedReqStatus = (v: unknown, fallback = 'opcional') =>
@@ -804,13 +869,14 @@ export function sanitizePublicInstitutionServerPayload(
         .filter((q: any) => q && typeof q === 'object')
         .slice(0, 25)
         .map((q: any) => ({
-          id: String(q.id || ''),
-          question: String(q.question || ''),
+          id: String(q.id || '').trim().slice(0, 80),
+          question: String(q.question || '').trim().slice(0, 400),
           type: q.type === 'select' || q.type === 'boolean' ? q.type : 'text',
-          ...(Array.isArray(q.options) ? { options: safeStrArr(q.options, 15) } : {}),
+          ...(Array.isArray(q.options) ? { options: safeStrArr(q.options, 15, 160) } : {}),
           required: Boolean(q.required),
           ...(q.active !== undefined ? { active: Boolean(q.active) } : {})
         }))
+        .filter((q: any) => q.id.length > 0 && q.question.length > 0)
     : [];
 
   const allowedRegimes = new Set([
@@ -821,20 +887,21 @@ export function sanitizePublicInstitutionServerPayload(
         .filter((c: any) => c && typeof c === 'object')
         .slice(0, 40)
         .map((c: any) => ({
-          courseId: String(c.courseId || ''),
-          courseName: String(c.courseName || ''),
-          ...(typeof c.category === 'string' ? { category: c.category } : {}),
+          courseId: String(c.courseId || '').trim().slice(0, 128),
+          courseName: String(c.courseName || '').trim().slice(0, 200),
+          ...(typeof c.category === 'string' ? { category: c.category.trim().slice(0, 100) } : {}),
           active: c.active !== false,
-          price: typeof c.price === 'number' && Number.isFinite(c.price) ? c.price : 0,
-          ...(typeof c.monthlyFee === 'number' && Number.isFinite(c.monthlyFee) ? { monthlyFee: c.monthlyFee } : {}),
-          duration: String(c.duration || ''),
-          requirements: safeStrArr(c.requirements, 20),
-          vacancies: typeof c.vacancies === 'number' && Number.isFinite(c.vacancies) ? c.vacancies : 0,
-          filledVacancies: typeof c.filledVacancies === 'number' && Number.isFinite(c.filledVacancies) ? c.filledVacancies : 0,
-          regimes: safeStrArr(c.regimes, 10).filter((r) => allowedRegimes.has(r)),
-          shifts: safeStrArr(c.shifts, 10),
-          ...(Array.isArray(c.documents) ? { documents: safeStrArr(c.documents, 15) } : {})
+          price: typeof c.price === 'number' && Number.isFinite(c.price) && c.price >= 0 ? c.price : 0,
+          ...(typeof c.monthlyFee === 'number' && Number.isFinite(c.monthlyFee) && c.monthlyFee >= 0 ? { monthlyFee: c.monthlyFee } : {}),
+          duration: String(c.duration || '').trim().slice(0, 100),
+          requirements: safeStrArr(c.requirements, 20, 200),
+          vacancies: typeof c.vacancies === 'number' && Number.isFinite(c.vacancies) && c.vacancies >= 0 ? c.vacancies : 0,
+          filledVacancies: typeof c.filledVacancies === 'number' && Number.isFinite(c.filledVacancies) && c.filledVacancies >= 0 ? c.filledVacancies : 0,
+          regimes: safeStrArr(c.regimes, 10, 40).filter((r) => allowedRegimes.has(r)),
+          shifts: safeStrArr(c.shifts, 10, 40),
+          ...(Array.isArray(c.documents) ? { documents: safeStrArr(c.documents, 15, 160) } : {})
         }))
+        .filter((c: any) => c.courseId.length > 0 && c.courseName.length > 0)
     : [];
 
   const branches = Array.isArray(raw.branches)
@@ -848,7 +915,7 @@ export function sanitizePublicInstitutionServerPayload(
             'address', 'city', 'province', 'status', 'createdAt'
           ];
           for (const f of branchStringFields) {
-            if (typeof b[f] === 'string') cleanB[f] = b[f];
+            if (typeof b[f] === 'string') cleanB[f] = b[f].trim().slice(0, 250);
           }
           if (typeof b.isMainBranch === 'boolean') cleanB.isMainBranch = b.isMainBranch;
           if (typeof b.isHeadquarter === 'boolean') cleanB.isHeadquarter = b.isHeadquarter;
@@ -857,63 +924,89 @@ export function sanitizePublicInstitutionServerPayload(
     : undefined;
 
   const rawPm = raw.paymentMethods && typeof raw.paymentMethods === 'object' ? raw.paymentMethods : {};
-  const acceptedChannels = safeStrArr(raw.acceptedChannels, 15);
-  const pmChannels = safeStrArr(rawPm.acceptedChannels, 15);
+  const acceptedChannels = safeStrArr(raw.acceptedChannels, 15, 80);
+  const pmChannels = safeStrArr(rawPm.acceptedChannels, 15, 80);
+
+  const rawAliases = Array.isArray(raw.slugAliases) ? raw.slugAliases : [];
+  const normalizedAliases: string[] = [];
+  const aliasSeen = new Set<string>();
+  for (const item of rawAliases) {
+    const norm = normalizeSlugServer(item);
+    if (!norm || norm === '_index' || !isValidFirestoreId(norm) || aliasSeen.has(norm)) continue;
+    aliasSeen.add(norm);
+    normalizedAliases.push(norm);
+    if (normalizedAliases.length >= 15) break;
+  }
 
   const out: Record<string, any> = {
     id: slug,
     institutionId,
     slug,
-    slugAliases: safeStrArr(raw.slugAliases, 15),
-    name: safeStr(raw.name) || '',
-    code: safeStr(raw.code) || '',
-    type: safeStr(raw.type) || 'outra',
-    phone: safeStr(raw.phone) || '',
-    email: safeStr(raw.email) || '',
-    address: safeStr(raw.address) || '',
-    city: safeStr(raw.city) || '',
-    province: safeStr(raw.province) || '',
+    slugAliases: normalizedAliases,
+    name: safeStr(raw.name, 250) || '',
+    code: safeStr(raw.code, 60) || '',
+    type: safeStr(raw.type, 100) || 'outra',
+    phone: safeStr(raw.phone, 40) || '',
+    email: safeStr(raw.email, 180) || '',
+    address: safeStr(raw.address, 300) || '',
+    city: safeStr(raw.city, 100) || '',
+    province: safeStr(raw.province, 100) || '',
     acceptedChannels: acceptedChannels.length > 0 ? acceptedChannels : pmChannels,
     paymentMethods: {
-      ...(typeof rawPm.bankName === 'string' ? { bankName: rawPm.bankName } : {}),
+      ...(typeof rawPm.bankName === 'string' && rawPm.bankName.trim() ? { bankName: rawPm.bankName.trim().slice(0, 120) } : {}),
       acceptedChannels: pmChannels.length > 0 ? pmChannels : acceptedChannels,
-      instructions: typeof rawPm.instructions === 'string' ? rawPm.instructions : ''
+      instructions: typeof rawPm.instructions === 'string' ? rawPm.instructions.trim().slice(0, 1000) : ''
     },
     onlineRegistrationConfig: {
       institutionId,
       isOpen: rawCfg.isOpen !== false,
-      title: safeStr(rawCfg.title) || 'Inscrições Online',
+      title: safeStr(rawCfg.title, 200) || 'Inscrições Online',
       description: safeStr(rawCfg.description, 4000) || '',
-      startDate: safeStr(rawCfg.startDate) || '',
-      endDate: safeStr(rawCfg.endDate) || '',
-      academicYear: safeStr(rawCfg.academicYear) || String(new Date().getUTCFullYear()),
-      semester: safeStr(rawCfg.semester) || '',
+      startDate: safeStr(rawCfg.startDate, 40) || '',
+      endDate: safeStr(rawCfg.endDate, 40) || '',
+      academicYear: safeStr(rawCfg.academicYear, 40) || String(new Date().getUTCFullYear()),
+      semester: safeStr(rawCfg.semester, 60) || '',
       requiredFields,
-      requiredDocuments: safeStrArr(rawCfg.requiredDocuments, 25),
+      requiredDocuments: safeStrArr(rawCfg.requiredDocuments, 25, 160),
       documentRequirements,
       customQuestions,
       coursesConfig,
       autoApproveOnPayment: Boolean(rawCfg.autoApproveOnPayment),
       confirmationMessageTemplate: safeStr(rawCfg.confirmationMessageTemplate, 2000) || '',
-      ...(typeof rawCfg.termsAndConditions === 'string' ? { termsAndConditions: rawCfg.termsAndConditions } : {}),
-      ...(typeof rawCfg.privacyPolicy === 'string' ? { privacyPolicy: rawCfg.privacyPolicy } : {}),
-      ...(typeof rawCfg.contactPhone === 'string' ? { contactPhone: rawCfg.contactPhone } : {}),
-      ...(typeof rawCfg.contactWhatsapp === 'string' ? { contactWhatsapp: rawCfg.contactWhatsapp } : {}),
-      ...(typeof rawCfg.contactEmail === 'string' ? { contactEmail: rawCfg.contactEmail } : {})
+      ...(typeof rawCfg.termsAndConditions === 'string' ? { termsAndConditions: rawCfg.termsAndConditions.trim().slice(0, 10000) } : {}),
+      ...(typeof rawCfg.privacyPolicy === 'string' ? { privacyPolicy: rawCfg.privacyPolicy.trim().slice(0, 10000) } : {}),
+      ...(typeof rawCfg.contactPhone === 'string' ? { contactPhone: rawCfg.contactPhone.trim().slice(0, 40) } : {}),
+      ...(typeof rawCfg.contactWhatsapp === 'string' ? { contactWhatsapp: rawCfg.contactWhatsapp.trim().slice(0, 40) } : {}),
+      ...(typeof rawCfg.contactEmail === 'string' ? { contactEmail: rawCfg.contactEmail.trim().slice(0, 180) } : {})
     },
     updatedAt: new Date().toISOString()
   };
 
-  const optionalStrings = [
-    'sigla', 'nuit', 'licenseNumber', 'phoneAlt', 'whatsapp',
-    'logoUrl', 'emblemUrl', 'faviconUrl', 'slogan', 'primaryColor',
-    'accentColor', 'termsAndConditions', 'privacyPolicy'
+  const optionalStrings: Array<[string, number]> = [
+    ['sigla', 60],
+    ['nuit', 40],
+    ['licenseNumber', 120],
+    ['phoneAlt', 40],
+    ['whatsapp', 40],
+    ['slogan', 250],
+    ['primaryColor', 40],
+    ['accentColor', 40],
+    ['termsAndConditions', 10000],
+    ['privacyPolicy', 10000]
   ];
-  for (const key of optionalStrings) {
-    if (typeof raw[key] === 'string' && raw[key].length > 0) {
-      out[key] = raw[key];
+  for (const [key, maxLen] of optionalStrings) {
+    if (typeof raw[key] === 'string' && raw[key].trim().length > 0) {
+      out[key] = raw[key].trim().slice(0, maxLen);
     }
   }
+
+  const safeLogo = sanitizePublicImageUrlServer(raw.logoUrl, 250_000);
+  if (safeLogo) out.logoUrl = safeLogo;
+  const safeEmblem = sanitizePublicImageUrlServer(raw.emblemUrl, 250_000);
+  if (safeEmblem) out.emblemUrl = safeEmblem;
+  const safeFavicon = sanitizePublicImageUrlServer(raw.faviconUrl, 150_000);
+  if (safeFavicon) out.faviconUrl = safeFavicon;
+
   if (branches !== undefined) {
     out.branches = branches;
   }

@@ -2164,7 +2164,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     }
 
-    const shouldBePublic = inst.publicPortalPublished !== false && inst.status !== 'Suspensa';
+    const normalizedStatus = String(inst.status || '').trim().toLowerCase();
+    const shouldBePublic =
+      inst.publicPortalPublished !== false &&
+      normalizedStatus !== 'suspensa' &&
+      normalizedStatus !== 'suspenso' &&
+      normalizedStatus !== 'inativa' &&
+      normalizedStatus !== 'inativo' &&
+      normalizedStatus !== 'inactiva' &&
+      normalizedStatus !== 'inactivo' &&
+      normalizedStatus !== 'bloqueada' &&
+      normalizedStatus !== 'bloqueado';
     const syncRes = shouldBePublic
       ? await syncPublicInstitutionMetadata(inst)
       : await unpublishPublicInstitution(inst);

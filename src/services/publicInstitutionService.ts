@@ -1,4 +1,4 @@
-import { doc, getDoc, runTransaction } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, auth, functions } from './firebase';
 import {
@@ -1410,8 +1410,8 @@ export function getClientDirectWriteOverflowReasons(publicData: PublicInstitutio
 
 /**
  * Sincroniza metadados estritamente públicos da instituição para `publicInstitutions/{slug}`
- * e actualiza atomicamente `publicInstitutions/_index` via `runTransaction()`.
- * Se o catálogo exceder o orçamento de validação directa das Firestore Rules, utiliza `publishPublicInstitutionCallable`.
+ * e actualiza atomicamente `publicInstitutions/_index` exclusivamente via Cloud Function
+ * `publishPublicInstitutionCallable` (evita estourar o limite de 1000 expressões CEL das Firestore Rules cliente).
  */
 export async function syncPublicInstitutionMetadata(
   inst: Institution
@@ -1424,7 +1424,17 @@ export async function syncPublicInstitutionMetadata(
   }
 
   const normalizedStatus = String(inst.status || '').trim().toLowerCase();
-  if (normalizedStatus === 'suspensa' || normalizedStatus === 'inativa') {
+  const blockedStatuses = new Set([
+    'suspensa',
+    'suspenso',
+    'inativa',
+    'inativo',
+    'inactiva',
+    'inactivo',
+    'bloqueada',
+    'bloqueado'
+  ]);
+  if (blockedStatuses.has(normalizedStatus)) {
     return {
       status: 'error',
       error: `A instituição encontra-se com estado "${inst.status}" e não pode ser publicada no portal público.`
@@ -1458,48 +1468,24 @@ export async function syncPublicInstitutionMetadata(
     };
   }
 
-  const overflowReasons = getClientDirectWriteOverflowReasons(publicData);
-  if (overflowReasons.length > 0) {
-    try {
-      const callable = httpsCallable<
-        { institutionId: string; slug: string; publicData: PublicInstitution },
-        { ok: boolean; slug?: string }
-      >(functions, 'publishPublicInstitutionCallable');
-      const res = await callable({ institutionId: inst.id, slug, publicData });
-      if (res.data?.ok) {
-        return { status: 'success', slug: res.data.slug || slug };
-      }
-      return {
-        status: 'error',
-        slug,
-        error: 'O servidor não confirmou a publicação do portal alargado.'
-      };
-    } catch (fnErr: any) {
-      const code = fnErr?.code ? `${fnErr.code}: ` : '';
-      const msg = fnErr?.message || String(fnErr || 'Cloud Function publishPublicInstitutionCallable indisponível.');
-      return {
-        status: 'error',
-        slug,
-        error: `Configuração pública excede o orçamento de escrita directa das Firestore Rules (${overflowReasons.join(', ')}) e a Cloud Function publishPublicInstitutionCallable falhou/não está publicada: ${code}${msg}`
-      };
-    }
-  }
-
   try {
-    await runTransaction(db, async (transaction) => {
-      await executePublishPublicInstitutionTransaction(createFirestoreTxAdapter(transaction), {
-        slug,
-        institutionId: inst.id,
-        publicData,
-        isSuperAdmin: authCheck.isSuperAdmin === true
-      });
-    });
-
-    return { status: 'success', slug };
+    const callable = httpsCallable<
+      { institutionId: string; slug: string; publicData: PublicInstitution },
+      { ok: boolean; slug?: string }
+    >(functions, 'publishPublicInstitutionCallable');
+    const res = await callable({ institutionId: inst.id, slug, publicData });
+    if (res.data?.ok) {
+      return { status: 'success', slug: res.data.slug || slug };
+    }
+    return {
+      status: 'error',
+      slug,
+      error: 'O servidor não confirmou a publicação do portal público.'
+    };
   } catch (err: any) {
     const code = err?.code ? `${err.code}: ` : '';
     const message = err?.message || String(err || 'Erro desconhecido ao publicar portal institucional.');
-    console.error(`[PublicInstitutionService] Erro ao sincronizar publicInstitutions/${slug}:`, err);
+    console.error(`[PublicInstitutionService] Erro ao sincronizar publicInstitutions/${slug} via Cloud Function:`, err);
     return {
       status: 'error',
       slug,
@@ -1509,7 +1495,7 @@ export async function syncPublicInstitutionMetadata(
 }
 
 /**
- * Despublica atomicamente uma instituição pública via `runTransaction()`:
+ * Despublica atomicamente uma instituição pública via Cloud Function `unpublishPublicInstitutionCallable`:
  * - Remove `publicInstitutions/{slug}`
  * - Remove `slug` de `publicInstitutions/_index`
  * - Actualiza o estado privado `institutions/{institutionId}.publicPortalPublished = false`
@@ -1585,16 +1571,23 @@ export async function unpublishPublicInstitution(
       };
     }
 
-    await runTransaction(db, async (transaction) => {
-      await executeUnpublishPublicInstitutionTransaction(createFirestoreTxAdapter(transaction), {
-        slug,
-        explicitInstId,
-        resolvedInstId,
-        isSuperAdmin: authCheck.isSuperAdmin === true
-      });
+    const callable = httpsCallable<
+      { institutionId?: string; slug: string },
+      { ok: boolean; slug?: string }
+    >(functions, 'unpublishPublicInstitutionCallable');
+    const res = await callable({
+      ...(resolvedInstId ? { institutionId: resolvedInstId } : {}),
+      slug
     });
 
-    return { status: 'success', slug };
+    if (res.data?.ok) {
+      return { status: 'success', slug: res.data.slug || slug };
+    }
+    return {
+      status: 'error',
+      slug,
+      error: 'O servidor não confirmou a despublicação do portal institucional.'
+    };
   } catch (err: any) {
     const code = err?.code ? `${err.code}: ` : '';
     const message = err?.message || String(err || 'Erro desconhecido ao despublicar portal institucional.');

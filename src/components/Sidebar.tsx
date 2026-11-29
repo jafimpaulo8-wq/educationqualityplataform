@@ -141,21 +141,21 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
 
       case 'SECRETARIA':
         return [
-          { label: 'Início', route: 'experiencia_secretaria', icon: <ClipboardList className="w-4 h-4 text-white" /> },
-          { label: 'Cursos', route: 'cursos_gestao', icon: <BookOpen className="w-4 h-4 text-emerald-200" /> },
-          { label: 'Inscrições & Candidaturas', route: 'candidatos_gestao', icon: <ClipboardList className="w-4 h-4 text-sky-300" /> },
-          { label: 'Alunos', route: 'alunos_list', icon: <Users className="w-4 h-4 text-emerald-200" /> },
-          { label: 'Professores', route: 'professores_gestao', icon: <School className="w-4 h-4 text-emerald-200" /> },
-          { label: 'Turmas', route: 'turmas_gestao', icon: <Layers className="w-4 h-4 text-emerald-200" /> },
-          { label: 'Matrículas', route: 'alunos_cadastrar', icon: <PlusCircle className="w-4 h-4 text-emerald-200" />, badge: 'Novo' },
-          { label: 'Vagas & Recrutamento', route: 'vagas_gestao', icon: <Briefcase className="w-4 h-4 text-emerald-200" />, badge: 'RH' },
-          { label: 'Pagamentos', route: 'pagamentos', icon: <DollarSign className="w-4 h-4 text-emerald-200" /> },
-          { label: 'Pautas', route: 'pautas', icon: <FileSpreadsheet className="w-4 h-4 text-emerald-200" /> },
-          { label: 'Certificados', route: 'studio', icon: <Award className="w-4 h-4 text-emerald-200" />, badge: 'SIVEC' },
-          { label: 'SIVEC', route: 'sivec_verify', icon: <ShieldCheck className="w-4 h-4 text-emerald-200" /> },
-          { label: 'Document Studio', route: 'studio_editor', icon: <BookOpen className="w-4 h-4 text-emerald-200" /> },
-          { label: 'Relatórios', route: 'relatorios_academicos', icon: <FileText className="w-4 h-4 text-emerald-200" /> },
-          { label: 'Definições', route: 'configuracoes_instituicao', icon: <Settings className="w-4 h-4 text-emerald-200" /> }
+          { label: 'Início', route: 'experiencia_secretaria', icon: <ClipboardList className="w-4 h-4" /> },
+          { label: 'Cursos', route: 'cursos_gestao', icon: <BookOpen className="w-4 h-4" /> },
+          { label: 'Inscrições & Candidaturas', route: 'candidatos_gestao', icon: <ClipboardList className="w-4 h-4" /> },
+          { label: 'Alunos', route: 'alunos_list', icon: <Users className="w-4 h-4" /> },
+          { label: 'Professores', route: 'professores_gestao', icon: <School className="w-4 h-4" /> },
+          { label: 'Turmas', route: 'turmas_gestao', icon: <Layers className="w-4 h-4" /> },
+          { label: 'Matrículas', route: 'alunos_cadastrar', icon: <PlusCircle className="w-4 h-4" />, badge: 'Novo' },
+          { label: 'Vagas & Recrutamento', route: 'vagas_gestao', icon: <Briefcase className="w-4 h-4" />, badge: 'RH' },
+          { label: 'Pagamentos', route: 'pagamentos', icon: <DollarSign className="w-4 h-4" /> },
+          { label: 'Pautas', route: 'pautas', icon: <FileSpreadsheet className="w-4 h-4" /> },
+          { label: 'Certificados', route: 'studio', icon: <Award className="w-4 h-4" />, badge: 'SIVEC' },
+          { label: 'SIVEC', route: 'sivec_verify', icon: <ShieldCheck className="w-4 h-4" /> },
+          { label: 'Document Studio', route: 'studio_editor', icon: <BookOpen className="w-4 h-4" /> },
+          { label: 'Relatórios', route: 'relatorios_academicos', icon: <FileText className="w-4 h-4" /> },
+          { label: 'Definições & Portal', route: 'configuracoes_instituicao', icon: <Settings className="w-4 h-4" /> }
         ];
 
       case 'FINANCEIRO':
@@ -235,11 +235,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
 
   const hasMultipleRoles = userAuthorizedRolesList.length > 1;
 
-  // Determine Theme Style based on canonical active role matching reference image
-  let sidebarBg = isLight ? 'bg-white border-r border-slate-200 text-slate-800 shadow-sm' : 'bg-[#090d16] border-r border-slate-800 text-slate-100';
-  let headerBg = isLight ? 'border-slate-200 bg-slate-50' : 'border-slate-800 bg-[#0d1527]/90';
-  let activeItemStyle = 'bg-blue-600 text-white font-bold shadow-md shadow-blue-600/30';
-  let inactiveItemStyle = isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' : 'text-slate-300 hover:text-white hover:bg-[#111c35]';
+  // Determine Theme Style based on canonical active role
+  let sidebarBg = isLight ? 'bg-white border-r border-slate-200 text-slate-800 shadow-xs' : 'bg-[#0B1120] border-r border-slate-800 text-slate-100';
+  let headerBg = isLight ? 'border-slate-200 bg-slate-50/70' : 'border-slate-800 bg-[#11192C]';
+  let activeItemStyle = isLight ? 'bg-blue-800 text-white font-semibold shadow-xs' : 'bg-blue-700 text-white font-semibold shadow-xs';
+  let inactiveItemStyle = isLight ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' : 'text-slate-300 hover:text-white hover:bg-slate-800/70';
   let brandSubtext = isLight ? 'text-slate-500' : 'text-slate-400';
   let brandIcon = <GraduationCap className="w-5 h-5 text-white" />;
 
@@ -466,10 +466,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                 </div>
 
                 {item.badge && (
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold uppercase shrink-0 ${
-                    isActive 
-                      ? 'bg-amber-400 text-slate-950 font-black' 
-                      : 'bg-black/30 text-white/90 border border-white/20'
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold uppercase shrink-0 ${
+                    isActive
+                      ? 'bg-white/20 text-white'
+                      : isLight
+                        ? 'bg-slate-100 text-slate-700 border border-slate-200'
+                        : 'bg-slate-800 text-slate-300 border border-slate-700'
                   }`}>
                     {item.badge}
                   </span>
@@ -537,12 +539,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
             </button>
           )}
 
-          <div className="flex items-center justify-between pt-1">
-            <div className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span className="text-[10px] font-bold text-slate-300 font-mono">SIGAR PRO v3.0.0</span>
-            </div>
-            <span className="text-[9px] text-slate-500 font-mono">SIVEC Online</span>
+          <div className="flex items-center justify-between pt-1 text-[10px]">
+            <span className={`font-semibold ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>SIGAR PRO</span>
+            <span className={isLight ? 'text-slate-500' : 'text-slate-500'}>Gestão Académica</span>
           </div>
         </div>
       </aside>

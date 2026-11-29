@@ -21,6 +21,7 @@ import {
   Layers,
   FileText
 } from 'lucide-react';
+import { COURSE_COVER_PRESETS } from '../../assets/institutionalMedia';
 
 interface CourseModalProps {
   isOpen: boolean;
@@ -534,9 +535,9 @@ export const CourseModal: React.FC<CourseModalProps> = ({
                 </div>
               </div>
 
-              {/* Duração & Descrição */}
+              {/* Duração, Vagas & Descrição */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
+                <div className="md:col-span-2">
                   <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
                     Duração Estimada
                   </label>
@@ -549,7 +550,21 @@ export const CourseModal: React.FC<CourseModalProps> = ({
                     className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:border-blue-500 outline-hidden transition"
                   />
                 </div>
-                <div className="md:col-span-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                    Total de Vagas *
+                  </label>
+                  <input
+                    id="input-course-vacancies-main"
+                    type="number"
+                    min="0"
+                    value={totalVacancies}
+                    onChange={e => setTotalVacancies(Math.max(0, Number(e.target.value)))}
+                    placeholder="Ex: 40"
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-bold text-slate-800 tabular-nums focus:border-blue-500 outline-hidden transition"
+                  />
+                </div>
+                <div className="md:col-span-3">
                   <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
                     Descrição & Perfil do Egresso
                   </label>
@@ -568,76 +583,46 @@ export const CourseModal: React.FC<CourseModalProps> = ({
               <div className="space-y-2.5 p-4 rounded-xl border border-slate-200 bg-slate-50/80">
                 <div className="flex items-center justify-between">
                   <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider">
-                    Foto de Capa do Curso (Vitrine da Página Principal)
+                    Fotografia de Capa do Curso (Portal de Inscrições)
                   </label>
-                  <span className="text-[11px] text-slate-500">Aparece nos cards da página inicial</span>
+                  <span className="text-[11px] text-slate-500">Visível no catálogo público</span>
                 </div>
-                
+
                 <input
-                  type="url"
+                  type="text"
                   value={image}
                   onChange={e => setImage(e.target.value)}
-                  placeholder="https://images.unsplash.com/... (Cole a URL da foto ou selecione abaixo)"
+                  placeholder="Selecione uma fotografia institucional abaixo ou cole um URL válido"
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-800 placeholder-slate-400 bg-white focus:border-blue-500 outline-hidden transition font-mono"
                 />
 
                 <div className="flex items-center gap-1.5 overflow-x-auto py-1 text-[11px] text-slate-600">
-                  <span className="font-semibold text-slate-700 shrink-0">Fotos Sugeridas:</span>
-                  <button
-                    type="button"
-                    onClick={() => setImage('https://images.unsplash.com/photo-1517694712202-14dd9538aa97?auto=format&fit=crop&w=800&q=80')}
-                    className="px-2 py-0.5 rounded-md border border-slate-300 bg-white hover:bg-blue-50 hover:text-blue-700 shrink-0 cursor-pointer"
-                  >
-                    Tecnologia / TI
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setImage('https://images.unsplash.com/photo-1544197150-b99a580bb7a8?auto=format&fit=crop&w=800&q=80')}
-                    className="px-2 py-0.5 rounded-md border border-slate-300 bg-white hover:bg-blue-50 hover:text-blue-700 shrink-0 cursor-pointer"
-                  >
-                    Redes / Cisco
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setImage('https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=800&q=80')}
-                    className="px-2 py-0.5 rounded-md border border-slate-300 bg-white hover:bg-blue-50 hover:text-blue-700 shrink-0 cursor-pointer"
-                  >
-                    Gestão / Contab.
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setImage('https://images.unsplash.com/photo-1579273166657-1901844bca03?auto=format&fit=crop&w=800&q=80')}
-                    className="px-2 py-0.5 rounded-md border border-slate-300 bg-white hover:bg-blue-50 hover:text-blue-700 shrink-0 cursor-pointer"
-                  >
-                    Máquinas Pesadas
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setImage('https://images.unsplash.com/photo-1486006920555-c77dce18193b?auto=format&fit=crop&w=800&q=80')}
-                    className="px-2 py-0.5 rounded-md border border-slate-300 bg-white hover:bg-blue-50 hover:text-blue-700 shrink-0 cursor-pointer"
-                  >
-                    Mecânica Automotiva
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setImage('https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=800&q=80')}
-                    className="px-2 py-0.5 rounded-md border border-slate-300 bg-white hover:bg-blue-50 hover:text-blue-700 shrink-0 cursor-pointer"
-                  >
-                    Eletricidade Industrial
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setImage('https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&w=800&q=80')}
-                    className="px-2 py-0.5 rounded-md border border-slate-300 bg-white hover:bg-blue-50 hover:text-blue-700 shrink-0 cursor-pointer"
-                  >
-                    Aduaneiro / JÚE
-                  </button>
+                  <span className="font-semibold text-slate-700 shrink-0">Fotografias Institucionais:</span>
+                  {COURSE_COVER_PRESETS.map(preset => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => setImage(preset.src)}
+                      className={`px-2.5 py-1 rounded-md border shrink-0 cursor-pointer transition-colors ${
+                        image === preset.src
+                          ? 'border-blue-600 bg-blue-50 text-blue-800 font-semibold'
+                          : 'border-slate-300 bg-white hover:bg-blue-50 hover:text-blue-700'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
                 </div>
 
                 {image && (
                   <div className="relative h-28 w-full rounded-xl overflow-hidden border border-slate-300 bg-slate-100">
-                    <img src={image} alt="Pré-visualização da Capa" className="w-full h-full object-cover" />
-                    <span className="absolute bottom-2 right-2 px-2 py-0.5 bg-black/70 text-white text-[10px] rounded">
+                    <img
+                      src={image}
+                      alt="Pré-visualização da Capa"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute bottom-2 right-2 px-2 py-0.5 bg-slate-900/80 text-white text-[10px] rounded">
                       Pré-visualização da Capa
                     </span>
                   </div>

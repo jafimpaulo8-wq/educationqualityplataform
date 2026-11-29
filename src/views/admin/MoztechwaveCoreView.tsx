@@ -53,7 +53,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { Institution, UserRole, CertificateData, SaasAdminExpense } from '../../types';
+import { Institution, UserRole, CertificateData, SaasAdminExpense, ROLE_DEFINITIONS, toCanonicalRole } from '../../types';
 import { MozcoinWallet, MozcoinTransaction, MozcoinPurchaseRequest } from '../../types/mozcoin';
 import { PlanDefinition, PlanLimits } from '../../types/plans';
 import { AuditLogEntry } from '../../types/audit';
@@ -576,16 +576,20 @@ export const MoztechwaveCoreView: React.FC = () => {
       }, { merge: true });
 
       const newUid = `usr-${Date.now()}`;
+      const canonical = toCanonicalRole(newUserRole);
+      const defaultPerms = ROLE_DEFINITIONS[canonical]?.permissions || [];
       await setDoc(doc(db, 'users', newUid), {
         id: newUid,
         uid: newUid,
         name: newUserName.trim(),
         displayName: newUserName.trim(),
         email: newUserEmail.trim(),
-        role: newUserRole,
-        roles: [newUserRole],
+        role: canonical,
+        roles: [canonical],
+        permissions: defaultPerms,
         codigo: mtwCode,
         institutionId: targetInst?.id || '',
+        institutionIds: targetInst?.id ? [targetInst.id] : [],
         branchId: 'todas',
         estado: 'ativo',
         createdAt: new Date().toISOString()

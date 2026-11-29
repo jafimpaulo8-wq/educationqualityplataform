@@ -55,41 +55,41 @@ export const FIXED_STATE_COLORS = {
 
 // 1. Temas Prontos Oficiais (Requisito 2)
 export const PRESET_THEMES: Record<'claro' | 'escuro-suave' | 'escuro', ThemeVariables> = {
-  // Claro: fundo #F4F6FA, cartões #FFFFFF, bordas #D8DFEA, texto #111827, secundário #4B5A70, destaque #2563EB
+  // Claro Institucional: fundo #F7F8FA, cartões #FFFFFF, bordas #DCE3EC, texto #0F172A, secundário #475569, destaque #1E40AF
   claro: {
-    bg: '#F4F6FA',
+    bg: '#F7F8FA',
     card: '#FFFFFF',
-    border: '#D8DFEA',
-    text: '#111827',
-    textMuted: '#4B5A70',
-    accent: '#2563EB',
-    accentHover: '#1D4ED8',
+    border: '#DCE3EC',
+    text: '#0F172A',
+    textMuted: '#475569',
+    accent: '#1E40AF',
+    accentHover: '#1E3A8A',
     accentText: '#FFFFFF',
     ...FIXED_STATE_COLORS
   },
 
-  // Escuro suave: fundo #1E293B, cartões #273449, bordas #3B4A63, texto #F1F5F9, secundário #A9B8CF, destaque #3B82F6
+  // Escuro suave: fundo #1E293B, cartões #273449, bordas #3B4A63, texto #F1F5F9, secundário #A9B8CF, destaque #2563EB
   'escuro-suave': {
     bg: '#1E293B',
     card: '#273449',
     border: '#3B4A63',
     text: '#F1F5F9',
     textMuted: '#A9B8CF',
-    accent: '#3B82F6',
-    accentHover: '#2563EB',
+    accent: '#2563EB',
+    accentHover: '#1D4ED8',
     accentText: '#FFFFFF',
     ...FIXED_STATE_COLORS
   },
 
-  // Escuro (atual): fundo #090D16, cartões #0F172A, bordas #1E293B, texto #F8FAFC, secundário #94A3B8, destaque #3B82F6
+  // Escuro Institucional: fundo #0B1120, cartões #11192C, bordas #1E293B, texto #F8FAFC, secundário #94A3B8, destaque #2563EB
   escuro: {
-    bg: '#090D16',
-    card: '#0F172A',
+    bg: '#0B1120',
+    card: '#11192C',
     border: '#1E293B',
     text: '#F8FAFC',
     textMuted: '#94A3B8',
-    accent: '#3B82F6',
-    accentHover: '#2563EB',
+    accent: '#2563EB',
+    accentHover: '#1D4ED8',
     accentText: '#FFFFFF',
     ...FIXED_STATE_COLORS
   }
@@ -358,15 +358,12 @@ export function applyThemeToDom(vars: ThemeVariables, preset: ThemePreset): void
 export const THEME_CACHE_KEY = 'sigar_theme_preference_v2';
 
 export function getSystemPreferredTheme(): ThemePreset {
-  if (typeof window !== 'undefined' && window.matchMedia) {
-    return window.matchMedia('(prefers-color-scheme: light)').matches ? 'claro' : 'escuro';
-  }
-  return 'escuro';
+  return 'claro';
 }
 
 export function loadCachedThemePreference(): UserThemePreference {
   if (typeof window === 'undefined') {
-    return { theme: 'escuro' };
+    return { theme: 'claro' };
   }
   try {
     const raw = localStorage.getItem(THEME_CACHE_KEY);

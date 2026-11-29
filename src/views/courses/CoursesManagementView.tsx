@@ -157,13 +157,14 @@ export const CoursesManagementView: React.FC = () => {
   const totalWorkloadHours = courses.reduce((acc, c) => acc + (Number(c.workloadHours) || 0), 0);
   const totalModulesCount = courses.reduce((acc, c) => acc + (c.modules?.length || 0), 0);
   const activeCoursesCount = courses.filter(c => c.status === 'Ativo' || c.status === 'Inscrições Abertas').length;
+  const totalCourseVacancies = courses.reduce((acc, c) => acc + (Number(c.totalVacancies ?? 40) || 0), 0);
 
   const getCategoryIcon = (category: string) => {
     switch (category) {
       case 'Máquinas Pesadas': return <Truck className="h-4 w-4 text-amber-600" />;
       case 'Línguas / Inglês': return <Languages className="h-4 w-4 text-blue-600" />;
       case 'Eletricidade': return <Zap className="h-4 w-4 text-amber-500" />;
-      case 'Mecânica': return <Wrench className="h-4 w-4 text-slate-600" />;
+      case 'Mecânica': return <Wrench className="h-4 w-4 text-slate-600 dark:text-slate-300" />;
       case 'Operações Portuárias': return <Anchor className="h-4 w-4 text-cyan-600" />;
       case 'Técnicas Aduaneiras': return <FileCheck className="h-4 w-4 text-emerald-600" />;
       case 'Informática': return <Monitor className="h-4 w-4 text-indigo-600" />;
@@ -175,33 +176,31 @@ export const CoursesManagementView: React.FC = () => {
     switch (status) {
       case 'Inscrições Abertas':
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 border border-emerald-200">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="inline-flex items-center rounded-md bg-emerald-50 dark:bg-emerald-950/50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 whitespace-nowrap shrink-0">
             Inscrições Abertas
           </span>
         );
       case 'Ativo':
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700 border border-blue-200">
-            <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
+          <span className="inline-flex items-center rounded-md bg-blue-50 dark:bg-blue-950/50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 whitespace-nowrap shrink-0">
             Ativo
           </span>
         );
       case 'Em Planejamento':
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700 border border-amber-200">
-            Em Planejamento
+          <span className="inline-flex items-center rounded-md bg-amber-50 dark:bg-amber-950/50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 whitespace-nowrap shrink-0">
+            Em Planeamento
           </span>
         );
       case 'Suspenso':
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-700 border border-rose-200">
+          <span className="inline-flex items-center rounded-md bg-rose-50 dark:bg-rose-950/50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 whitespace-nowrap shrink-0">
             Suspenso
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+          <span className="inline-flex items-center rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap shrink-0">
             Ativo
           </span>
         );
@@ -209,20 +208,20 @@ export const CoursesManagementView: React.FC = () => {
   };
 
   return (
-    <div id="view-courses-management" className="space-y-6">
+    <div id="view-courses-management" className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
       
       {/* Header & Global Stats */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold text-slate-900">Gestão Geral de Cursos</h1>
-            <span className="rounded-full bg-blue-100 px-3 py-0.5 text-xs font-bold text-blue-800">
-              {courses.length} Cursos
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Gestão Geral de Cursos</h1>
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+              · {courses.length} registado(s)
             </span>
           </div>
-          <p className="text-sm text-slate-500 mt-1">
-            Organização modular e estrutural dos cursos técnicos, profissionais, máquinas, idiomas e formação contínua da{' '}
-            <strong className="text-slate-700">{activeInstitution.name}</strong>.
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+            Oferta formativa, definição de vagas e matriz curricular da{' '}
+            <strong className="text-slate-700 dark:text-slate-200">{activeInstitution.name}</strong>.
           </p>
         </div>
 
@@ -255,52 +254,52 @@ export const CoursesManagementView: React.FC = () => {
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Cursos Ativos</span>
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Cursos Ativos</span>
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400">
               <CheckCircle2 className="h-4 w-4" />
             </div>
           </div>
-          <p className="text-2xl font-bold text-slate-900 mt-2">{activeCoursesCount}</p>
-          <span className="text-xs text-emerald-600 font-medium">Disponíveis para turmas</span>
+          <p className="text-2xl font-bold text-slate-900 dark:text-white mt-2 tabular-nums">{activeCoursesCount}</p>
+          <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">Disponíveis para inscrição</span>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Disciplinas & Módulos</span>
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Vagas Definidas</span>
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-400">
+              <GraduationCap className="h-4 w-4" />
+            </div>
+          </div>
+          <p className="text-2xl font-bold text-slate-900 dark:text-white mt-2 tabular-nums">{totalCourseVacancies.toLocaleString()}</p>
+          <span className="text-xs text-blue-700 dark:text-blue-400 font-medium">Capacidade total de admissão</span>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Disciplinas &amp; Módulos</span>
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400">
               <Layers className="h-4 w-4" />
             </div>
           </div>
-          <p className="text-2xl font-bold text-slate-900 mt-2">{totalModulesCount}</p>
-          <span className="text-xs text-blue-600 font-medium">Matrizes curriculares ativas</span>
+          <p className="text-2xl font-bold text-slate-900 dark:text-white mt-2 tabular-nums">{totalModulesCount}</p>
+          <span className="text-xs text-indigo-600 dark:text-indigo-400 font-medium">Matrizes curriculares</span>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Carga Horária Ofertada</span>
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Carga Horária</span>
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400">
               <Clock className="h-4 w-4" />
             </div>
           </div>
-          <p className="text-2xl font-bold text-slate-900 mt-2">{totalWorkloadHours.toLocaleString()}h</p>
-          <span className="text-xs text-amber-700 font-medium">Horas de formação prática e teórica</span>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Estruturas Acadêmicas</span>
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-50 text-purple-600">
-              <Calendar className="h-4 w-4" />
-            </div>
-          </div>
-          <p className="text-2xl font-bold text-slate-900 mt-2">Flexíveis</p>
-          <span className="text-xs text-purple-600 font-medium">Trimestrais, Semestrais & Por Etapas</span>
+          <p className="text-2xl font-bold text-slate-900 dark:text-white mt-2 tabular-nums">{totalWorkloadHours.toLocaleString()}h</p>
+          <span className="text-xs text-amber-700 dark:text-amber-400 font-medium">Formação teórica e prática</span>
         </div>
       </div>
 
-      {/* Category Pills Slider */}
+      {/* Category Filter Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
         {categoryFilters.map(tab => {
           const isSelected = selectedCategory === tab.id;
@@ -313,15 +312,15 @@ export const CoursesManagementView: React.FC = () => {
               key={tab.id}
               type="button"
               onClick={() => setSelectedCategory(tab.id)}
-              className={`flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition shrink-0 ${
+              className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition shrink-0 whitespace-nowrap cursor-pointer ${
                 isSelected
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 hover:text-slate-900'
+                  ? 'bg-blue-800 text-white shadow-xs'
+                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
             >
               <span>{tab.label}</span>
-              <span className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
-                isSelected ? 'bg-slate-700 text-white' : 'bg-slate-100 text-slate-600'
+              <span className={`tabular-nums text-[11px] font-bold ${
+                isSelected ? 'text-blue-200' : 'text-slate-400'
               }`}>
                 {count}
               </span>
@@ -331,7 +330,7 @@ export const CoursesManagementView: React.FC = () => {
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-2xs space-y-3">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           
           {/* Search Box */}
@@ -342,8 +341,8 @@ export const CoursesManagementView: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              placeholder="Pesquisar por nome, código (ex: MAQ-OP-03), módulo ou requisito..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/50 pl-10 pr-4 py-2 text-sm text-slate-800 placeholder-slate-400 focus:border-blue-500 focus:bg-white outline-hidden transition"
+              placeholder="Pesquisar por nome, código, módulo ou requisito..."
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 pl-10 pr-4 py-2 text-sm text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 outline-hidden transition"
             />
           </div>
 
@@ -354,7 +353,7 @@ export const CoursesManagementView: React.FC = () => {
               id="select-filter-modality"
               value={selectedModality}
               onChange={e => setSelectedModality(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-500 outline-hidden"
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 focus:border-blue-500 outline-hidden"
             >
               <option value="todas">Todas as Modalidades</option>
               <option value="Presencial">Presencial</option>
@@ -369,7 +368,7 @@ export const CoursesManagementView: React.FC = () => {
               id="select-filter-period"
               value={selectedPeriodType}
               onChange={e => setSelectedPeriodType(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-500 outline-hidden"
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 focus:border-blue-500 outline-hidden"
             >
               <option value="todos">Todas Estruturas</option>
               <option value="trimestral">Trimestral</option>
@@ -385,22 +384,22 @@ export const CoursesManagementView: React.FC = () => {
               id="select-filter-status"
               value={selectedStatus}
               onChange={e => setSelectedStatus(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-500 outline-hidden"
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 focus:border-blue-500 outline-hidden"
             >
               <option value="todos">Todos os Estados</option>
               <option value="Ativo">Ativo</option>
               <option value="Inscrições Abertas">Inscrições Abertas</option>
-              <option value="Em Planejamento">Em Planejamento</option>
+              <option value="Em Planejamento">Em Planeamento</option>
               <option value="Suspenso">Suspenso</option>
             </select>
 
             {/* View Mode Toggle */}
-            <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5">
+            <div className="flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-0.5">
               <button
                 type="button"
                 onClick={() => setViewMode('grid')}
-                className={`p-1.5 rounded-lg transition ${
-                  viewMode === 'grid' ? 'bg-white text-blue-600 shadow-2xs' : 'text-slate-400 hover:text-slate-600'
+                className={`p-1.5 rounded-lg transition cursor-pointer ${
+                  viewMode === 'grid' ? 'bg-white dark:bg-slate-800 text-blue-600 shadow-2xs' : 'text-slate-400 hover:text-slate-600'
                 }`}
                 title="Visualização em Grade"
               >
@@ -409,8 +408,8 @@ export const CoursesManagementView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setViewMode('table')}
-                className={`p-1.5 rounded-lg transition ${
-                  viewMode === 'table' ? 'bg-white text-blue-600 shadow-2xs' : 'text-slate-400 hover:text-slate-600'
+                className={`p-1.5 rounded-lg transition cursor-pointer ${
+                  viewMode === 'table' ? 'bg-white dark:bg-slate-800 text-blue-600 shadow-2xs' : 'text-slate-400 hover:text-slate-600'
                 }`}
                 title="Visualização em Tabela"
               >
@@ -432,68 +431,63 @@ export const CoursesManagementView: React.FC = () => {
             return (
               <div
                 key={course.id}
-                className="flex flex-col rounded-2xl border border-slate-200 bg-white shadow-2xs hover:shadow-md transition duration-200 overflow-hidden group"
+                className="flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs hover:shadow-md transition duration-200 overflow-hidden group"
               >
                 {/* Card Top Banner */}
                 <div className="p-5 flex-1">
                   <div className="flex items-start justify-between gap-3 mb-2">
-                    <div className="flex items-center gap-2">
-                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0">
                         {getCategoryIcon(course.category)}
                       </span>
-                      <div>
-                        <span className="text-[11px] font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-100">
+                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                        <span className="font-mono font-bold text-blue-700 dark:text-blue-400">
                           {course.code || 'S/CÓD'}
                         </span>
-                        <span className="ml-1.5 text-xs text-slate-500 font-medium">
-                          {course.category}
-                        </span>
+                        <span aria-hidden="true"> · </span>
+                        <span>{course.category}</span>
                       </div>
                     </div>
                     {getStatusBadge(course.status)}
                   </div>
 
-                  <h3 className="text-base font-bold text-slate-900 group-hover:text-blue-600 transition line-clamp-1">
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-blue-700 dark:group-hover:text-blue-400 transition line-clamp-1">
                     {course.name}
                   </h3>
                   
-                  <p className="text-xs text-slate-500 line-clamp-2 mt-1.5 mb-3 leading-relaxed">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-1.5 mb-3 leading-relaxed">
                     {course.description || 'Formação com foco em capacitação prática e inserção profissional no mercado.'}
                   </p>
 
-                  {/* Highlights / Badges */}
-                  <div className="flex flex-wrap gap-1.5 mb-4">
-                    <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-700">
-                      <Clock className="h-3 w-3 text-slate-400" />
-                      {course.workloadHours || 120}h ({course.duration})
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-700">
-                      {course.modality || 'Presencial'}
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800 border border-amber-200/60 capitalize">
-                      <Calendar className="h-3 w-3 text-amber-600" />
-                      {course.periodType?.replace('_', ' ') || 'semestral'}
+                  {/* Clean Metadata Row */}
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600 dark:text-slate-300 mb-4 tabular-nums">
+                    <span>{course.workloadHours || 120}h ({course.duration})</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{course.modality || 'Presencial'}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-semibold text-blue-700 dark:text-blue-400">
+                      {course.totalVacancies ?? 40} vagas
                     </span>
                   </div>
 
                   {/* Requirements preview */}
                   {course.requirements && course.requirements.length > 0 && (
-                    <div className="rounded-xl bg-slate-50 p-2.5 border border-slate-100 text-xs text-slate-600 mb-3">
-                      <strong className="text-slate-800 text-[11px] block uppercase tracking-wider mb-1">
-                        Requisito de Ingresso:
+                    <div className="rounded-xl bg-slate-50 dark:bg-slate-950 p-2.5 border border-slate-100 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 mb-3">
+                      <strong className="text-slate-800 dark:text-slate-200 text-[11px] block font-semibold mb-0.5">
+                        Requisito de Ingresso
                       </strong>
-                      <span className="line-clamp-1 text-slate-600">
+                      <span className="line-clamp-1">
                         {course.requirements[0]}
-                        {course.requirements.length > 1 && ` (+${course.requirements.length - 1} requisitos)`}
+                        {course.requirements.length > 1 && ` (+${course.requirements.length - 1})`}
                       </span>
                     </div>
                   )}
 
                   {/* Pricing Overview */}
-                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 text-xs">
+                  <div className="grid grid-cols-2 gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-xs tabular-nums">
                     <div>
                       <span className="text-slate-400 block text-[11px]">Matrícula / Inscrição</span>
-                      <strong className="text-slate-800 font-bold">
+                      <strong className="text-slate-800 dark:text-slate-100 font-bold">
                         {(course.registrationFee || 0).toLocaleString()} MTn
                       </strong>
                     </div>
@@ -501,7 +495,7 @@ export const CoursesManagementView: React.FC = () => {
                       <span className="text-slate-400 block text-[11px]">
                         {hasMonthlyFee ? 'Mensalidade' : 'Preço Total'}
                       </span>
-                      <strong className="text-emerald-700 font-bold">
+                      <strong className="text-emerald-700 dark:text-emerald-400 font-bold">
                         {hasMonthlyFee 
                           ? `${monthlyValue.toLocaleString()} MTn/mês` 
                           : `${(course.price || 0).toLocaleString()} MTn`}
@@ -511,12 +505,12 @@ export const CoursesManagementView: React.FC = () => {
                 </div>
 
                 {/* Card Actions Footer */}
-                <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-4 py-3">
+                <div className="flex items-center justify-between border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-4 py-3">
                   <button
                     id={`btn-curriculum-${course.id}`}
                     type="button"
                     onClick={() => setSelectedCourseForCurriculum(course)}
-                    className="flex items-center gap-1.5 rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 border border-blue-200 hover:bg-blue-600 hover:text-white transition cursor-pointer"
+                    className="flex items-center gap-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/50 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-700 hover:text-white transition cursor-pointer"
                   >
                     <Layers className="h-3.5 w-3.5" />
                     Disciplinas ({modulesCount})
@@ -526,7 +520,7 @@ export const CoursesManagementView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setViewingCourse(course)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-sky-600 hover:bg-sky-50 transition cursor-pointer"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-blue-700 dark:hover:text-blue-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition cursor-pointer"
                       title="Visualizar Ficha Completa do Curso"
                     >
                       <Eye className="h-4 w-4" />
@@ -538,7 +532,7 @@ export const CoursesManagementView: React.FC = () => {
                         setCourseToEdit(course);
                         setIsCourseModalOpen(true);
                       }}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-slate-200 transition cursor-pointer"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-blue-700 dark:hover:text-blue-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition cursor-pointer"
                       title="Editar Curso"
                     >
                       <Edit className="h-4 w-4" />
@@ -546,7 +540,7 @@ export const CoursesManagementView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setHistoryCourse(course)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-purple-600 hover:bg-purple-50 transition cursor-pointer"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-purple-600 hover:bg-purple-50 dark:hover:bg-purple-950/40 transition cursor-pointer"
                       title="Histórico & Auditoria"
                     >
                       <History className="h-4 w-4" />
@@ -555,7 +549,7 @@ export const CoursesManagementView: React.FC = () => {
                       id={`btn-delete-course-${course.id}`}
                       type="button"
                       onClick={() => setCourseToDelete(course)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
                       title="Excluir Curso"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -568,15 +562,15 @@ export const CoursesManagementView: React.FC = () => {
         </div>
       ) : (
         /* Table View */
-        <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-2xs">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-slate-700">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600 uppercase tracking-wider">
+            <table className="w-full text-left text-sm text-slate-700 dark:text-slate-300">
+              <thead className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                 <tr>
-                  <th className="px-4 py-3.5">Código & Nome</th>
+                  <th className="px-4 py-3.5">Código &amp; Nome</th>
                   <th className="px-4 py-3.5">Categoria</th>
                   <th className="px-4 py-3.5">Modalidade</th>
-                  <th className="px-4 py-3.5">Estrutura</th>
+                  <th className="px-4 py-3.5">Vagas</th>
                   <th className="px-4 py-3.5">Carga Horária</th>
                   <th className="px-4 py-3.5">Disciplinas</th>
                   <th className="px-4 py-3.5">Valores (MTn)</th>
@@ -584,46 +578,46 @@ export const CoursesManagementView: React.FC = () => {
                   <th className="px-4 py-3.5 text-right">Ações</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 tabular-nums">
                 {filteredCourses.map(c => (
-                  <tr key={c.id} className="hover:bg-slate-50 transition">
+                  <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
                     <td className="px-4 py-3.5">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
+                        <span className="font-mono text-xs font-bold text-blue-700 dark:text-blue-400">
                           {c.code || 'S/CÓD'}
                         </span>
-                        <strong className="text-slate-900 font-semibold">{c.name}</strong>
+                        <strong className="text-slate-900 dark:text-white font-semibold">{c.name}</strong>
                       </div>
                       <span className="text-xs text-slate-400 block mt-0.5">{c.duration}</span>
                     </td>
-                    <td className="px-4 py-3.5 text-xs text-slate-600 font-medium">
+                    <td className="px-4 py-3.5 text-xs font-medium">
                       {c.category}
                     </td>
-                    <td className="px-4 py-3.5 text-xs text-slate-600">
+                    <td className="px-4 py-3.5 text-xs">
                       {c.modality || 'Presencial'}
                     </td>
-                    <td className="px-4 py-3.5 text-xs capitalize text-slate-700">
-                      {c.periodType?.replace('_', ' ') || 'semestral'}
+                    <td className="px-4 py-3.5 text-xs font-bold text-blue-700 dark:text-blue-400">
+                      {c.totalVacancies ?? 40} vagas
                     </td>
-                    <td className="px-4 py-3.5 text-xs font-semibold text-slate-800">
+                    <td className="px-4 py-3.5 text-xs font-semibold">
                       {c.workloadHours || 0}h
                     </td>
                     <td className="px-4 py-3.5">
                       <button
                         type="button"
                         onClick={() => setSelectedCourseForCurriculum(c)}
-                        className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-1 text-xs font-bold text-blue-700 hover:bg-blue-600 hover:text-white transition"
+                        className="inline-flex items-center gap-1 rounded-md bg-blue-50 dark:bg-blue-950/50 px-2 py-1 text-xs font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-700 hover:text-white transition cursor-pointer"
                       >
                         {c.modules?.length || 0} Módulos
                       </button>
                     </td>
                     <td className="px-4 py-3.5 text-xs">
                       {(c.monthlyFee || c.feeMonthly || 0) > 0 ? (
-                        <span className="text-emerald-700 font-bold">
+                        <span className="text-emerald-700 dark:text-emerald-400 font-bold">
                           {(c.monthlyFee || c.feeMonthly).toLocaleString()} MT/mês
                         </span>
                       ) : (
-                        <span className="text-slate-800 font-bold">
+                        <span className="text-slate-800 dark:text-slate-100 font-bold">
                           {(c.price || 0).toLocaleString()} MT Total
                         </span>
                       )}

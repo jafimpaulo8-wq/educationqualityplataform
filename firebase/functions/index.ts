@@ -13,6 +13,7 @@ import {
   isValidInviteTokenFormat,
   maskCandidateNameServer,
   normalizeRoleUpper,
+  normalizeSlugServer,
   sanitizePublicInstitutionServerPayload,
   sha256Hex,
   validateCourseApplicationServerPayload,
@@ -538,9 +539,68 @@ async function verifyServerInstitutionActor(
   return { isSuperAdmin: false, role };
 }
 
+function normalizeNfdSlugCandidate(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9-_]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+function collectAllowedInstitutionSlugs(privData: Record<string, any>, institutionId: string): Set<string> {
+  const allowed = new Set<string>();
+  if (institutionId === 'ceu-azul-nacala') allowed.add('ceu-azul-nacala');
+  if (institutionId === 'inst-1') allowed.add('moztechwave');
+  if (institutionId === 'inst-peniel') allowed.add('peniel');
+
+  const idSlug = normalizeSlugServer(institutionId);
+  if (idSlug && idSlug !== '_index') allowed.add(idSlug);
+
+  if (typeof privData.slug === 'string' && privData.slug.trim()) {
+    const s = normalizeSlugServer(privData.slug);
+    if (s && s !== '_index') allowed.add(s);
+    const nfd = normalizeNfdSlugCandidate(privData.slug);
+    if (nfd && nfd !== '_index') allowed.add(nfd);
+  }
+  if (Array.isArray(privData.slugAliases)) {
+    for (const a of privData.slugAliases) {
+      const s = normalizeSlugServer(a);
+      if (s && s !== '_index') allowed.add(s);
+    }
+  }
+  if (typeof privData.shortName === 'string' && privData.shortName.trim()) {
+    const s = normalizeNfdSlugCandidate(privData.shortName);
+    if (s && s !== '_index') allowed.add(s);
+  }
+  if (typeof privData.name === 'string' && privData.name.trim()) {
+    const s = normalizeNfdSlugCandidate(privData.name);
+    if (s && s !== '_index') allowed.add(s);
+  }
+  return allowed;
+}
+
+const BLOCKED_INSTITUTION_STATES = new Set([
+  'suspensa',
+  'suspenso',
+  'inativa',
+  'inativo',
+  'inactiva',
+  'inactivo',
+  'bloqueada',
+  'bloqueado',
+  'revogada',
+  'revogado',
+  'desativada',
+  'desactivada'
+]);
+
 /**
- * 4. Publicação segura no servidor para catálogos maiores (>5 cursos, >4 perguntas ou >3 polos)
- * sem exceder o orçamento CEL das Firestore Rules cliente.
+ * 4. Publicação segura e autoritativa no servidor para portais institucionais
+ * (evita estourar o limite de 1000 expressões CEL das Firestore Rules cliente em publicInstitutions/{slug}).
  */
 export const publishPublicInstitutionCallable = onCall(async (request) => {
   if (!request.auth?.uid) {
@@ -582,11 +642,40 @@ export const publishPublicInstitutionCallable = onCall(async (request) => {
       tx.get(indexRef)
     ]);
 
-    if (privSnap.exists) {
-      const status = String(privSnap.data()?.status || '');
-      if (status === 'Suspensa' || status === 'Inativa') {
-        throw new HttpsError('failed-precondition', `Instituição com estado "${status}" não pode ser publicada.`);
-      }
+    if (!privSnap.exists) {
+      throw new HttpsError('not-found', `Instituição "${institutionId}" não encontrada para publicação.`);
+    }
+
+    const privData = privSnap.data() || {};
+    if (
+      (typeof privData.id === 'string' && privData.id.trim() && privData.id.trim() !== institutionId) ||
+      (typeof privData.institutionId === 'string' &&
+        privData.institutionId.trim() &&
+        privData.institutionId.trim() !== institutionId)
+    ) {
+      throw new HttpsError('permission-denied', 'Identificador institucional inconsistente no registo privado.');
+    }
+
+    const rawStatus = String(privData.status || '').trim();
+    const rawEstado = String(privData.estado || '').trim();
+    const rawBilling = String(privData.saasBillingStatus || '').trim();
+    if (
+      BLOCKED_INSTITUTION_STATES.has(rawStatus.toLowerCase()) ||
+      BLOCKED_INSTITUTION_STATES.has(rawEstado.toLowerCase()) ||
+      BLOCKED_INSTITUTION_STATES.has(rawBilling.toLowerCase())
+    ) {
+      throw new HttpsError(
+        'failed-precondition',
+        `Instituição com estado "${rawStatus || rawEstado || rawBilling}" não pode ser publicada.`
+      );
+    }
+
+    const allowedSlugs = collectAllowedInstitutionSlugs(privData, institutionId);
+    if (!actor.isSuperAdmin && !allowedSlugs.has(slug)) {
+      throw new HttpsError(
+        'permission-denied',
+        `O slug "${slug}" não corresponde ao identificador oficial da instituição "${institutionId}".`
+      );
     }
 
     if (pubSnap.exists) {
@@ -596,6 +685,33 @@ export const publishPublicInstitutionCallable = onCall(async (request) => {
       }
       if (!existingOwner && !actor.isSuperAdmin) {
         throw new HttpsError('permission-denied', `Documento público "${slug}" sem proprietário válido.`);
+      }
+    }
+
+    // Impede que um alias colida com um portal já publicado por outra instituição
+    const aliasTargets: string[] = Array.isArray(sanitized.slugAliases)
+      ? sanitized.slugAliases.filter((a: string) => a && a !== slug && a !== '_index' && isValidFirestoreId(a))
+      : [];
+    if (aliasTargets.length > 0) {
+      const aliasSnaps = await Promise.all(
+        aliasTargets.map((alias) => tx.get(db.collection('publicInstitutions').doc(alias)))
+      );
+      for (let i = 0; i < aliasSnaps.length; i++) {
+        const aliasSnap = aliasSnaps[i];
+        if (!aliasSnap.exists) continue;
+        const aliasOwner = String(aliasSnap.data()?.institutionId || '').trim();
+        if (aliasOwner && aliasOwner !== institutionId) {
+          throw new HttpsError(
+            'permission-denied',
+            `Alias "${aliasTargets[i]}" já pertence a outra instituição.`
+          );
+        }
+        if (!aliasOwner && !actor.isSuperAdmin) {
+          throw new HttpsError(
+            'permission-denied',
+            `Alias "${aliasTargets[i]}" referencia documento público sem proprietário válido.`
+          );
+        }
       }
     }
 
@@ -609,15 +725,115 @@ export const publishPublicInstitutionCallable = onCall(async (request) => {
 
     tx.set(pubRef, sanitized);
     tx.set(indexRef, { slugs: nextSlugs, updatedAt: nowIso });
-    if (privSnap.exists) {
-      tx.set(privRef, { publicPortalPublished: true, updatedAt: nowIso }, { merge: true });
-    }
+    tx.set(privRef, { publicPortalPublished: true, updatedAt: nowIso }, { merge: true });
 
     const auditRef = db.collection('auditLogs').doc(`pubaud_${institutionId}_${Date.now()}`);
     tx.set(auditRef, {
       id: auditRef.id,
       institutionId,
       action: 'PUBLIC_PORTAL_PUBLISHED_SERVER',
+      severity: 'info',
+      actorUid: request.auth!.uid,
+      actorRole: actor.role,
+      targetEntity: 'publicInstitutions',
+      targetId: slug,
+      timestamp: nowIso
+    });
+  });
+
+  return { ok: true, slug };
+});
+
+/**
+ * 4B. Despublicação segura e transaccional no servidor para remover portal público,
+ * actualizar `publicInstitutions/_index` e marcar `institutions/{institutionId}.publicPortalPublished = false`.
+ */
+export const unpublishPublicInstitutionCallable = onCall(async (request) => {
+  if (!request.auth?.uid) {
+    throw new HttpsError('unauthenticated', 'Autenticação obrigatória para despublicar portal público.');
+  }
+  const explicitInstId = String(request.data?.institutionId || '').trim();
+  const slug = String(request.data?.slug || '').trim().toLowerCase();
+
+  if (!isValidFirestoreId(slug) || slug === '_index') {
+    throw new HttpsError('invalid-argument', 'Slug institucional inválido ou reservado.');
+  }
+  if (explicitInstId && !isValidFirestoreId(explicitInstId)) {
+    throw new HttpsError('invalid-argument', 'Identificador institucional inválido.');
+  }
+
+  let targetInstId = explicitInstId;
+  if (!targetInstId) {
+    const prePubSnap = await db.collection('publicInstitutions').doc(slug).get();
+    const inferredInstId = prePubSnap.exists ? String(prePubSnap.data()?.institutionId || '').trim() : '';
+    if (!isValidFirestoreId(inferredInstId)) {
+      throw new HttpsError('not-found', `Portal público "${slug}" sem instituição proprietária identificável.`);
+    }
+    targetInstId = inferredInstId;
+  }
+
+  const actor = await verifyServerInstitutionActor(
+    request.auth.uid,
+    request.auth.token as any,
+    targetInstId,
+    ['ADMIN_INSTITUICAO', 'DIRETOR', 'CEO', 'SECRETARIA'],
+    ['candidatos.config', 'cursos.create', 'cursos.edit']
+  );
+
+  const nowIso = new Date().toISOString();
+
+  await db.runTransaction(async (tx) => {
+    const privRef = db.collection('institutions').doc(targetInstId);
+    const pubRef = db.collection('publicInstitutions').doc(slug);
+    const indexRef = db.collection('publicInstitutions').doc('_index');
+
+    const [privSnap, pubSnap, indexSnap] = await Promise.all([
+      tx.get(privRef),
+      tx.get(pubRef),
+      tx.get(indexRef)
+    ]);
+
+    if (pubSnap.exists) {
+      const existingOwner = String(pubSnap.data()?.institutionId || '').trim();
+      if (existingOwner && existingOwner !== targetInstId) {
+        throw new HttpsError('permission-denied', `Slug "${slug}" pertence a outra instituição.`);
+      }
+      if (!existingOwner && !actor.isSuperAdmin) {
+        throw new HttpsError('permission-denied', `Documento público "${slug}" sem proprietário válido.`);
+      }
+    } else if (privSnap.exists && !actor.isSuperAdmin) {
+      const allowedSlugs = collectAllowedInstitutionSlugs(privSnap.data() || {}, targetInstId);
+      if (!allowedSlugs.has(slug)) {
+        throw new HttpsError(
+          'permission-denied',
+          `O slug "${slug}" não pertence à instituição "${targetInstId}".`
+        );
+      }
+    }
+
+    const rawSlugs = indexSnap.exists && Array.isArray(indexSnap.data()?.slugs) ? indexSnap.data()!.slugs : [];
+    const nextSlugs = Array.from(
+      new Set(
+        rawSlugs.filter(
+          (s: unknown): s is string =>
+            typeof s === 'string' && isValidFirestoreId(s) && s !== '_index' && s.toLowerCase() !== slug
+        )
+      )
+    );
+
+    if (pubSnap.exists) {
+      tx.delete(pubRef);
+    }
+    tx.set(indexRef, { slugs: nextSlugs, updatedAt: nowIso });
+    if (privSnap.exists) {
+      tx.set(privRef, { publicPortalPublished: false, updatedAt: nowIso }, { merge: true });
+    }
+
+    const auditRef = db.collection('auditLogs').doc(`pubunpub_${targetInstId}_${Date.now()}`);
+    tx.set(auditRef, {
+      id: auditRef.id,
+      institutionId: targetInstId,
+      action: 'PUBLIC_PORTAL_UNPUBLISHED_SERVER',
       severity: 'info',
       actorUid: request.auth!.uid,
       actorRole: actor.role,

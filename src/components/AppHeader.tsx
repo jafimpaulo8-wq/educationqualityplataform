@@ -199,9 +199,13 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         {currentRoute !== 'public_portal' ? (
           <button
             onClick={() => navigate('public_portal')}
-            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#0d1527] hover:bg-[#111c35] border border-slate-800 text-slate-300 hover:text-white text-xs font-medium cursor-pointer transition-all"
+            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-medium cursor-pointer transition-all ${
+              isLight
+                ? 'bg-white hover:bg-slate-50 border-slate-200 text-slate-700'
+                : 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300 hover:text-white'
+            }`}
           >
-            <ExternalLink className="w-3.5 h-3.5 text-blue-400" />
+            <ExternalLink className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
             <span className="hidden sm:inline">Portal Público</span>
           </button>
         ) : (
@@ -213,77 +217,88 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                 navigate('centro_dashboard');
               }
             }}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer transition-all active:scale-95 shadow-md shadow-blue-600/30"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold cursor-pointer transition-all"
           >
             <LogIn className="w-3.5 h-3.5" />
-            <span>Aceder Gestão (SIGAR)</span>
+            <span>Aceder Gestão</span>
           </button>
         )}
 
-        {/* MOZCOIN Quick Balance Badge (Requisito 86) */}
+        {/* MOZCOIN Quick Balance Badge */}
         <button
           onClick={() => navigate('mozcoin_wallet')}
           title="Ver Carteira MOZCOIN"
-          className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-400 text-xs font-mono font-bold transition-all cursor-pointer shadow-sm"
+          className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-mono font-bold transition-all cursor-pointer ${
+            isLight
+              ? 'bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-800'
+              : 'bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/30 text-amber-300'
+          }`}
         >
-          <Coins className="w-3.5 h-3.5 text-amber-400" />
+          <Coins className="w-3.5 h-3.5 text-amber-500" />
           <span>{(activeInstitutionWallet?.balance ?? activeUserWallet?.balance ?? 0).toLocaleString()}</span>
-          <span className="text-[10px] font-sans font-normal text-amber-400/80">MOZ</span>
+          <span className="text-[10px] font-sans font-normal opacity-75">MOZ</span>
         </button>
 
-        {/* MOZTECHWAVE ID Quick Button (Requisito 87) */}
+        {/* MOZTECHWAVE ID Quick Button */}
         <button
           onClick={() => navigate('moztechwave_id')}
           title="Central MOZTECHWAVE ID"
-          className="hidden md:flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/30 text-purple-300 text-xs font-semibold transition-all cursor-pointer"
+          className={`hidden md:flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+            isLight
+              ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
+              : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200'
+          }`}
         >
-          <Sparkles className="w-3.5 h-3.5 text-purple-400" />
-          <span>MW ID</span>
+          <User className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+          <span>Perfil</span>
         </button>
 
         {/* Multi-Language Selector (PT / EN) */}
-        <div className="flex items-center rounded-xl bg-[#0d1527] border border-slate-800 p-0.5">
+        <div className={`flex items-center rounded-xl border p-0.5 ${
+          isLight ? 'bg-slate-100 border-slate-200' : 'bg-slate-900 border-slate-800'
+        }`}>
           <button
             type="button"
             onClick={() => setLanguage('pt')}
             className={`px-2 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1 ${
               language === 'pt'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-400 hover:text-white'
+                ? 'bg-blue-700 text-white shadow-xs'
+                : isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400 hover:text-white'
             }`}
             title="Mudar idioma para Português (Padrão)"
           >
-            <span>🇲🇿</span>
             <span className="hidden sm:inline">PT</span>
+            <span className="sm:hidden">PT</span>
           </button>
           <button
             type="button"
             onClick={() => setLanguage('en')}
             className={`px-2 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1 ${
               language === 'en'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-400 hover:text-white'
+                ? 'bg-blue-700 text-white shadow-xs'
+                : isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400 hover:text-white'
             }`}
             title="Switch language to English"
           >
-            <span>🇬🇧</span>
-            <span className="hidden sm:inline">EN</span>
+            <span>EN</span>
           </button>
         </div>
 
-        {/* Institution Settings Shortcut - restricted to Diretor and Admin */}
-        {(isSuper || canonicalActive === 'DIRETOR' || canonicalActive === 'ADMIN_INSTITUICAO') && (
+        {/* Institution Settings Shortcut - Diretor, Admin e Secretaria (portal/inscrições) */}
+        {(isSuper || canonicalActive === 'DIRETOR' || canonicalActive === 'ADMIN_INSTITUICAO' || canonicalActive === 'SECRETARIA') && (
           <button
             onClick={() => navigate('configuracoes_instituicao')}
             aria-label={t('institution.title', 'Configurações da Instituição')}
-            className={`p-2 rounded-xl border text-slate-300 hover:text-white cursor-pointer transition-all ${
+            className={`p-2 rounded-xl border cursor-pointer transition-all ${
               currentRoute === 'configuracoes_instituicao'
-                ? 'bg-blue-600 text-white border-blue-500'
-                : 'bg-[#0d1527] border-slate-800 hover:bg-[#111c35]'
+                ? 'bg-blue-700 text-white border-blue-700'
+                : isLight
+                  ? 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                  : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white hover:bg-slate-800'
             }`}
-            title={t('institution.title', 'Configurações da Instituição (Módulo 61)')}
+            title={t('institution.title', 'Configurações da Instituição & Portal de Inscrições')}
           >
-            <Settings className="w-4 h-4 text-blue-400" />
+            <Settings className={`w-4 h-4 ${currentRoute === 'configuracoes_instituicao' ? 'text-white' : 'text-blue-600 dark:text-blue-400'}`} />
           </button>
         )}
 
@@ -292,30 +307,32 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           <button
             onClick={() => navigate('configuracoes_financeiras')}
             aria-label={t('finance.title', 'Configurações Financeiras')}
-            className={`p-2 rounded-xl border text-slate-300 hover:text-white cursor-pointer transition-all ${
+            className={`p-2 rounded-xl border cursor-pointer transition-all ${
               currentRoute === 'configuracoes_financeiras'
-                ? 'bg-emerald-600 text-white border-emerald-500'
-                : 'bg-[#0d1527] border-slate-800 hover:bg-[#111c35]'
+                ? 'bg-emerald-700 text-white border-emerald-700'
+                : isLight
+                  ? 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                  : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white hover:bg-slate-800'
             }`}
-            title={t('finance.title', 'Configurações Financeiras (Módulo 62)')}
+            title={t('finance.title', 'Configurações Financeiras')}
           >
-            <DollarSign className="w-4 h-4 text-emerald-400" />
+            <DollarSign className={`w-4 h-4 ${currentRoute === 'configuracoes_financeiras' ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'}`} />
           </button>
         )}
 
-        {/* Interruptor Rápido Claro / Escuro suave / Escuro no Cabeçalho (Requisito 6) */}
+        {/* Interruptor Rápido Claro / Escuro suave / Escuro no Cabeçalho */}
         <div className={`hidden sm:flex items-center p-0.5 rounded-xl border ${
-          isLight ? 'bg-slate-100 border-slate-200' : 'bg-[#0b1120] border-slate-800'
+          isLight ? 'bg-slate-100 border-slate-200' : 'bg-slate-900 border-slate-800'
         }`} title="Interruptor Rápido de Tema (Claro / Escuro suave / Escuro)">
           <button
             type="button"
             onClick={() => setThemePreset('claro')}
             className={`px-2 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all cursor-pointer ${
               themePreset === 'claro'
-                ? 'bg-white text-blue-600 shadow-xs font-bold'
+                ? 'bg-white text-blue-700 shadow-xs font-bold'
                 : isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400 hover:text-slate-200'
             }`}
-            title="Tema Claro (#F4F6FA)"
+            title="Tema Claro Institucional"
           >
             <Sun className="w-3.5 h-3.5 text-amber-500" />
             <span className="hidden md:inline">Claro</span>
@@ -329,7 +346,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                 ? 'bg-slate-800 text-sky-300 shadow-xs font-bold'
                 : isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400 hover:text-slate-200'
             }`}
-            title="Tema Escuro suave (#1E293B)"
+            title="Tema Escuro Suave"
           >
             <Moon className="w-3.5 h-3.5 text-sky-400" />
             <span className="hidden md:inline">Suave</span>
@@ -340,12 +357,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             onClick={() => setThemePreset('escuro')}
             className={`px-2 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all cursor-pointer ${
               themePreset === 'escuro'
-                ? 'bg-slate-950 text-indigo-300 shadow-xs font-bold border border-slate-700'
+                ? 'bg-slate-950 text-blue-300 shadow-xs font-bold border border-slate-700'
                 : isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400 hover:text-slate-200'
             }`}
-            title="Tema Escuro Padrão (#090D16)"
+            title="Tema Escuro"
           >
-            <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+            <Moon className="w-3.5 h-3.5 text-indigo-400" />
             <span className="hidden md:inline">Escuro</span>
           </button>
         </div>
@@ -357,29 +374,29 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           aria-label="Alternar Tema"
           className={`sm:hidden p-2 rounded-xl border cursor-pointer transition-all flex items-center justify-center ${
             isLight
-              ? 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100 shadow-xs'
-              : 'bg-[#0d1527] border-slate-800 text-slate-300 hover:text-white'
+              ? 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+              : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
           }`}
           title={`Tema Atual: ${themePreset}. Clique para alternar.`}
         >
           {isLight ? <Sun className="w-4 h-4 text-amber-600" /> : <Moon className="w-4 h-4 text-sky-400" />}
         </button>
 
-        {/* Botão de Acesso a Perfil > Aparência (Requisito 6) */}
+        {/* Botão de Acesso a Perfil > Aparência */}
         <button
           type="button"
           onClick={openAppearanceModal}
           aria-label="Personalizar Aparência"
           className={`p-2 rounded-xl border cursor-pointer transition-all flex items-center justify-center ${
             themePreset === 'personalizado'
-              ? 'bg-purple-950/70 border-purple-500 text-purple-300 ring-2 ring-purple-500/30'
+              ? 'bg-blue-700 border-blue-700 text-white'
               : isLight
-                ? 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
-                : 'bg-[#0d1527] border-slate-800 text-slate-300 hover:text-white'
+                ? 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
           }`}
-          title="Perfil > Aparência (Tema Personalizado e Contraste WCAG AA)"
+          title="Personalizar Aparência e Cores"
         >
-          <Palette className="w-4 h-4 text-purple-400" />
+          <Palette className={`w-4 h-4 ${themePreset === 'personalizado' ? 'text-white' : 'text-blue-600 dark:text-blue-400'}`} />
         </button>
 
         {/* Notification Bell */}
@@ -388,14 +405,14 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           aria-label="Notificações"
           className={`relative p-2 rounded-xl border cursor-pointer transition-all ${
             isLight
-              ? 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
-              : 'bg-[#0d1527] border-slate-800 text-slate-300 hover:text-white'
+              ? 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+              : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
           }`}
-          title="Central de Notificações SIVERC"
+          title="Central de Notificações"
         >
           <Bell className="w-4 h-4" />
           {unreadCount > 0 && (
-            <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-400 text-slate-950 font-black text-[10px] flex items-center justify-center">
+            <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-500 text-white font-bold text-[10px] flex items-center justify-center">
               {unreadCount}
             </span>
           )}
@@ -411,36 +428,40 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                 loginWithGoogle();
               }
             }}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white text-xs font-bold shadow-md shadow-indigo-600/30 cursor-pointer transition-all"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold cursor-pointer transition-all"
             title="Autenticação Segura SIGAR"
           >
-            <KeyRound className="w-3.5 h-3.5 text-amber-300" />
-            <span className="hidden sm:inline">Entrar / Acesso</span>
+            <KeyRound className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Entrar</span>
           </button>
         )}
 
         {/* Google Authentication / User Badge */}
         {firebaseUser ? (
-          <div className="flex items-center gap-2 pl-2 border-l border-slate-800">
+          <div className={`flex items-center gap-2 pl-2 border-l ${isLight ? 'border-slate-200' : 'border-slate-800'}`}>
             {firebaseUser.photoURL ? (
-              <img 
-                src={firebaseUser.photoURL} 
-                alt="User" 
-                className="w-8 h-8 rounded-xl object-cover border border-blue-500/50" 
+              <img
+                src={firebaseUser.photoURL}
+                alt="User"
+                className="w-8 h-8 rounded-xl object-cover border border-slate-300 dark:border-slate-700"
               />
             ) : (
-              <div className="w-8 h-8 rounded-xl bg-blue-950/60 border border-blue-600/40 flex items-center justify-center text-blue-400 font-bold text-xs">
+              <div className={`w-8 h-8 rounded-xl border flex items-center justify-center font-bold text-xs ${
+                isLight ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-blue-950/60 border-blue-600/40 text-blue-400'
+              }`}>
                 <User className="w-4 h-4" />
               </div>
             )}
             <div className="hidden lg:block text-left text-[11px] leading-tight max-w-[130px]">
-              <span className="font-bold text-white block truncate">
+              <span className={`font-bold block truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
                 {firebaseUser.displayName || firebaseUser.email?.split('@')[0]}
               </span>
               <button
                 onClick={() => navigate('rbac_matrix')}
                 title="Ver Matriz de Permissões RBAC"
-                className="font-mono text-[9px] font-bold block uppercase hover:underline cursor-pointer text-amber-400"
+                className={`font-mono text-[10px] font-semibold block uppercase hover:underline cursor-pointer ${
+                  isLight ? 'text-blue-700' : 'text-amber-400'
+                }`}
               >
                 {toCanonicalRole(activeRole)}
               </button>
@@ -448,7 +469,11 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             <button
               onClick={logout}
               title="Encerrar Sessão"
-              className="p-1.5 rounded-lg bg-[#0d1527] hover:bg-rose-950/40 border border-slate-800 hover:border-rose-800/40 text-slate-400 hover:text-rose-300 transition-all cursor-pointer"
+              className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
+                isLight
+                  ? 'bg-white hover:bg-rose-50 border-slate-200 hover:border-rose-200 text-slate-600 hover:text-rose-700'
+                  : 'bg-slate-900 hover:bg-rose-950/40 border-slate-800 hover:border-rose-800/40 text-slate-400 hover:text-rose-300'
+              }`}
             >
               <LogOut className="w-3.5 h-3.5" />
             </button>
@@ -456,11 +481,15 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         ) : (
           <button
             onClick={loginWithGoogle}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#0d1527] hover:bg-[#111c35] border border-slate-800 text-slate-200 hover:text-white text-xs font-semibold cursor-pointer transition-all"
-            title="Conectar com conta Google para autenticação na nuvem"
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition-all ${
+              isLight
+                ? 'bg-white hover:bg-slate-100 border-slate-200 text-slate-700'
+                : 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-200'
+            }`}
+            title="Conectar com conta Google"
           >
-            <LogIn className="w-3.5 h-3.5 text-amber-400" />
-            <span className="hidden sm:inline">Google Auth</span>
+            <LogIn className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+            <span className="hidden sm:inline">Google</span>
           </button>
         )}
       </div>
