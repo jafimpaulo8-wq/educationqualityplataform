@@ -1305,12 +1305,23 @@ export const StudentProfileView: React.FC = () => {
               <Award className="w-5 h-5 text-amber-400" />
               Certificados &amp; Diplomas Homologados
             </h3>
-            <button
-              onClick={() => navigate('studio')}
-              className="text-xs font-bold text-sky-400 hover:underline cursor-pointer"
-            >
-              Abrir Document Studio →
-            </button>
+            <div className="flex items-center gap-3">
+              <a
+                href={`/emitir-certificado?studentId=${encodeURIComponent(selectedStudent.id)}&inst=${encodeURIComponent(selectedStudent.institutionId || activeInstitution.id)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center gap-1.5 transition"
+              >
+                <Award className="w-3.5 h-3.5" />
+                <span>Emitir Certificado</span>
+              </a>
+              <button
+                onClick={() => navigate('studio')}
+                className="text-xs font-bold text-sky-400 hover:underline cursor-pointer"
+              >
+                Abrir Document Studio →
+              </button>
+            </div>
           </div>
 
           <div className="p-5 rounded-2xl bg-slate-950 border border-slate-800 space-y-4">

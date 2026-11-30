@@ -12,7 +12,6 @@ import {
   FileText, 
   Lock, 
   Globe, 
-  Sparkles, 
   ExternalLink, 
   ChevronRight,
   Sun,
@@ -45,6 +44,7 @@ import {
 import { getRemainingVacancies, isCourseSoldOut } from '../../utils/registrationConfigUtils';
 import { InstitutionLogoBadge } from '../common/InstitutionLogoBadge';
 import { PublicInstitution } from '../../types';
+import { PORTAL_BACKDROPS, resolveCourseCoverImage } from '../../assets/institutionalMedia';
 
 interface PublicPortalLandingProps {
   onOpenAuthModal: (mode?: 'google' | 'credentials') => void;
@@ -58,36 +58,6 @@ interface PublicPortalLandingProps {
 type PublicCourseCardItem = PublishedPublicCourseItem & {
   image: string;
 };
-
-function resolvePublicCategoryVisual(courseName: string, category: string): string {
-  const cat = (category || '').toLowerCase();
-  const nm = (courseName || '').toLowerCase();
-  if (cat.includes('tec') || nm.includes('soft') || nm.includes('prog') || nm.includes('web')) {
-    return 'https://images.unsplash.com/photo-1517694712202-14dd9538aa97?auto=format&fit=crop&w=800&q=80';
-  }
-  if (nm.includes('rede') || nm.includes('cisco') || nm.includes('ciber')) {
-    return 'https://images.unsplash.com/photo-1544197150-b99a580bb7a8?auto=format&fit=crop&w=800&q=80';
-  }
-  if (cat.includes('gest') || nm.includes('contab') || nm.includes('primavera') || nm.includes('neg')) {
-    return 'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=800&q=80';
-  }
-  if (nm.includes('elet') || nm.includes('auto') || nm.includes('plc')) {
-    return 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=800&q=80';
-  }
-  if (nm.includes('maq') || nm.includes('pesad') || nm.includes('escav')) {
-    return 'https://images.unsplash.com/photo-1579273166657-1901844bca03?auto=format&fit=crop&w=800&q=80';
-  }
-  if (nm.includes('mec') || nm.includes('diesel') || nm.includes('motor')) {
-    return 'https://images.unsplash.com/photo-1486006920555-c77dce18193b?auto=format&fit=crop&w=800&q=80';
-  }
-  if (nm.includes('adu') || nm.includes('júe') || nm.includes('logist') || nm.includes('port')) {
-    return 'https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&w=800&q=80';
-  }
-  if (cat.includes('infantil') || nm.includes('berçário') || nm.includes('creche') || nm.includes('maternal')) {
-    return 'https://images.unsplash.com/photo-1503454537195-1dcabb73ffb9?auto=format&fit=crop&w=800&q=80';
-  }
-  return 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=800&q=80';
-}
 
 export const PublicPortalLanding: React.FC<PublicPortalLandingProps> = ({
   onOpenAuthModal,
@@ -181,7 +151,7 @@ export const PublicPortalLanding: React.FC<PublicPortalLandingProps> = ({
   const combinedCourses: PublicCourseCardItem[] = useMemo(() => {
     return extractPublishedPublicCourses(publicInstitutionsList).map((c) => ({
       ...c,
-      image: resolvePublicCategoryVisual(c.name, c.category)
+      image: resolveCourseCoverImage(c.name, c.category)
     }));
   }, [publicInstitutionsList]);
 
@@ -213,33 +183,30 @@ export const PublicPortalLanding: React.FC<PublicPortalLandingProps> = ({
       isLight ? 'bg-white text-slate-900 selection:bg-blue-600 selection:text-white' : 'bg-slate-950 text-slate-100 selection:bg-sky-500 selection:text-white'
     }`}>
       
-      {/* Hero Section */}
-      <section className={`relative overflow-hidden py-16 sm:py-24 border-b ${
-        isLight 
-          ? 'border-slate-200 bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(14,165,233,0.12),rgba(255,255,255,1))]' 
-          : 'border-slate-800/60 bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(14,165,233,0.15),rgba(255,255,255,0))]'
-      }`}>
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative z-10">
-          
-          <div className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold mb-6 ${
-            isLight 
-              ? 'bg-sky-50 border border-sky-200 text-sky-700 shadow-2xs' 
-              : 'bg-sky-500/10 border border-sky-500/20 text-sky-400'
-          }`}>
-            <Sparkles className="w-3.5 h-3.5 text-sky-500" />
-            <span>Educação digital. Gestão inteligente. Futuro melhor.</span>
-          </div>
+      {/* Institutional Photographic Hero Section */}
+      <section className="relative overflow-hidden py-16 sm:py-24 border-b border-slate-200 dark:border-slate-800 bg-slate-950 text-white">
+        <img
+          src={PORTAL_BACKDROPS.campusHero}
+          alt="Campus Académico SIGAR PRO"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover object-center"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-b from-slate-950/85 via-slate-950/75 to-slate-950/92"
+        />
 
-          <h1 className={`text-4xl sm:text-6xl font-black tracking-tight leading-tight sm:leading-none max-w-4xl mx-auto ${
-            isLight ? 'text-slate-950' : 'text-white'
-          }`}>
-            SIGAR <span className="text-transparent bg-clip-text bg-gradient-to-r from-sky-500 to-indigo-600">PRO</span>
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative z-10">
+          <p className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.22em] text-sky-300 mb-4">
+            Rede Institucional de Formação Técnica, Profissional e Superior
+          </p>
+
+          <h1 className="text-4xl sm:text-6xl font-black tracking-tight leading-tight sm:leading-none max-w-4xl mx-auto text-white">
+            SIGAR <span className="text-sky-400">PRO</span>
           </h1>
 
-          <p className={`text-base sm:text-xl max-w-3xl mx-auto mt-4 font-normal leading-relaxed ${
-            isLight ? 'text-slate-600' : 'text-slate-300'
-          }`}>
-            Plataforma Integrada de Gestão de Centros de Formação, Cursos Profissionais e Emissão de Certificados SIVEC em Moçambique.
+          <p className="text-base sm:text-lg max-w-3xl mx-auto mt-4 font-normal leading-relaxed text-slate-200">
+            Plataforma Integrada de Gestão de Centros de Formação, Admissões Online, Cursos Profissionais e Emissão de Certificados SIVEC em Moçambique.
           </p>
 
           {/* Primary Action Buttons */}
@@ -248,18 +215,18 @@ export const PublicPortalLanding: React.FC<PublicPortalLandingProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenOnlineRegistration()}
-                className="flex items-center gap-2.5 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-sm shadow-lg shadow-emerald-600/20 transition-all cursor-pointer hover:scale-[1.02] active:scale-95"
+                className="flex items-center gap-2.5 px-6 py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg transition-all cursor-pointer active:scale-95"
               >
                 <GraduationCap className="w-5 h-5 text-white" />
                 <span>Inscrição Online nos Cursos</span>
-                <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                <ArrowRight className="w-4 h-4" />
               </button>
             )}
 
             <button
               type="button"
               onClick={() => onOpenAuthModal('google')}
-              className="flex items-center gap-2.5 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-sky-600 to-blue-700 hover:from-sky-500 hover:to-blue-600 text-white font-bold text-sm shadow-lg shadow-blue-600/20 transition-all cursor-pointer hover:scale-[1.02] active:scale-95"
+              className="flex items-center gap-2.5 px-6 py-3.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-sm shadow-lg transition-all cursor-pointer active:scale-95"
             >
               <ShieldCheck className="w-5 h-5" />
               <span>Aceder à Gestão SIGAR</span>
@@ -269,13 +236,9 @@ export const PublicPortalLanding: React.FC<PublicPortalLandingProps> = ({
             <button
               type="button"
               onClick={onOpenPublicVerify}
-              className={`flex items-center gap-2 px-5 py-3.5 rounded-2xl font-semibold text-sm border transition-all cursor-pointer ${
-                isLight 
-                  ? 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300 shadow-2xs' 
-                  : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-800 hover:border-slate-700'
-              }`}
+              className="flex items-center gap-2 px-5 py-3.5 rounded-xl font-semibold text-sm border border-white/25 bg-slate-900/75 hover:bg-slate-800/90 text-white backdrop-blur-sm transition-all cursor-pointer"
             >
-              <Search className="w-4 h-4 text-sky-500" />
+              <Search className="w-4 h-4 text-sky-400" />
               <span>Verificação SIVEC</span>
             </button>
 
@@ -283,11 +246,7 @@ export const PublicPortalLanding: React.FC<PublicPortalLandingProps> = ({
               <button
                 type="button"
                 onClick={onOpenJobsPortal}
-                className={`flex items-center gap-2 px-5 py-3.5 rounded-2xl font-bold text-sm border transition-all cursor-pointer ${
-                  isLight
-                    ? 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200 shadow-2xs'
-                    : 'bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border-sky-500/30'
-                }`}
+                className="flex items-center gap-2 px-5 py-3.5 rounded-xl font-semibold text-sm border border-white/25 bg-slate-900/75 hover:bg-slate-800/90 text-white backdrop-blur-sm transition-all cursor-pointer"
               >
                 <Briefcase className="w-4 h-4 text-sky-400" />
                 <span>Vagas de Emprego</span>
@@ -296,13 +255,13 @@ export const PublicPortalLanding: React.FC<PublicPortalLandingProps> = ({
           </div>
 
           {/* Quick Certificate Verification Box */}
-          <div className={`max-w-xl mx-auto mt-8 p-5 rounded-2xl border backdrop-blur-md shadow-xl ${
-            isLight 
-              ? 'bg-white/95 border-slate-200 shadow-slate-200/50' 
-              : 'bg-slate-900/80 border-slate-800 shadow-2xl'
+          <div className={`max-w-xl mx-auto mt-9 p-5 rounded-2xl border shadow-2xl ${
+            isLight
+              ? 'bg-white text-slate-900 border-slate-200'
+              : 'bg-slate-900/95 text-slate-100 border-slate-700'
           }`}>
             <h3 className={`text-xs font-bold uppercase tracking-wider text-left mb-2.5 flex items-center gap-1.5 ${
-              isLight ? 'text-slate-700' : 'text-slate-400'
+              isLight ? 'text-slate-700' : 'text-slate-300'
             }`}>
               <Award className="w-4 h-4 text-amber-500" />
               <span>Verificação Rápida de Certificados &amp; Diplomas SIVEC</span>
@@ -314,41 +273,40 @@ export const PublicPortalLanding: React.FC<PublicPortalLandingProps> = ({
                 onChange={(e) => setQuickVerifyCode(e.target.value)}
                 placeholder="Insira o código SIVEC (Ex: SIVEC-2026-XXXX)"
                 className={`flex-1 px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-mono uppercase focus:outline-hidden transition-colors ${
-                  isLight 
-                    ? 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400 focus:bg-white focus:border-sky-500' 
-                    : 'bg-slate-950 border-slate-800 text-white placeholder-slate-500 focus:border-sky-500'
+                  isLight
+                    ? 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400 focus:bg-white focus:border-sky-500'
+                    : 'bg-slate-950 border-slate-700 text-white placeholder-slate-500 focus:border-sky-500'
                 }`}
               />
               <button
                 type="submit"
-                className="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-md transition-colors cursor-pointer"
+                className="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-sm transition-colors cursor-pointer"
               >
                 Validar
               </button>
             </form>
-            <p className={`text-[11px] text-left mt-2 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+            <p className={`text-[11px] text-left mt-2 ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
               Validação pública de autenticidade criptográfica de documentos emitidos por instituições autorizadas.
             </p>
           </div>
-
         </div>
       </section>
 
       {/* ========================================================================= */}
-      {/* SEÇÃO PRINCIPAL: CURSOS COM FOTOS DOS CENTROS CADASTRADOS (PEDIDO DO USER)*/}
+      {/* SEÇÃO PRINCIPAL: CURSOS COM FOTOS DOS CENTROS CADASTRADOS                */}
       {/* ========================================================================= */}
       <section id="cursos-section" className={`py-16 sm:py-20 border-b ${
-        isLight ? 'bg-slate-50/60 border-slate-200' : 'bg-slate-900/40 border-slate-800/80'
+        isLight ? 'bg-slate-50 border-slate-200' : 'bg-slate-900/40 border-slate-800/80'
       }`}>
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
           
           {/* Header da Vitrine de Cursos */}
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
             <div>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold mb-2 bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-sky-700 dark:text-sky-400 mb-1.5 flex items-center gap-1.5">
                 <BookOpen className="w-3.5 h-3.5" />
                 <span>Vitrine de Cursos &amp; Centros Credenciados</span>
-              </div>
+              </p>
               <h2 className={`text-2xl sm:text-3xl font-black tracking-tight ${isLight ? 'text-slate-950' : 'text-white'}`}>
                 Cursos Profissionais e Técnicos Disponíveis
               </h2>
@@ -641,10 +599,10 @@ export const PublicPortalLanding: React.FC<PublicPortalLandingProps> = ({
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
           
           <div className="text-center max-w-2xl mx-auto mb-12">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold mb-2 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-700 dark:text-emerald-400 mb-1.5 inline-flex items-center gap-1.5">
               <School className="w-3.5 h-3.5" />
               <span>Rede de Instituições Conectadas</span>
-            </div>
+            </p>
             <h2 className={`text-2xl sm:text-3xl font-black tracking-tight ${isLight ? 'text-slate-950' : 'text-white'}`}>
               Centros de Formação &amp; Instituições Credenciadas
             </h2>

@@ -487,18 +487,15 @@ export const SivecVerifyTab: React.FC<SivecVerifyTabProps> = ({
                   Auditado e sincronizado com o Repositório Nacional SIVEC CORE 2026.
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    onClick={() => {
-                      const id = verifiedEntry.uniqueCertificateId || verifiedEntry.sivecCode;
-                      if (typeof window !== 'undefined') {
-                        window.open(`/verify/${encodeURIComponent(id)}`, '_blank');
-                      }
-                    }}
+                  <a
+                    href={`/verify/${encodeURIComponent(verifiedEntry.uniqueCertificateId || verifiedEntry.sivecCode)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-400 text-xs font-bold transition flex items-center gap-2 cursor-pointer border border-slate-700"
                   >
                     <ExternalLink className="w-4 h-4" />
                     <span>Ver na Página Pública /verify/{'{id}'}</span>
-                  </button>
+                  </a>
 
                   <button
                     onClick={() => setIsPrintingAttestation(true)}

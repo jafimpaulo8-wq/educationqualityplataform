@@ -332,7 +332,8 @@ export async function createOrUpdateJobVacancy(
   institution: Institution,
   input: JobVacancyFormInput,
   actor: RecruitmentActor,
-  existingVacancy?: JobVacancy | null
+  existingVacancy?: JobVacancy | null,
+  customVacancyId?: string
 ): Promise<JobVacancy> {
   if (!canActorManageJobVacancies(actor, institution.id)) {
     throw new Error(
@@ -347,7 +348,7 @@ export async function createOrUpdateJobVacancy(
   }
 
   const nowIso = new Date().toISOString();
-  const vacancyId = existingVacancy?.id || `vaga-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const vacancyId = existingVacancy?.id || customVacancyId || `vaga-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const slug = resolveInstitutionSlug(institution);
 
   const vacancy: JobVacancy = sanitizeFirestoreData({

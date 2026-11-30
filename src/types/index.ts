@@ -116,6 +116,28 @@ export interface FinancialSettings {
   scholarshipDiscountPercentage?: number;
 }
 
+export type InstitutionCertificateType =
+  | 'certificado_profissional'
+  | 'diploma_tecnico'
+  | 'certificado_modular'
+  | 'certificado_academico'
+  | 'declaracao_com_notas';
+
+export type CertificateSidedness = 'frente_e_verso' | 'frente_unica';
+
+export type CertificateCurricularStructure = 'modulos' | 'disciplinas' | 'ambos';
+
+export interface InstitutionCertificateConfig {
+  certificateType: InstitutionCertificateType;
+  sidedness: CertificateSidedness;
+  curricularStructure: CertificateCurricularStructure;
+  showGradesOnBackOrTable: boolean;
+  showWorkloadHours: boolean;
+  includeQrVerification: boolean;
+  includeBookAndSheet: boolean;
+  officialModel?: string;
+}
+
 export interface InstitutionOfficialModels {
   defaultContractModel?: string;
   defaultDeclarationModel?: string;
@@ -221,9 +243,11 @@ export interface Institution {
   studentPermissions?: Partial<StudentPortalPermissions>;
   accessCode?: string;
   ownerEmail?: string;
+  ownerUid?: string;
   slug?: string;
   slugAliases?: string[];
   publicPortalPublished?: boolean;
+  certificateConfig?: InstitutionCertificateConfig;
   // Configurações SaaS (Plataforma Moztechwave Core)
   trialDays?: number;
   trialExpiresAt?: string;
@@ -1616,21 +1640,41 @@ export interface RegistrationApplication {
 export interface CertificateData {
   id: string;
   institutionId: string;
+  institutionName?: string;
   branchId?: string;
   code: string; // MTW-CERT-2026-9021
+  verificationCode?: string;
   studentName: string;
+  studentCode?: string;
+  bi?: string;
   documentNumber: string;
   courseName: string;
+  completionYear?: string;
   durationHours: number;
+  workloadHours?: number;
   grade: string;
+  finalAverage?: string;
   issueDate: string;
   validationUrl: string;
   directorName: string;
   pedagogicDirector: string;
   authHash: string;
+  securityHash?: string;
   category: string;
   status?: string;
   studentId?: string;
+  certificateType?: InstitutionCertificateType;
+  sidedness?: CertificateSidedness;
+  curricularStructure?: CertificateCurricularStructure;
+  modulesSnapshot?: Array<{
+    name: string;
+    score?: string | number;
+    workloadHours?: number;
+    status?: string;
+  }>;
+  bookNumber?: string;
+  sheetNumber?: string;
+  entryNumber?: string;
 }
 
 export interface LiveNotification {
@@ -1707,6 +1751,7 @@ export type AppRoute =
   | 'contratos_editor'
   | 'assinaturas'
   | 'certificados'
+  | 'emitir_certificado'
   | 'carteirinhas'
   | 'aluno_qrcode'
   | 'controlo_entrada'

@@ -18,6 +18,7 @@ import {
 import { SivecStudioDocumentRecord } from '../types';
 import { SIVEC_LEGAL_MANDATE } from '../mockSivecData';
 import { SIVEC_VISUAL_PRESERVATION_DISCLAIMER } from '../sivecStudioStorage';
+import { RealQRCode } from '../../../components/common/RealQRCode';
 
 interface Props {
   document: SivecStudioDocumentRecord;
@@ -363,10 +364,10 @@ export const SivecStudioCertificateRenderer: React.FC<Props> = ({
                       referrerPolicy="no-referrer"
                     />
                   ) : (
-                    <div className="flex flex-col items-center justify-center text-slate-400">
-                      <QrCode className="w-12 h-12 text-emerald-700" />
-                      <span className="text-[8px] font-mono">SIVEC QR</span>
-                    </div>
+                    <RealQRCode
+                      value={sivecVersion?.publicVerifyUrl || `${typeof window !== 'undefined' ? window.location.origin : ''}/verify/${encodeURIComponent(registration?.sivecCode || document.id)}`}
+                      size={80}
+                    />
                   )}
                 </div>
               </div>

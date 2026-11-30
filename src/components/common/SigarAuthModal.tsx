@@ -25,6 +25,7 @@ import { soundManager } from '../../utils/audio';
 import { checkIsSuperAdmin, getUserInstitutions } from '../../services/firestoreService';
 import { getDefaultRouteForRole } from '../../security/routeSecurity';
 import { CEU_AZUL_INSTITUTION } from '../../data/ceuAzulData';
+import { InstitutionOnboardingQuestionnaire } from '../onboarding/InstitutionOnboardingQuestionnaire';
 
 interface SigarAuthModalProps {
   isOpen: boolean;
@@ -67,7 +68,10 @@ export const SigarAuthModal: React.FC<SigarAuthModalProps> = ({
   const [unassignedAccount, setUnassignedAccount] = useState<{
     email: string;
     uid: string;
+    displayName?: string;
+    emailVerified?: boolean;
   } | null>(null);
+  const [showOnboardingFlow, setShowOnboardingFlow] = useState(false);
 
   useEffect(() => {
     if (!isOpen) {
@@ -75,11 +79,13 @@ export const SigarAuthModal: React.FC<SigarAuthModalProps> = ({
       setPasswordInput('');
       setFeedback(null);
       setUnassignedAccount(null);
+      setShowOnboardingFlow(false);
       setShowHelpModal(false);
       setResetSent(false);
     } else {
-      setActiveTab(defaultMode === 'google' ? 'google' : 'credentials');
+      setActiveTab(defaultMode === 'credentials' ? 'credentials' : 'google');
       setShowHelpModal(Boolean(initialHelpOpen));
+      setShowOnboardingFlow(false);
     }
   }, [isOpen, defaultMode, initialHelpOpen]);
 
@@ -235,12 +241,17 @@ export const SigarAuthModal: React.FC<SigarAuthModalProps> = ({
       return;
     }
 
-    // 3. Sem documento em /users/{uid}: não inventa papel nem instituição
-    soundManager.playError();
+    // 3. Sem documento em /users/{uid}: oferece questionário de auto-cadastro institucional ou activação por convite
+    soundManager.playClick();
     setUnassignedAccount({
       email: user.email || '',
-      uid: user.uid
+      uid: user.uid,
+      displayName: user.displayName || '',
+      emailVerified: Boolean(user.emailVerified)
     });
+    if (defaultMode === 'new_inst') {
+      setShowOnboardingFlow(true);
+    }
   };
 
   const handleGoogleLogin = async () => {
@@ -441,7 +452,22 @@ export const SigarAuthModal: React.FC<SigarAuthModalProps> = ({
               </div>
             )}
 
-            {unassignedAccount ? (
+            {showOnboardingFlow && unassignedAccount ? (
+              <div className="fixed inset-0 z-70 overflow-y-auto bg-slate-950/90 backdrop-blur-md">
+                <InstitutionOnboardingQuestionnaire
+                  mode="self_service"
+                  userEmail={unassignedAccount.email}
+                  userName={unassignedAccount.displayName}
+                  userUid={unassignedAccount.uid}
+                  emailVerified={unassignedAccount.emailVerified ?? true}
+                  onCompleted={() => {
+                    setShowOnboardingFlow(false);
+                    onClose();
+                  }}
+                  onCancel={() => setShowOnboardingFlow(false)}
+                />
+              </div>
+            ) : unassignedAccount ? (
               <div className="space-y-4 py-2 animate-fadeIn">
                 <div
                   className={`p-4 rounded-2xl border text-xs space-y-2 ${
@@ -452,37 +478,47 @@ export const SigarAuthModal: React.FC<SigarAuthModalProps> = ({
                 >
                   <div className="flex items-center gap-2 font-bold text-sm">
                     <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
-                    <span>Conta Sem Convite ou Vínculo Institucional</span>
+                    <span>Conta Sem Instituição Associada</span>
                   </div>
                   <p className="leading-relaxed">
-                    O e-mail <strong className="font-mono">{unassignedAccount.email}</strong> autenticou no Firebase Auth, mas não possui um perfil SIGAR activo no Firestore. Solicite um link de convite à administração da sua instituição.
+                    O e-mail <strong className="font-mono">{unassignedAccount.email}</strong> autenticou com sucesso, mas ainda não pertence a nenhuma instituição no SIGAR PRO. Pode cadastrar uma nova instituição agora ou activar um convite recebido.
                   </p>
                   <div className="text-[11px] font-mono opacity-80">UID: {unassignedAccount.uid}</div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-2 pt-2">
+                <div className="space-y-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => {
-                      onClose();
-                      navigate('ativar_conta');
-                    }}
-                    className="flex-1 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5"
+                    onClick={() => setShowOnboardingFlow(true)}
+                    className="w-full px-4 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-sky-600 hover:from-emerald-400 hover:to-sky-500 text-white text-xs font-black cursor-pointer flex items-center justify-center gap-2 shadow-md"
                   >
-                    <KeyRound className="w-3.5 h-3.5" />
-                    <span>Tenho um Token de Convite</span>
+                    <GraduationCap className="w-4 h-4" />
+                    <span>Cadastrar Minha Instituição (Questionário Completo)</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setUnassignedAccount(null)}
-                    className={`px-4 py-2.5 rounded-xl text-xs font-semibold border cursor-pointer ${
-                      isLight
-                        ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
-                        : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
-                    }`}
-                  >
-                    Voltar
-                  </button>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        navigate('ativar_conta');
+                      }}
+                      className="flex-1 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      <span>Tenho um Token de Convite</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUnassignedAccount(null)}
+                      className={`px-4 py-2.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                        isLight
+                          ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
+                          : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
+                      }`}
+                    >
+                      Voltar
+                    </button>
+                  </div>
                 </div>
               </div>
             ) : (

@@ -30,13 +30,25 @@ import {
   PenTool,
   Globe,
   Palette,
-  UserPlus
+  UserPlus,
+  Copy,
+  ExternalLink
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { useTranslation } from '../../i18n/LanguageContext';
 import { soundManager } from '../../utils/audio';
-import { Institution, InstitutionPrefixes, FinancialSettings, OnlineRegistrationConfig, toCanonicalRole } from '../../types';
+import {
+  CertificateCurricularStructure,
+  CertificateSidedness,
+  Institution,
+  InstitutionCertificateType,
+  InstitutionPrefixes,
+  FinancialSettings,
+  OnlineRegistrationConfig,
+  toCanonicalRole
+} from '../../types';
+import { normalizeSlug } from '../../services/publicInstitutionService';
 import { OnlineRegistrationSettingsPanel } from '../../components/settings/OnlineRegistrationSettingsPanel';
 import { UserInvitationsPanel } from '../../components/auth/UserInvitationsPanel';
 import { InstitutionLogoBadge } from '../../components/common/InstitutionLogoBadge';
@@ -56,12 +68,23 @@ export const InstitutionSettingsView: React.FC = () => {
   const { success, error } = useToast();
   const { t, language } = useTranslation();
 
-  const [activeTab, setActiveTab] = useState<'geral' | 'prefixos' | 'assinatura_carimbo' | 'modelos' | 'regras_mensagens' | 'inscricoes_online' | 'utilizadores_convites'>('geral');
+  const canonicalRole = toCanonicalRole(String(activeRole));
+  const isSecretariaRole = canonicalRole === 'SECRETARIA';
+
+  const [activeTab, setActiveTab] = useState<'geral' | 'prefixos' | 'assinatura_carimbo' | 'modelos' | 'regras_mensagens' | 'inscricoes_online' | 'utilizadores_convites'>(() =>
+    isSecretariaRole ? 'inscricoes_online' : 'geral'
+  );
   const [saving, setSaving] = useState(false);
   const [uploadingAsset, setUploadingAsset] = useState<'logo' | 'emblem' | 'favicon' | null>(null);
   const canIssueInvites = ['SUPER_ADMIN', 'ADMIN_INSTITUICAO', 'DIRETOR', 'CEO', 'SECRETARIA'].includes(
-    toCanonicalRole(String(activeRole))
+    canonicalRole
   );
+
+  useEffect(() => {
+    if (isSecretariaRole && activeTab !== 'inscricoes_online' && activeTab !== 'utilizadores_convites') {
+      setActiveTab('inscricoes_online');
+    }
+  }, [isSecretariaRole, activeTab]);
 
   const handleBrandingFileUpload = async (file: File | undefined, target: 'logo' | 'emblem' | 'favicon') => {
     if (!file) return;
@@ -161,10 +184,17 @@ export const InstitutionSettingsView: React.FC = () => {
   const [showSignatureOnDocs, setShowSignatureOnDocs] = useState(activeInstitution.showSignatureOnDocs ?? true);
   const [carnetStaticQrUrl, setCarnetStaticQrUrl] = useState(activeInstitution.carnetStaticQrUrl || '');
 
-  // Document Models
+  // Document Models & Certificate Configuration
   const [defaultContractModel, setDefaultContractModel] = useState(activeInstitution.officialModels?.defaultContractModel || 'modelo_padrao_formacao');
   const [defaultDeclarationModel, setDefaultDeclarationModel] = useState(activeInstitution.officialModels?.defaultDeclarationModel || 'declaracao_com_notas_siverc');
   const [defaultCertificateModel, setDefaultCertificateModel] = useState(activeInstitution.officialModels?.defaultCertificateModel || 'certificado_diploma_nacional');
+  const [certType, setCertType] = useState<InstitutionCertificateType>(activeInstitution.certificateConfig?.certificateType || 'certificado_profissional');
+  const [certSidedness, setCertSidedness] = useState<CertificateSidedness>(activeInstitution.certificateConfig?.sidedness || 'frente_e_verso');
+  const [certCurricular, setCertCurricular] = useState<CertificateCurricularStructure>(activeInstitution.certificateConfig?.curricularStructure || 'modulos');
+  const [certShowGrades, setCertShowGrades] = useState(activeInstitution.certificateConfig?.showGradesOnBackOrTable ?? true);
+  const [certShowHours, setCertShowHours] = useState(activeInstitution.certificateConfig?.showWorkloadHours ?? true);
+  const [certIncludeQr, setCertIncludeQr] = useState(activeInstitution.certificateConfig?.includeQrVerification ?? true);
+  const [certIncludeBookSheet, setCertIncludeBookSheet] = useState(activeInstitution.certificateConfig?.includeBookAndSheet ?? true);
 
   // Payment Rules & Messages
   const [dueDay, setDueDay] = useState(activeInstitution.financialSettings?.dueDay || 10);
@@ -255,6 +285,13 @@ export const InstitutionSettingsView: React.FC = () => {
     setDefaultContractModel(activeInstitution.officialModels?.defaultContractModel || 'modelo_padrao_formacao');
     setDefaultDeclarationModel(activeInstitution.officialModels?.defaultDeclarationModel || 'declaracao_com_notas_siverc');
     setDefaultCertificateModel(activeInstitution.officialModels?.defaultCertificateModel || 'certificado_diploma_nacional');
+    setCertType(activeInstitution.certificateConfig?.certificateType || 'certificado_profissional');
+    setCertSidedness(activeInstitution.certificateConfig?.sidedness || 'frente_e_verso');
+    setCertCurricular(activeInstitution.certificateConfig?.curricularStructure || 'modulos');
+    setCertShowGrades(activeInstitution.certificateConfig?.showGradesOnBackOrTable ?? true);
+    setCertShowHours(activeInstitution.certificateConfig?.showWorkloadHours ?? true);
+    setCertIncludeQr(activeInstitution.certificateConfig?.includeQrVerification ?? true);
+    setCertIncludeBookSheet(activeInstitution.certificateConfig?.includeBookAndSheet ?? true);
 
     setDueDay(activeInstitution.financialSettings?.dueDay || 10);
     setToleranceDays(activeInstitution.financialSettings?.toleranceDays || 5);
@@ -364,6 +401,16 @@ export const InstitutionSettingsView: React.FC = () => {
           defaultDeclarationModel,
           defaultCertificateModel
         },
+        certificateConfig: {
+          certificateType: certType,
+          sidedness: certSidedness,
+          curricularStructure: certCurricular,
+          showGradesOnBackOrTable: certShowGrades,
+          showWorkloadHours: certShowHours,
+          includeQrVerification: certIncludeQr,
+          includeBookAndSheet: certIncludeBookSheet,
+          officialModel: defaultCertificateModel
+        },
         financialSettings: {
           ...activeInstitution.financialSettings,
           dueDay,
@@ -398,125 +445,165 @@ export const InstitutionSettingsView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 pb-16">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6 pb-16">
       {/* Page Header */}
-      <div className="bg-[#090d16] border border-slate-800/80 rounded-2xl p-6 relative overflow-hidden shadow-xl">
-        <div className="absolute -top-24 -right-24 w-96 h-96 bg-blue-600/10 rounded-full blur-3xl pointer-events-none" />
-        
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 relative z-10">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm">
+        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 mb-2">
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono">
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-500/20 font-mono">
                 {t('institution.code', 'Código')}: {activeInstitution.code}
               </span>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20">
                 {activeInstitution.status}
               </span>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-500/10 text-purple-400 border border-purple-500/20">
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
                 {language.toUpperCase()}
               </span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center gap-3">
+            <h1 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-3">
               <InstitutionLogoBadge institution={activeInstitution} size="md" rounded="xl" />
               <span>{t('institution.title', 'Configurações da Instituição')}</span>
             </h1>
-            <p className="text-slate-400 text-sm mt-1 max-w-3xl">
+            <p className="text-slate-600 dark:text-slate-400 text-sm mt-1 max-w-3xl">
               {identity.hasInstitution ? `${identity.officialName} — ` : ''}
-              {t('institution.subtitle', 'Configure identidade visual, contactos, prefixos, assinaturas, carimbo oficial, modelos de documentos e mensagens.')}
+              {isSecretariaRole
+                ? 'Gestão do portal público de inscrições online, cursos, vagas e convites de utilizadores.'
+                : t('institution.subtitle', 'Configure identidade visual, contactos, prefixos, assinaturas, carimbo oficial, modelos de documentos e mensagens.')}
             </p>
           </div>
 
-          <button
-            onClick={handleSaveAll}
-            disabled={saving}
-            className="flex items-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm shadow-lg shadow-blue-600/20 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
-          >
-            {saving ? (
-              <>
-                <RefreshCw className="w-4 h-4 animate-spin" />
-                <span>{t('action.saving', 'A salvar...')}</span>
-              </>
-            ) : (
-              <>
-                <Save className="w-4 h-4" />
-                <span>{t('action.save', 'Salvar Alterações')}</span>
-              </>
+          <div className="flex flex-wrap items-center gap-2">
+            {(() => {
+              const instSlug = normalizeSlug(
+                activeInstitution.slug || activeInstitution.sigla || activeInstitution.shortName || activeInstitution.name || activeInstitution.code || activeInstitution.id
+              );
+              const portalUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/i/${instSlug}`;
+              return (
+                <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
+                  <Globe className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                  <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-300">/i/{instSlug}</span>
+                  <button
+                    type="button"
+                    title="Copiar link do portal de inscrições"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(portalUrl);
+                      success('Link Copiado', portalUrl);
+                    }}
+                    className="p-1 rounded-lg hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                  <a
+                    href={`/i/${instSlug}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Abrir portal de inscrições em novo separador"
+                    className="p-1 rounded-lg hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 inline-flex items-center"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              );
+            })()}
+            {activeTab !== 'inscricoes_online' && activeTab !== 'utilizadores_convites' && !isSecretariaRole && (
+              <button
+                onClick={handleSaveAll}
+                disabled={saving}
+                className="flex items-center gap-2 px-5 py-3 rounded-xl bg-blue-700 hover:bg-blue-600 text-white font-bold text-sm shadow-sm transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+              >
+                {saving ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>{t('action.saving', 'A salvar...')}</span>
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-4 h-4" />
+                    <span>{t('action.save', 'Salvar Alterações')}</span>
+                  </>
+                )}
+              </button>
             )}
-          </button>
+          </div>
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex items-center gap-2 mt-6 overflow-x-auto pb-1 border-t border-slate-800/80 pt-4">
-          <button
-            onClick={() => setActiveTab('geral')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
-              activeTab === 'geral'
-                ? 'bg-blue-600 text-white shadow-md'
-                : 'bg-[#0d1527] text-slate-400 hover:text-white border border-slate-800'
-            }`}
-          >
-            <Building2 className="w-4 h-4 text-blue-400" />
-            <span>{t('institution.tab_general', 'Identidade & Contactos')}</span>
-          </button>
+        <div className="flex items-center gap-2 mt-6 overflow-x-auto pb-1 border-t border-slate-200 dark:border-slate-800 pt-4">
+          {!isSecretariaRole && (
+            <>
+              <button
+                onClick={() => setActiveTab('geral')}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                  activeTab === 'geral'
+                    ? 'bg-blue-700 text-white shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                <Building2 className="w-4 h-4" />
+                <span>{t('institution.tab_general', 'Identidade & Contactos')}</span>
+              </button>
 
-          <button
-            onClick={() => setActiveTab('prefixos')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
-              activeTab === 'prefixos'
-                ? 'bg-blue-600 text-white shadow-md'
-                : 'bg-[#0d1527] text-slate-400 hover:text-white border border-slate-800'
-            }`}
-          >
-            <Hash className="w-4 h-4 text-cyan-400" />
-            <span>{t('institution.tab_prefixes', 'Prefixos & Numeração')}</span>
-          </button>
+              <button
+                onClick={() => setActiveTab('prefixos')}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                  activeTab === 'prefixos'
+                    ? 'bg-blue-700 text-white shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                <Hash className="w-4 h-4" />
+                <span>{t('institution.tab_prefixes', 'Prefixos & Numeração')}</span>
+              </button>
 
-          <button
-            onClick={() => setActiveTab('assinatura_carimbo')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
-              activeTab === 'assinatura_carimbo'
-                ? 'bg-blue-600 text-white shadow-md'
-                : 'bg-[#0d1527] text-slate-400 hover:text-white border border-slate-800'
-            }`}
-          >
-            <Stamp className="w-4 h-4 text-amber-400" />
-            <span>{t('institution.tab_stamps', 'Assinatura & Carimbo')}</span>
-          </button>
+              <button
+                onClick={() => setActiveTab('assinatura_carimbo')}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                  activeTab === 'assinatura_carimbo'
+                    ? 'bg-blue-700 text-white shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                <Stamp className="w-4 h-4" />
+                <span>{t('institution.tab_stamps', 'Assinatura & Carimbo')}</span>
+              </button>
 
-          <button
-            onClick={() => setActiveTab('modelos')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
-              activeTab === 'modelos'
-                ? 'bg-blue-600 text-white shadow-md'
-                : 'bg-[#0d1527] text-slate-400 hover:text-white border border-slate-800'
-            }`}
-          >
-            <FileText className="w-4 h-4 text-purple-400" />
-            <span>{t('institution.tab_templates', 'Modelos Oficiais')}</span>
-          </button>
+              <button
+                onClick={() => setActiveTab('modelos')}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                  activeTab === 'modelos'
+                    ? 'bg-blue-700 text-white shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                <FileText className="w-4 h-4" />
+                <span>{t('institution.tab_templates', 'Modelos Oficiais')}</span>
+              </button>
 
-          <button
-            onClick={() => setActiveTab('regras_mensagens')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
-              activeTab === 'regras_mensagens'
-                ? 'bg-blue-600 text-white shadow-md'
-                : 'bg-[#0d1527] text-slate-400 hover:text-white border border-slate-800'
-            }`}
-          >
-            <MessageSquare className="w-4 h-4 text-emerald-400" />
-            <span>{t('institution.tab_rules', 'Regras & Mensagens')}</span>
-          </button>
+              <button
+                onClick={() => setActiveTab('regras_mensagens')}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                  activeTab === 'regras_mensagens'
+                    ? 'bg-blue-700 text-white shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                <MessageSquare className="w-4 h-4" />
+                <span>{t('institution.tab_rules', 'Regras & Mensagens')}</span>
+              </button>
+            </>
+          )}
 
           <button
             onClick={() => setActiveTab('inscricoes_online')}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
               activeTab === 'inscricoes_online'
-                ? 'bg-emerald-600 text-white shadow-md'
-                : 'bg-[#0d1527] text-slate-400 hover:text-white border border-slate-800'
+                ? 'bg-emerald-700 text-white shadow-sm'
+                : 'bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-700'
             }`}
           >
-            <Globe className="w-4 h-4 text-emerald-400" />
-            <span>Inscrições Online</span>
+            <Globe className="w-4 h-4" />
+            <span>Inscrições Online &amp; Portal</span>
           </button>
 
           {canIssueInvites && (
@@ -524,11 +611,11 @@ export const InstitutionSettingsView: React.FC = () => {
               onClick={() => setActiveTab('utilizadores_convites')}
               className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
                 activeTab === 'utilizadores_convites'
-                  ? 'bg-sky-600 text-white shadow-md'
-                  : 'bg-[#0d1527] text-slate-400 hover:text-white border border-slate-800'
+                  ? 'bg-blue-700 text-white shadow-sm'
+                  : 'bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-700'
               }`}
             >
-              <UserPlus className="w-4 h-4 text-sky-400" />
+              <UserPlus className="w-4 h-4" />
               <span>Utilizadores &amp; Convites</span>
             </button>
           )}
@@ -539,13 +626,13 @@ export const InstitutionSettingsView: React.FC = () => {
       {activeTab === 'geral' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Logo & Visual Identity */}
-          <div className="bg-[#090d16] border border-slate-800 rounded-2xl p-6 space-y-5">
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <ImageIcon className="w-5 h-5 text-blue-400" />
               {t('institution.logo', 'Logótipo Institucional')}
             </h3>
 
-            <div className="flex flex-col items-center justify-center p-6 border-2 border-dashed border-slate-800 hover:border-blue-500/50 rounded-2xl bg-[#0d1527]/50 transition-all">
+            <div className="flex flex-col items-center justify-center p-6 border-2 border-dashed border-slate-200 dark:border-slate-800 hover:border-blue-500/50 rounded-2xl bg-slate-50 dark:bg-slate-950/50 transition-all">
               {logoUrl ? (
                 <div className="space-y-4 text-center">
                   <img
@@ -578,7 +665,7 @@ export const InstitutionSettingsView: React.FC = () => {
 
             <div>
               <div className="flex items-center justify-between gap-2 mb-1.5">
-                <label className="block text-xs font-semibold text-slate-300">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   {t('institution.logo', 'Logótipo Institucional')} (Upload ou URL)
                 </label>
                 <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/30 text-blue-300 text-[11px] font-semibold cursor-pointer transition-colors">
@@ -600,7 +687,7 @@ export const InstitutionSettingsView: React.FC = () => {
                 value={logoUrl}
                 onChange={(e) => setLogoUrl(e.target.value)}
                 placeholder="https://exemplo.co.mz/logo.png ou carregue um ficheiro"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
               />
               <p className="text-[11px] text-slate-500 mt-1">
                 {t('institution.logo_tip', 'Recomendado formato PNG transparente com dimensões de 400x120px.')}
@@ -609,10 +696,10 @@ export const InstitutionSettingsView: React.FC = () => {
 
             <div>
               <div className="flex items-center justify-between gap-2 mb-1.5">
-                <label className="block text-xs font-semibold text-slate-300">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   Símbolo / Emblema Alternativo (Opcional)
                 </label>
-                <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[11px] font-semibold cursor-pointer transition-colors">
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-600 dark:text-slate-300 text-[11px] font-semibold cursor-pointer transition-colors">
                   <Upload className="w-3 h-3" />
                   <span>{uploadingAsset === 'emblem' ? 'A processar...' : 'Carregar'}</span>
                   <input
@@ -631,16 +718,16 @@ export const InstitutionSettingsView: React.FC = () => {
                 value={emblemUrl}
                 onChange={(e) => setEmblemUrl(e.target.value)}
                 placeholder="https://exemplo.co.mz/emblema.png"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
               />
             </div>
 
             <div>
               <div className="flex items-center justify-between gap-2 mb-1.5">
-                <label className="block text-xs font-semibold text-slate-300">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   Favicon dos Portais Públicos (Opcional)
                 </label>
-                <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[11px] font-semibold cursor-pointer transition-colors">
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-600 dark:text-slate-300 text-[11px] font-semibold cursor-pointer transition-colors">
                   <Upload className="w-3 h-3" />
                   <span>{uploadingAsset === 'favicon' ? 'A processar...' : 'Carregar'}</span>
                   <input
@@ -659,7 +746,7 @@ export const InstitutionSettingsView: React.FC = () => {
                 value={faviconUrl}
                 onChange={(e) => setFaviconUrl(e.target.value)}
                 placeholder="https://exemplo.co.mz/favicon.ico"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
               />
               <p className="text-[11px] text-slate-500 mt-1">
                 Usado automaticamente no separador do navegador do Portal de Pagamentos e Portal de Inscrições. Se vazio, usa o logótipo.
@@ -679,7 +766,7 @@ export const InstitutionSettingsView: React.FC = () => {
               return (
                 <div className={`p-3 rounded-xl border text-[11px] ${
                   currentBudget.valid
-                    ? 'bg-[#0d1527] border-slate-800 text-slate-400'
+                    ? 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-400'
                     : 'bg-rose-950/30 border-rose-500/40 text-rose-300'
                 }`}>
                   <div className="flex items-center justify-between font-mono mb-1">
@@ -701,61 +788,61 @@ export const InstitutionSettingsView: React.FC = () => {
               );
             })()}
 
-            <div className="pt-4 border-t border-slate-800/80 space-y-3">
-              <label className="block text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800/80 space-y-3">
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
                 <Palette className="w-4 h-4 text-purple-400" />
                 Cores Institucionais
               </label>
               <div className="grid grid-cols-3 gap-2">
                 <div>
                   <span className="block text-[10px] text-slate-400 mb-1">Primária</span>
-                  <div className="flex items-center gap-1.5 bg-[#0d1527] border border-slate-800 rounded-lg px-2 py-1">
+                  <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-1">
                     <input
                       type="color"
                       value={primaryColor}
                       onChange={(e) => setPrimaryColor(e.target.value)}
                       className="w-6 h-6 rounded cursor-pointer bg-transparent border-0"
                     />
-                    <span className="text-[10px] font-mono text-slate-300 uppercase">{primaryColor}</span>
+                    <span className="text-[10px] font-mono text-slate-600 dark:text-slate-300 uppercase">{primaryColor}</span>
                   </div>
                 </div>
                 <div>
                   <span className="block text-[10px] text-slate-400 mb-1">Secundária</span>
-                  <div className="flex items-center gap-1.5 bg-[#0d1527] border border-slate-800 rounded-lg px-2 py-1">
+                  <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-1">
                     <input
                       type="color"
                       value={secondaryColor}
                       onChange={(e) => setSecondaryColor(e.target.value)}
                       className="w-6 h-6 rounded cursor-pointer bg-transparent border-0"
                     />
-                    <span className="text-[10px] font-mono text-slate-300 uppercase">{secondaryColor}</span>
+                    <span className="text-[10px] font-mono text-slate-600 dark:text-slate-300 uppercase">{secondaryColor}</span>
                   </div>
                 </div>
                 <div>
                   <span className="block text-[10px] text-slate-400 mb-1">Destaque</span>
-                  <div className="flex items-center gap-1.5 bg-[#0d1527] border border-slate-800 rounded-lg px-2 py-1">
+                  <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-1">
                     <input
                       type="color"
                       value={accentColor}
                       onChange={(e) => setAccentColor(e.target.value)}
                       className="w-6 h-6 rounded cursor-pointer bg-transparent border-0"
                     />
-                    <span className="text-[10px] font-mono text-slate-300 uppercase">{accentColor}</span>
+                    <span className="text-[10px] font-mono text-slate-600 dark:text-slate-300 uppercase">{accentColor}</span>
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="pt-4 border-t border-slate-800/80 space-y-4">
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800/80 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
                   <Coins className="w-4 h-4 text-amber-400" />
                   {t('institution.currency', 'Moeda Padrão')}
                 </label>
                 <select
                   value={currency}
                   onChange={(e) => setCurrency(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs font-bold focus:border-blue-500 focus:outline-hidden cursor-pointer"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-bold focus:border-blue-500 focus:outline-hidden cursor-pointer"
                 >
                   <option value="MT">Metical Moçambicano (MT / MZN)</option>
                   <option value="USD">Dólar Americano ($ USD)</option>
@@ -765,14 +852,14 @@ export const InstitutionSettingsView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
                   <Clock className="w-4 h-4 text-cyan-400" />
                   {t('institution.timezone', 'Fuso Horário')}
                 </label>
                 <select
                   value={timezone}
                   onChange={(e) => setTimezone(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs font-medium focus:border-blue-500 focus:outline-hidden cursor-pointer"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-medium focus:border-blue-500 focus:outline-hidden cursor-pointer"
                 >
                   <option value="Africa/Maputo (GMT+2)">Maputo, Moçambique (GMT+2 / CAT)</option>
                   <option value="Africa/Luanda (GMT+1)">Luanda, Angola (GMT+1 / WAT)</option>
@@ -784,15 +871,15 @@ export const InstitutionSettingsView: React.FC = () => {
           </div>
 
           {/* Dados Principais e Fiscais */}
-          <div className="lg:col-span-2 bg-[#090d16] border border-slate-800 rounded-2xl p-6 space-y-6">
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
+          <div className="lg:col-span-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-6">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <Building2 className="w-5 h-5 text-blue-400" />
               {t('institution.name', 'Dados Cadastrais e Fiscais')}
             </h3>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   {t('institution.name', 'Nome Oficial da Instituição')} *
                 </label>
                 <input
@@ -800,12 +887,12 @@ export const InstitutionSettingsView: React.FC = () => {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Ex: Nome oficial completo da instituição"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-sm font-semibold focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-sm font-semibold focus:border-blue-500 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   Nome Abreviado / Sigla Institucional
                 </label>
                 <input
@@ -813,12 +900,12 @@ export const InstitutionSettingsView: React.FC = () => {
                   value={shortName}
                   onChange={(e) => setShortName(e.target.value)}
                   placeholder="Ex: Céu Azul / CFTPM"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-sm font-semibold focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-sm font-semibold focus:border-blue-500 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   {t('institution.code', 'Código da Instituição')} *
                 </label>
                 <input
@@ -826,18 +913,18 @@ export const InstitutionSettingsView: React.FC = () => {
                   value={code}
                   onChange={(e) => setCode(e.target.value.toUpperCase())}
                   placeholder="Ex: INST-001"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs font-mono font-bold focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-mono font-bold focus:border-blue-500 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   {t('institution.type', 'Tipo de Instituição')}
                 </label>
                 <select
                   value={type}
                   onChange={(e) => setType(e.target.value as any)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden cursor-pointer"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden cursor-pointer"
                 >
                   <option value="Centro de Formação Profissional">Centro de Formação Profissional</option>
                   <option value="Instituto Técnico Médio">Instituto Técnico Médio</option>
@@ -848,7 +935,7 @@ export const InstitutionSettingsView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   {t('institution.nuit', 'NUIT da Instituição')} *
                 </label>
                 <input
@@ -856,12 +943,12 @@ export const InstitutionSettingsView: React.FC = () => {
                   value={nuit}
                   onChange={(e) => setNuit(e.target.value)}
                   placeholder="Ex: 400192837"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs font-mono focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-mono focus:border-blue-500 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   {t('institution.license', 'Alvará / Registro Ministerial')}
                 </label>
                 <input
@@ -869,12 +956,12 @@ export const InstitutionSettingsView: React.FC = () => {
                   value={licenseNumber}
                   onChange={(e) => setLicenseNumber(e.target.value)}
                   placeholder="Ex: Reg. MINEDH-0842/2021"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   {t('institution.representative_name', 'Diretor(a) / Representante Legal')}
                 </label>
                 <input
@@ -882,12 +969,12 @@ export const InstitutionSettingsView: React.FC = () => {
                   value={representativeName}
                   onChange={(e) => setRepresentativeName(e.target.value)}
                   placeholder="Ex: Dr. Alberto Mondlane"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   {t('institution.representative_role', 'Cargo / Título')}
                 </label>
                 <input
@@ -895,13 +982,13 @@ export const InstitutionSettingsView: React.FC = () => {
                   value={representativeRole}
                   onChange={(e) => setRepresentativeRole(e.target.value)}
                   placeholder="Ex: Diretor Executivo"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                 />
               </div>
             </div>
 
             {/* Contactos e Endereço */}
-            <div className="pt-6 border-t border-slate-800 space-y-4">
+            <div className="pt-6 border-t border-slate-200 dark:border-slate-800 space-y-4">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
                 <Phone className="w-3.5 h-3.5 text-blue-400" />
                 Contactos e Localização
@@ -909,7 +996,7 @@ export const InstitutionSettingsView: React.FC = () => {
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                     {t('institution.phone', 'Telefone Principal')}
                   </label>
                   <input
@@ -917,12 +1004,12 @@ export const InstitutionSettingsView: React.FC = () => {
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+258 21 400 120"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                     {t('institution.phone_alt', 'Contacto Secundário')}
                   </label>
                   <input
@@ -930,12 +1017,12 @@ export const InstitutionSettingsView: React.FC = () => {
                     value={phoneAlt}
                     onChange={(e) => setPhoneAlt(e.target.value)}
                     placeholder="+258 84 123 4567"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                     {t('institution.whatsapp', 'WhatsApp Oficial')}
                   </label>
                   <input
@@ -943,12 +1030,12 @@ export const InstitutionSettingsView: React.FC = () => {
                     value={whatsapp}
                     onChange={(e) => setWhatsapp(e.target.value)}
                     placeholder="+258 84 900 1200"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                   />
                 </div>
 
                 <div className="md:col-span-2">
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                     {t('institution.email', 'Email Oficial')}
                   </label>
                   <input
@@ -956,12 +1043,12 @@ export const InstitutionSettingsView: React.FC = () => {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="secretaria@cftpm.ac.mz"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                     {t('institution.province', 'Província')}
                   </label>
                   <input
@@ -969,12 +1056,12 @@ export const InstitutionSettingsView: React.FC = () => {
                     value={province}
                     onChange={(e) => setProvince(e.target.value)}
                     placeholder="Maputo Cidade"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                   />
                 </div>
 
                 <div className="md:col-span-3">
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                     {t('institution.address', 'Endereço Físico (Rua, Bairro, Nº)')}
                   </label>
                   <input
@@ -982,12 +1069,12 @@ export const InstitutionSettingsView: React.FC = () => {
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
                     placeholder="Endereço físico completo da instituição"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                     Website Institucional
                   </label>
                   <input
@@ -995,12 +1082,12 @@ export const InstitutionSettingsView: React.FC = () => {
                     value={website}
                     onChange={(e) => setWebsite(e.target.value)}
                     placeholder="https://www.instituicao.ac.mz"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                     Facebook / Instagram
                   </label>
                   <input
@@ -1008,19 +1095,19 @@ export const InstitutionSettingsView: React.FC = () => {
                     value={facebook}
                     onChange={(e) => setFacebook(e.target.value)}
                     placeholder="URL Facebook institucional"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden mb-1.5"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden mb-1.5"
                   />
                   <input
                     type="text"
                     value={instagram}
                     onChange={(e) => setInstagram(e.target.value)}
                     placeholder="URL Instagram institucional"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                     LinkedIn / YouTube
                   </label>
                   <input
@@ -1028,14 +1115,14 @@ export const InstitutionSettingsView: React.FC = () => {
                     value={linkedin}
                     onChange={(e) => setLinkedin(e.target.value)}
                     placeholder="URL LinkedIn institucional"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden mb-1.5"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden mb-1.5"
                   />
                   <input
                     type="text"
                     value={youtube}
                     onChange={(e) => setYoutube(e.target.value)}
                     placeholder="URL YouTube institucional"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                   />
                 </div>
               </div>
@@ -1046,10 +1133,10 @@ export const InstitutionSettingsView: React.FC = () => {
 
       {/* Tab 2: Prefixos & Numeração */}
       {activeTab === 'prefixos' && (
-        <div className="bg-[#090d16] border border-slate-800 rounded-2xl p-6 space-y-6">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-6">
           <div className="flex items-start justify-between">
             <div>
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Hash className="w-5 h-5 text-cyan-400" />
                 {t('prefixes.title', 'Prefixos e Numeração Sequencial')}
               </h3>
@@ -1065,9 +1152,9 @@ export const InstitutionSettingsView: React.FC = () => {
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {/* Estudante */}
-            <div className="p-4 rounded-xl bg-[#0d1527] border border-slate-800 space-y-3">
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-white">{t('prefixes.student', 'Estudantes')}</span>
+                <span className="text-xs font-bold text-slate-900 dark:text-white">{t('prefixes.student', 'Estudantes')}</span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-blue-500/20 text-blue-300">
                   {formatPreviewCode(prefixes.studentPrefix, prefixes.studentNextSeq || 1, prefixes.zeroPadding || 4)}
                 </span>
@@ -1078,7 +1165,7 @@ export const InstitutionSettingsView: React.FC = () => {
                   type="text"
                   value={prefixes.studentPrefix}
                   onChange={(e) => setPrefixes({ ...prefixes, studentPrefix: e.target.value.toUpperCase() })}
-                  className="w-full px-3 py-2 rounded-lg bg-[#090d16] border border-slate-700 text-white text-xs font-mono font-bold"
+                  className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-700 text-slate-900 dark:text-white text-xs font-mono font-bold"
                 />
               </div>
               <div>
@@ -1087,15 +1174,15 @@ export const InstitutionSettingsView: React.FC = () => {
                   type="number"
                   value={prefixes.studentNextSeq || 1}
                   onChange={(e) => setPrefixes({ ...prefixes, studentNextSeq: parseInt(e.target.value) || 1 })}
-                  className="w-full px-3 py-2 rounded-lg bg-[#090d16] border border-slate-700 text-white text-xs font-mono"
+                  className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-700 text-slate-900 dark:text-white text-xs font-mono"
                 />
               </div>
             </div>
 
             {/* Candidato */}
-            <div className="p-4 rounded-xl bg-[#0d1527] border border-slate-800 space-y-3">
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-white">{t('prefixes.candidate', 'Candidatos')}</span>
+                <span className="text-xs font-bold text-slate-900 dark:text-white">{t('prefixes.candidate', 'Candidatos')}</span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300">
                   {formatPreviewCode(prefixes.candidatePrefix || 'CAND', prefixes.candidateNextSeq || 1, prefixes.zeroPadding || 4)}
                 </span>
@@ -1106,7 +1193,7 @@ export const InstitutionSettingsView: React.FC = () => {
                   type="text"
                   value={prefixes.candidatePrefix || ''}
                   onChange={(e) => setPrefixes({ ...prefixes, candidatePrefix: e.target.value.toUpperCase() })}
-                  className="w-full px-3 py-2 rounded-lg bg-[#090d16] border border-slate-700 text-white text-xs font-mono font-bold"
+                  className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-700 text-slate-900 dark:text-white text-xs font-mono font-bold"
                 />
               </div>
               <div>
@@ -1115,15 +1202,15 @@ export const InstitutionSettingsView: React.FC = () => {
                   type="number"
                   value={prefixes.candidateNextSeq || 1}
                   onChange={(e) => setPrefixes({ ...prefixes, candidateNextSeq: parseInt(e.target.value) || 1 })}
-                  className="w-full px-3 py-2 rounded-lg bg-[#090d16] border border-slate-700 text-white text-xs font-mono"
+                  className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-700 text-slate-900 dark:text-white text-xs font-mono"
                 />
               </div>
             </div>
 
             {/* Certificado */}
-            <div className="p-4 rounded-xl bg-[#0d1527] border border-slate-800 space-y-3">
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-white">{t('prefixes.certificate', 'Certificados')}</span>
+                <span className="text-xs font-bold text-slate-900 dark:text-white">{t('prefixes.certificate', 'Certificados')}</span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300">
                   {formatPreviewCode(prefixes.certificatePrefix, prefixes.certificateNextSeq || 1, prefixes.zeroPadding || 4)}
                 </span>
@@ -1134,7 +1221,7 @@ export const InstitutionSettingsView: React.FC = () => {
                   type="text"
                   value={prefixes.certificatePrefix}
                   onChange={(e) => setPrefixes({ ...prefixes, certificatePrefix: e.target.value.toUpperCase() })}
-                  className="w-full px-3 py-2 rounded-lg bg-[#090d16] border border-slate-700 text-white text-xs font-mono font-bold"
+                  className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-700 text-slate-900 dark:text-white text-xs font-mono font-bold"
                 />
               </div>
               <div>
@@ -1143,15 +1230,15 @@ export const InstitutionSettingsView: React.FC = () => {
                   type="number"
                   value={prefixes.certificateNextSeq || 1}
                   onChange={(e) => setPrefixes({ ...prefixes, certificateNextSeq: parseInt(e.target.value) || 1 })}
-                  className="w-full px-3 py-2 rounded-lg bg-[#090d16] border border-slate-700 text-white text-xs font-mono"
+                  className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-700 text-slate-900 dark:text-white text-xs font-mono"
                 />
               </div>
             </div>
 
             {/* Recibo */}
-            <div className="p-4 rounded-xl bg-[#0d1527] border border-slate-800 space-y-3">
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-white">{t('prefixes.receipt', 'Recibos Financeiros')}</span>
+                <span className="text-xs font-bold text-slate-900 dark:text-white">{t('prefixes.receipt', 'Recibos Financeiros')}</span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-purple-500/20 text-purple-300">
                   {formatPreviewCode(prefixes.receiptPrefix, prefixes.receiptNextSeq || 1, prefixes.zeroPadding || 4)}
                 </span>
@@ -1162,7 +1249,7 @@ export const InstitutionSettingsView: React.FC = () => {
                   type="text"
                   value={prefixes.receiptPrefix}
                   onChange={(e) => setPrefixes({ ...prefixes, receiptPrefix: e.target.value.toUpperCase() })}
-                  className="w-full px-3 py-2 rounded-lg bg-[#090d16] border border-slate-700 text-white text-xs font-mono font-bold"
+                  className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-700 text-slate-900 dark:text-white text-xs font-mono font-bold"
                 />
               </div>
               <div>
@@ -1171,15 +1258,15 @@ export const InstitutionSettingsView: React.FC = () => {
                   type="number"
                   value={prefixes.receiptNextSeq || 1}
                   onChange={(e) => setPrefixes({ ...prefixes, receiptNextSeq: parseInt(e.target.value) || 1 })}
-                  className="w-full px-3 py-2 rounded-lg bg-[#090d16] border border-slate-700 text-white text-xs font-mono"
+                  className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-700 text-slate-900 dark:text-white text-xs font-mono"
                 />
               </div>
             </div>
 
             {/* Contrato */}
-            <div className="p-4 rounded-xl bg-[#0d1527] border border-slate-800 space-y-3">
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-white">{t('prefixes.contract', 'Contratos de Formação')}</span>
+                <span className="text-xs font-bold text-slate-900 dark:text-white">{t('prefixes.contract', 'Contratos de Formação')}</span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-pink-500/20 text-pink-300">
                   {formatPreviewCode(prefixes.contractPrefix, prefixes.contractNextSeq || 1, prefixes.zeroPadding || 4)}
                 </span>
@@ -1190,7 +1277,7 @@ export const InstitutionSettingsView: React.FC = () => {
                   type="text"
                   value={prefixes.contractPrefix}
                   onChange={(e) => setPrefixes({ ...prefixes, contractPrefix: e.target.value.toUpperCase() })}
-                  className="w-full px-3 py-2 rounded-lg bg-[#090d16] border border-slate-700 text-white text-xs font-mono font-bold"
+                  className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-700 text-slate-900 dark:text-white text-xs font-mono font-bold"
                 />
               </div>
               <div>
@@ -1199,14 +1286,14 @@ export const InstitutionSettingsView: React.FC = () => {
                   type="number"
                   value={prefixes.contractNextSeq || 1}
                   onChange={(e) => setPrefixes({ ...prefixes, contractNextSeq: parseInt(e.target.value) || 1 })}
-                  className="w-full px-3 py-2 rounded-lg bg-[#090d16] border border-slate-700 text-white text-xs font-mono"
+                  className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-700 text-slate-900 dark:text-white text-xs font-mono"
                 />
               </div>
             </div>
 
             {/* Configuração de Padding de Zeros */}
-            <div className="p-4 rounded-xl bg-[#0d1527] border border-slate-800 space-y-3">
-              <span className="text-xs font-bold text-white">{t('prefixes.zero_padding', 'Formato de Zeros à Esquerda')}</span>
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
+              <span className="text-xs font-bold text-slate-900 dark:text-white">{t('prefixes.zero_padding', 'Formato de Zeros à Esquerda')}</span>
               <p className="text-[11px] text-slate-400">
                 Quantidade mínima de dígitos nos códigos gerados.
               </p>
@@ -1214,7 +1301,7 @@ export const InstitutionSettingsView: React.FC = () => {
                 <select
                   value={prefixes.zeroPadding || 4}
                   onChange={(e) => setPrefixes({ ...prefixes, zeroPadding: parseInt(e.target.value) || 4 })}
-                  className="w-full px-3 py-2 rounded-lg bg-[#090d16] border border-slate-700 text-white text-xs font-bold focus:outline-hidden"
+                  className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-700 text-slate-900 dark:text-white text-xs font-bold focus:outline-hidden"
                 >
                   <option value={3}>3 Dígitos (ex: 001, 042)</option>
                   <option value={4}>4 Dígitos (ex: 0001, 0142)</option>
@@ -1231,34 +1318,34 @@ export const InstitutionSettingsView: React.FC = () => {
       {activeTab === 'assinatura_carimbo' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Assinatura Digital do Diretor */}
-          <div className="bg-[#090d16] border border-slate-800 rounded-2xl p-6 space-y-5">
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <PenTool className="w-5 h-5 text-amber-400" />
               {t('stamps.signature_title', 'Assinatura Digital do Diretor')}
             </h3>
 
-            <div className="p-4 rounded-xl bg-[#0d1527] border border-slate-800 text-center space-y-3">
-              <div className="h-28 flex items-center justify-center bg-white/5 rounded-lg border border-slate-700/50 p-2">
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-center space-y-3">
+              <div className="h-28 flex items-center justify-center bg-white rounded-lg border border-slate-200 dark:border-slate-700 p-2">
                 {signatureUrl ? (
                   <img
                     src={signatureUrl}
                     alt="Assinatura Digital"
-                    className="max-h-full object-contain filter invert opacity-90"
+                    className="max-h-full object-contain"
                     referrerPolicy="no-referrer"
                   />
                 ) : (
                   <span className="text-xs text-slate-500 italic">Nenhuma assinatura carregada</span>
                 )}
               </div>
-              <div className="text-xs text-slate-400 border-t border-slate-800 pt-2">
-                <span className="font-bold text-white block">{signatoryName}</span>
+              <div className="text-xs text-slate-400 border-t border-slate-200 dark:border-slate-800 pt-2">
+                <span className="font-bold text-slate-900 dark:text-white block">{signatoryName}</span>
                 <span className="text-slate-400 text-[11px]">{signatoryRole}</span>
               </div>
             </div>
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   {t('stamps.signature_name', 'Nome do Signatário')}
                 </label>
                 <input
@@ -1266,12 +1353,12 @@ export const InstitutionSettingsView: React.FC = () => {
                   value={signatoryName}
                   onChange={(e) => setSignatoryName(e.target.value)}
                   placeholder="Nome completo do signatário oficial"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   {t('stamps.signature_role', 'Cargo / Função na Assinatura')}
                 </label>
                 <input
@@ -1279,12 +1366,12 @@ export const InstitutionSettingsView: React.FC = () => {
                   value={signatoryRole}
                   onChange={(e) => setSignatoryRole(e.target.value)}
                   placeholder="Diretor Geral e Pedagógico"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   {t('stamps.signature_url', 'URL da Imagem da Assinatura')} (Fundo transparente)
                 </label>
                 <input
@@ -1292,20 +1379,20 @@ export const InstitutionSettingsView: React.FC = () => {
                   value={signatureUrl}
                   onChange={(e) => setSignatureUrl(e.target.value)}
                   placeholder="https://exemplo.co.mz/assinatura.png"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                 />
               </div>
             </div>
           </div>
 
           {/* Carimbo Oficial */}
-          <div className="bg-[#090d16] border border-slate-800 rounded-2xl p-6 space-y-5">
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <Stamp className="w-5 h-5 text-cyan-400" />
               {t('stamps.stamp_title', 'Carimbo Oficial Institucional')}
             </h3>
 
-            <div className="p-4 rounded-xl bg-[#0d1527] border border-slate-800 text-center space-y-3">
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-center space-y-3">
               <div className="h-28 flex items-center justify-center bg-white/5 rounded-lg border border-slate-700/50 p-2">
                 {stampUrl ? (
                   <div className="relative inline-block">
@@ -1332,7 +1419,7 @@ export const InstitutionSettingsView: React.FC = () => {
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   {t('stamps.stamp_url', 'URL da Imagem do Carimbo')} (PNG Circular)
                 </label>
                 <input
@@ -1340,12 +1427,12 @@ export const InstitutionSettingsView: React.FC = () => {
                   value={stampUrl}
                   onChange={(e) => setStampUrl(e.target.value)}
                   placeholder="https://exemplo.co.mz/carimbo.png"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   {t('stamps.stamp_text', 'Texto de Autenticidade Gravado')}
                 </label>
                 <input
@@ -1353,12 +1440,12 @@ export const InstitutionSettingsView: React.FC = () => {
                   value={stampText}
                   onChange={(e) => setStampText(e.target.value)}
                   placeholder="Ex: CFTPM • AUTENTICADO • MINEDH"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                 />
               </div>
 
               <div className="pt-2 space-y-2.5">
-                <label className="flex items-center gap-3 p-3 rounded-xl bg-[#0d1527] border border-slate-800 cursor-pointer">
+                <label className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={showStampOnDocuments}
@@ -1366,7 +1453,7 @@ export const InstitutionSettingsView: React.FC = () => {
                     className="w-4 h-4 rounded text-blue-600 focus:ring-0 focus:outline-hidden"
                   />
                   <div>
-                    <span className="text-xs font-bold text-white block">
+                    <span className="text-xs font-bold text-slate-900 dark:text-white block">
                       {t('stamps.show_on_docs', 'Carimbar Documentos Automaticamente')}
                     </span>
                     <span className="text-[11px] text-slate-400">
@@ -1375,7 +1462,7 @@ export const InstitutionSettingsView: React.FC = () => {
                   </div>
                 </label>
 
-                <label className="flex items-center gap-3 p-3 rounded-xl bg-[#0d1527] border border-slate-800 cursor-pointer">
+                <label className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={showSignatureOnDocs}
@@ -1383,7 +1470,7 @@ export const InstitutionSettingsView: React.FC = () => {
                     className="w-4 h-4 rounded text-blue-600 focus:ring-0 focus:outline-hidden"
                   />
                   <div>
-                    <span className="text-xs font-bold text-white block">
+                    <span className="text-xs font-bold text-slate-900 dark:text-white block">
                       Exibir Assinatura em Documentos e Carnês
                     </span>
                     <span className="text-[11px] text-slate-400">
@@ -1392,7 +1479,7 @@ export const InstitutionSettingsView: React.FC = () => {
                   </div>
                 </label>
 
-                <label className="flex items-center gap-3 p-3 rounded-xl bg-[#0d1527] border border-slate-800 cursor-pointer">
+                <label className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={showWatermarkOnReports}
@@ -1400,7 +1487,7 @@ export const InstitutionSettingsView: React.FC = () => {
                     className="w-4 h-4 rounded text-blue-600 focus:ring-0 focus:outline-hidden"
                   />
                   <div>
-                    <span className="text-xs font-bold text-white block">
+                    <span className="text-xs font-bold text-slate-900 dark:text-white block">
                       Exibir Marca d&apos;Água do Logótipo/Sigla nos Relatórios e Carnês
                     </span>
                     <span className="text-[11px] text-slate-400">
@@ -1416,9 +1503,9 @@ export const InstitutionSettingsView: React.FC = () => {
 
       {/* Tab 4: Modelos Oficiais */}
       {activeTab === 'modelos' && (
-        <div className="bg-[#090d16] border border-slate-800 rounded-2xl p-6 space-y-6">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-6">
           <div>
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <FileText className="w-5 h-5 text-purple-400" />
               {t('templates.title', 'Modelos de Documentos e Termos Oficiais')}
             </h3>
@@ -1428,12 +1515,12 @@ export const InstitutionSettingsView: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="p-5 rounded-2xl bg-[#0d1527] border border-slate-800 space-y-4">
+            <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-4">
               <div className="w-10 h-10 rounded-xl bg-purple-500/10 text-purple-400 flex items-center justify-center">
                 <FileCheck className="w-5 h-5" />
               </div>
               <div>
-                <h4 className="text-sm font-bold text-white">{t('templates.contract_model', 'Contrato de Matrícula')}</h4>
+                <h4 className="text-sm font-bold text-slate-900 dark:text-white">{t('templates.contract_model', 'Contrato de Matrícula')}</h4>
                 <p className="text-xs text-slate-400 mt-1">
                   Termo de prestação de serviços educacionais e compromisso de pagamento.
                 </p>
@@ -1441,7 +1528,7 @@ export const InstitutionSettingsView: React.FC = () => {
               <select
                 value={defaultContractModel}
                 onChange={(e) => setDefaultContractModel(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-[#090d16] border border-slate-700 text-white text-xs font-semibold focus:outline-hidden"
+                className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-700 text-slate-900 dark:text-white text-xs font-semibold focus:outline-hidden"
               >
                 <option value="modelo_padrao_formacao">Contrato Padrão de Formação Profissional (2026)</option>
                 <option value="modelo_ensino_superior">Contrato de Graduação / Ensino Superior</option>
@@ -1449,12 +1536,12 @@ export const InstitutionSettingsView: React.FC = () => {
               </select>
             </div>
 
-            <div className="p-5 rounded-2xl bg-[#0d1527] border border-slate-800 space-y-4">
+            <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-4">
               <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-400 flex items-center justify-center">
                 <FileSpreadsheet className="w-5 h-5" />
               </div>
               <div>
-                <h4 className="text-sm font-bold text-white">{t('templates.declaration_model', 'Declaração de Matrícula')}</h4>
+                <h4 className="text-sm font-bold text-slate-900 dark:text-white">{t('templates.declaration_model', 'Declaração de Matrícula')}</h4>
                 <p className="text-xs text-slate-400 mt-1">
                   Declarações formais com QR Code de verificação SIVEC integrado.
                 </p>
@@ -1462,7 +1549,7 @@ export const InstitutionSettingsView: React.FC = () => {
               <select
                 value={defaultDeclarationModel}
                 onChange={(e) => setDefaultDeclarationModel(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-[#090d16] border border-slate-700 text-white text-xs font-semibold focus:outline-hidden"
+                className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-700 text-slate-900 dark:text-white text-xs font-semibold focus:outline-hidden"
               >
                 <option value="declaracao_com_notas_siverc">Declaração com Pautas / Notas e Selo Digital</option>
                 <option value="declaracao_simples_frequencia">Declaração Simples de Frequência Escolar</option>
@@ -1470,12 +1557,12 @@ export const InstitutionSettingsView: React.FC = () => {
               </select>
             </div>
 
-            <div className="p-5 rounded-2xl bg-[#0d1527] border border-slate-800 space-y-4">
+            <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-4">
               <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center">
                 <Award className="w-5 h-5" />
               </div>
               <div>
-                <h4 className="text-sm font-bold text-white">{t('templates.certificate_model', 'Certificado de Formação')}</h4>
+                <h4 className="text-sm font-bold text-slate-900 dark:text-white">{t('templates.certificate_model', 'Certificado de Formação')}</h4>
                 <p className="text-xs text-slate-400 mt-1">
                   Layout de diploma com bordas clássicas, marcas de segurança e QR Code SIVEC.
                 </p>
@@ -1483,12 +1570,87 @@ export const InstitutionSettingsView: React.FC = () => {
               <select
                 value={defaultCertificateModel}
                 onChange={(e) => setDefaultCertificateModel(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-[#090d16] border border-slate-700 text-white text-xs font-semibold focus:outline-hidden"
+                className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-700 text-slate-900 dark:text-white text-xs font-semibold focus:outline-hidden"
               >
                 <option value="certificado_diploma_nacional">Certificado Oficial Padrão Moçambique (A4 Horizontal)</option>
                 <option value="certificado_moderno_dark">Certificado Moderno Executive SIVEC (A4 Horizontal)</option>
                 <option value="certificado_participacao_workshop">Certificado de Participação / Workshop (A4)</option>
               </select>
+            </div>
+          </div>
+
+          {/* Estrutura SIVEC dos Certificados: Tipo, Frente & Verso, Módulos vs Disciplinas */}
+          <div className="pt-6 border-t border-slate-200 dark:border-slate-800 space-y-4">
+            <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Award className="w-4 h-4 text-amber-500" />
+              Regras de Impressão &amp; Estrutura Curricular dos Certificados
+            </h4>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                  Tipo de Certificado Padrão
+                </label>
+                <select
+                  value={certType}
+                  onChange={(e) => setCertType(e.target.value as InstitutionCertificateType)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold"
+                >
+                  <option value="certificado_profissional">Certificado de Formação Profissional</option>
+                  <option value="diploma_tecnico">Diploma Técnico / Graduação</option>
+                  <option value="certificado_modular">Certificado Modular</option>
+                  <option value="certificado_academico">Certificado Académico / Escolar</option>
+                  <option value="declaracao_com_notas">Declaração com Notas</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                  Formato das Páginas (Frente / Verso)
+                </label>
+                <select
+                  value={certSidedness}
+                  onChange={(e) => setCertSidedness(e.target.value as CertificateSidedness)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold"
+                >
+                  <option value="frente_e_verso">Frente e Verso (Frente + Matriz no Verso)</option>
+                  <option value="frente_unica">Frente Única (1 Página Compacta)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                  Organização Curricular no Certificado
+                </label>
+                <select
+                  value={certCurricular}
+                  onChange={(e) => setCertCurricular(e.target.value as CertificateCurricularStructure)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold"
+                >
+                  <option value="modulos">Por Módulos</option>
+                  <option value="disciplinas">Por Disciplinas</option>
+                  <option value="ambos">Módulos &amp; Disciplinas (Ambos)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold cursor-pointer">
+                <input type="checkbox" checked={certShowGrades} onChange={(e) => setCertShowGrades(e.target.checked)} className="w-4 h-4 accent-blue-600" />
+                <span>Mostrar Notas/Médias</span>
+              </label>
+              <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold cursor-pointer">
+                <input type="checkbox" checked={certShowHours} onChange={(e) => setCertShowHours(e.target.checked)} className="w-4 h-4 accent-blue-600" />
+                <span>Mostrar Carga Horária</span>
+              </label>
+              <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold cursor-pointer">
+                <input type="checkbox" checked={certIncludeQr} onChange={(e) => setCertIncludeQr(e.target.checked)} className="w-4 h-4 accent-blue-600" />
+                <span>QR Code SIVEC Verificável</span>
+              </label>
+              <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold cursor-pointer">
+                <input type="checkbox" checked={certIncludeBookSheet} onChange={(e) => setCertIncludeBookSheet(e.target.checked)} className="w-4 h-4 accent-blue-600" />
+                <span>Livro, Folha &amp; Assento</span>
+              </label>
             </div>
           </div>
         </div>
@@ -1498,21 +1660,21 @@ export const InstitutionSettingsView: React.FC = () => {
       {activeTab === 'regras_mensagens' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Regras de Pagamento, Vencimento & Multa */}
-          <div className="bg-[#090d16] border border-slate-800 rounded-2xl p-6 space-y-5">
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <DollarSign className="w-5 h-5 text-emerald-400" />
               Regras de Vencimento e Multas
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   {t('finance.due_day', 'Dia de Vencimento da Propina')}
                 </label>
                 <select
                   value={dueDay}
                   onChange={(e) => setDueDay(parseInt(e.target.value))}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs font-bold focus:outline-hidden"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-bold focus:outline-hidden"
                 >
                   <option value={5}>Dia 05 de cada mês</option>
                   <option value={10}>Dia 10 de cada mês</option>
@@ -1524,43 +1686,43 @@ export const InstitutionSettingsView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   {t('finance.tolerance_days', 'Dias de Tolerância')}
                 </label>
                 <input
                   type="number"
                   value={toleranceDays}
                   onChange={(e) => setToleranceDays(parseInt(e.target.value) || 0)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs font-bold"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-bold"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   {t('finance.fine_amount', 'Multa Fixa por Atraso')} (MT)
                 </label>
                 <input
                   type="number"
                   value={fineAmount}
                   onChange={(e) => setFineAmount(parseFloat(e.target.value) || 0)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs font-bold text-emerald-400"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-bold text-emerald-400"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   {t('finance.fine_percentage', 'Multa Percentual')} (%)
                 </label>
                 <input
                   type="number"
                   value={finePercentage}
                   onChange={(e) => setFinePercentage(parseFloat(e.target.value) || 0)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs font-bold text-amber-400"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-bold text-amber-400"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   {t('finance.daily_interest', 'Juros Diários')} (% ao dia)
                 </label>
                 <input
@@ -1568,25 +1730,25 @@ export const InstitutionSettingsView: React.FC = () => {
                   step="0.1"
                   value={interestRateDaily}
                   onChange={(e) => setInterestRateDaily(parseFloat(e.target.value) || 0)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs font-bold"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-bold"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   {t('finance.max_fine', 'Teto Máximo de Multa')} (%)
                 </label>
                 <input
                   type="number"
                   value={maxFinePercentage}
                   onChange={(e) => setMaxFinePercentage(parseFloat(e.target.value) || 0)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs font-bold"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-bold"
                 />
               </div>
             </div>
 
-            <div className="pt-4 border-t border-slate-800 space-y-3">
-              <label className="flex items-center gap-3 p-3 rounded-xl bg-[#0d1527] border border-slate-800 cursor-pointer">
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+              <label className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={requireCashRegisterOpen}
@@ -1594,7 +1756,7 @@ export const InstitutionSettingsView: React.FC = () => {
                   className="w-4 h-4 rounded text-emerald-500"
                 />
                 <div>
-                  <span className="text-xs font-bold text-white block">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white block">
                     Exigir Caixa Aberto para Receber Pagamentos
                   </span>
                   <span className="text-[11px] text-slate-400">
@@ -1603,8 +1765,8 @@ export const InstitutionSettingsView: React.FC = () => {
                 </div>
               </label>
 
-              <div className="p-3 rounded-xl bg-[#0d1527] border border-slate-800 space-y-2">
-                <label className="block text-xs font-semibold text-slate-300">
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   QR Code Estático do Carnê / Carteira M-Pesa (Opcional)
                 </label>
                 <div className="flex flex-col sm:flex-row gap-2">
@@ -1613,9 +1775,9 @@ export const InstitutionSettingsView: React.FC = () => {
                     value={carnetStaticQrUrl}
                     onChange={(e) => setCarnetStaticQrUrl(e.target.value)}
                     placeholder="Cole URL da imagem do QR ou carregue do dispositivo"
-                    className="flex-1 px-3 py-2 rounded-lg bg-[#090d16] border border-slate-700 text-white text-xs focus:outline-hidden"
+                    className="flex-1 px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-700 text-slate-900 dark:text-white text-xs focus:outline-hidden"
                   />
-                  <label className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white cursor-pointer inline-flex items-center gap-1.5 shrink-0">
+                  <label className="px-3 py-2 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-xs font-semibold text-slate-900 dark:text-white cursor-pointer inline-flex items-center gap-1.5 shrink-0">
                     <Upload className="w-3.5 h-3.5 text-emerald-400" />
                     Carregar Imagem
                     <input
@@ -1659,15 +1821,15 @@ export const InstitutionSettingsView: React.FC = () => {
           </div>
 
           {/* Mensagens Padronizadas (SMS / WhatsApp) */}
-          <div className="bg-[#090d16] border border-slate-800 rounded-2xl p-6 space-y-5">
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <MessageSquare className="w-5 h-5 text-emerald-400" />
               {t('messages.title', 'Modelos de Mensagens (SMS & WhatsApp)')}
             </h3>
 
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1 flex items-center justify-between">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1 flex items-center justify-between">
                   <span>{t('messages.welcome', 'Boas-Vindas & Matrícula')}</span>
                   <span className="text-[10px] text-slate-500">{'{NOME}, {CURSO}, {CODIGO}'}</span>
                 </label>
@@ -1675,12 +1837,12 @@ export const InstitutionSettingsView: React.FC = () => {
                   rows={2}
                   value={welcomeMessage}
                   onChange={(e) => setWelcomeMessage(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1 flex items-center justify-between">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1 flex items-center justify-between">
                   <span>{t('messages.due_reminder', 'Lembrete de Vencimento de Propina')}</span>
                   <span className="text-[10px] text-slate-500">{'{NOME}, {MES}, {DIA_VENCIMENTO}'}</span>
                 </label>
@@ -1688,12 +1850,12 @@ export const InstitutionSettingsView: React.FC = () => {
                   rows={2}
                   value={dueReminderMessage}
                   onChange={(e) => setDueReminderMessage(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1 flex items-center justify-between">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1 flex items-center justify-between">
                   <span>{t('messages.overdue', 'Aviso de Atraso e Multa')}</span>
                   <span className="text-[10px] text-slate-500">{'{NOME}, {MES}, {MULTA}'}</span>
                 </label>
@@ -1701,12 +1863,12 @@ export const InstitutionSettingsView: React.FC = () => {
                   rows={2}
                   value={overdueMessage}
                   onChange={(e) => setOverdueMessage(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1 flex items-center justify-between">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1 flex items-center justify-between">
                   <span>{t('messages.payment_receipt', 'Recibo de Pagamento')}</span>
                   <span className="text-[10px] text-slate-500">{'{VALOR}, {SERVICO}, {NUMERO_RECIBO}'}</span>
                 </label>
@@ -1714,7 +1876,7 @@ export const InstitutionSettingsView: React.FC = () => {
                   rows={2}
                   value={receiptMessage}
                   onChange={(e) => setReceiptMessage(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#0d1527] border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
                 />
               </div>
             </div>

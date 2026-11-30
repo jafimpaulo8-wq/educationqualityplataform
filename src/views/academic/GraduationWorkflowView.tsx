@@ -36,6 +36,7 @@ import {
   verifyPublicCertificate,
   GraduationStepKey
 } from '../../services/graduationWorkflowService';
+import { RealQRCode } from '../../components/common/RealQRCode';
 
 export const GraduationWorkflowView: React.FC = () => {
   const { activeInstitution: currentInstitution } = useApp();
@@ -613,7 +614,10 @@ export const GraduationWorkflowView: React.FC = () => {
                     {/* Center: Official Seal & QR Code */}
                     <div className="flex flex-col items-center text-center space-y-1">
                       <div className="w-20 h-20 bg-white p-1 rounded-xl border border-slate-300 shadow-sm flex items-center justify-center">
-                        <QrCode className="w-16 h-16 text-slate-900" />
+                        <RealQRCode
+                          value={`${typeof window !== 'undefined' ? window.location.origin : ''}/verify/${encodeURIComponent(verifiedResult.certificateMetadata?.sivecProtocol || verifiedResult.certificateMetadata?.certificateNumber || 'SIVEC-MZ-2026')}`}
+                          size={68}
+                        />
                       </div>
                       <span className="text-[9px] font-mono text-slate-600">
                         {verifiedResult.certificateMetadata?.certificateNumber}

@@ -3,6 +3,8 @@ import { Student } from '../../../types';
 import { useApp } from '../../../context/AppContext';
 import { InstitutionLogoBadge } from '../../../components/common/InstitutionLogoBadge';
 import { resolveInstitutionIdentity } from '../../../utils/institutionIdentity';
+import { RealQRCode } from '../../../components/common/RealQRCode';
+import { PaymentStatementView } from '../../../components/finance/PaymentStatementView';
 import { 
   Receipt, 
   Printer, 
@@ -114,6 +116,8 @@ export const StudentReceiptsTab: React.FC<StudentReceiptsTabProps> = ({
     }
   ];
 
+  const [showExtrato, setShowExtrato] = useState(false);
+
   const [activeReceiptModal, setActiveReceiptModal] = useState<typeof receiptsList[0] | null>(() => {
     if (initialSelectedReceipt) {
       return receiptsList.find(r => r.number === initialSelectedReceipt) || receiptsList[0];
@@ -140,9 +144,19 @@ export const StudentReceiptsTab: React.FC<StudentReceiptsTabProps> = ({
             </p>
           </div>
 
-          <span className="px-3 py-1.5 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold self-start sm:self-auto">
-            {receiptsList.length} Recibos Emitidos
-          </span>
+          <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+            <button
+              type="button"
+              onClick={() => setShowExtrato(prev => !prev)}
+              className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+            >
+              <CreditCard className="w-3.5 h-3.5 text-emerald-400" />
+              <span>{showExtrato ? 'Ver Recibos Individuais' : 'Ver Extrato de Pagamento'}</span>
+            </button>
+            <span className="px-3 py-1.5 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold">
+              {receiptsList.length} Recibos Emitidos
+            </span>
+          </div>
         </div>
 
         {/* Proteção dos recibos */}
@@ -151,6 +165,10 @@ export const StudentReceiptsTab: React.FC<StudentReceiptsTabProps> = ({
           <span>Recibos são documentos definitivos autenticados por assinatura digital do caixa.</span>
         </div>
       </div>
+
+      {showExtrato && (
+        <PaymentStatementView lockedStudent={currentStudent} variant="light" />
+      )}
 
       {/* Grid de Recibos Emitidos */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -296,7 +314,10 @@ export const StudentReceiptsTab: React.FC<StudentReceiptsTabProps> = ({
               <div className="flex items-center justify-between pt-2 border-t border-slate-200">
                 <div className="flex items-center gap-3">
                   <div className="w-16 h-16 bg-white border border-slate-300 rounded p-1 flex items-center justify-center">
-                    <QrCode className="w-14 h-14 text-slate-900" />
+                    <RealQRCode
+                      value={`${typeof window !== 'undefined' ? window.location.origin : ''}/verify/${encodeURIComponent(activeReceiptModal.number)}`}
+                      size={54}
+                    />
                   </div>
                   <div className="text-[10px] text-slate-500 font-mono">
                     <p className="font-bold text-slate-800">Validador SIVEC</p>

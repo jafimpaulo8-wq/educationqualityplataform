@@ -21,6 +21,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { getPublicPaymentPortalUrl } from '../../../services/publicInstitutionService';
+import { PaymentStatementView } from '../../../components/finance/PaymentStatementView';
 
 interface StudentFinanceTabProps {
   currentStudent: Student;
@@ -45,6 +46,7 @@ export const StudentFinanceTab: React.FC<StudentFinanceTabProps> = ({
   const [amountInput, setAmountInput] = useState('4500');
   const [proofFileName, setProofFileName] = useState('');
   const [paymentSuccess, setPaymentSuccess] = useState(false);
+  const [showStatement, setShowStatement] = useState(false);
 
   // Recalcular quando o aluno muda
   React.useEffect(() => {
@@ -192,7 +194,21 @@ export const StudentFinanceTab: React.FC<StudentFinanceTabProps> = ({
             <h3 className="text-sm font-bold text-slate-900">Cronograma Anual de Mensalidades (2026)</h3>
             <p className="text-xs text-slate-500">Histórico detalhado de parcelas vencidas, quitadas e a vencer</p>
           </div>
+          <button
+            type="button"
+            onClick={() => setShowStatement(prev => !prev)}
+            className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer self-start sm:self-auto"
+          >
+            <FileText className="w-3.5 h-3.5 text-emerald-400" />
+            <span>{showStatement ? 'Ocultar Extrato Completo' : 'Ver Extrato de Pagamento'}</span>
+          </button>
         </div>
+
+        {showStatement && (
+          <div className="px-6 pb-4">
+            <PaymentStatementView lockedStudent={currentStudent} variant="light" />
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">

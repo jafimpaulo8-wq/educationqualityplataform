@@ -39,6 +39,7 @@ import { PaymentRecord, ContaReceber, ContaPagar } from '../../types';
 import { InstitutionLogoBadge } from '../../components/common/InstitutionLogoBadge';
 import { resolveInstitutionIdentity } from '../../utils/institutionIdentity';
 import { getPublicPaymentPortalUrl } from '../../services/publicInstitutionService';
+import { RealQRCode } from '../../components/common/RealQRCode';
 
 export const FinanceExperienceView: React.FC = () => {
   const {
@@ -1010,7 +1011,12 @@ export const FinanceExperienceView: React.FC = () => {
                   <span className="text-[10px] text-slate-400 font-bold uppercase">{identity.officialName || 'Instituição de Ensino'}</span>
                   <h4 className="text-sm font-black text-white">RECIBO DE PAGAMENTO Nº {selectedReceipt.receiptNumber || 'REC-2026-001'}</h4>
                 </div>
-                <QrCode className="w-10 h-10 text-cyan-400" />
+                <div className="p-1 bg-white rounded-lg border border-slate-700 shrink-0">
+                  <RealQRCode
+                    value={`${typeof window !== 'undefined' ? window.location.origin : ''}/verify/${encodeURIComponent(selectedReceipt.receiptNumber || selectedReceipt.id || 'REC-2026-001')}`}
+                    size={56}
+                  />
+                </div>
               </div>
               <div className="text-xs space-y-1 text-slate-300">
                 <div>Recebemos de: <strong className="text-white">{selectedReceipt.studentName}</strong></div>

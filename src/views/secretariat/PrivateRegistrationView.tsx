@@ -991,14 +991,15 @@ export const PrivateRegistrationView: React.FC = () => {
                   <span>{copiedLinkType === 'Link Público' ? 'Copiado!' : 'Copiar Link'}</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => window.open(publicRegistrationUrl, '_blank')}
+                <a
+                  href={publicRegistrationUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer border border-slate-700"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                   <span>Testar Link</span>
-                </button>
+                </a>
 
                 {(activeInstitution.whatsapp || activeInstitution.phone) && (
                   <button

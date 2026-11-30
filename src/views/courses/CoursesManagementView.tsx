@@ -31,8 +31,12 @@ import {
   Download,
   Eye,
   History,
-  FileSpreadsheet
+  FileSpreadsheet,
+  ExternalLink,
+  Copy,
+  Check
 } from 'lucide-react';
+import { getPublicRegistrationUrl, normalizeSlug } from '../../services/publicInstitutionService';
 import { CourseModal } from './CourseModal';
 import { CourseCurriculumDrawer } from './CourseCurriculumDrawer';
 import { RecordDetailsModal, DetailField } from '../../components/common/RecordDetailsModal';
@@ -68,6 +72,12 @@ export const CoursesManagementView: React.FC = () => {
   const [viewingCourse, setViewingCourse] = useState<Course | null>(null);
   const [historyCourse, setHistoryCourse] = useState<Course | null>(null);
   const [courseToDelete, setCourseToDelete] = useState<Course | null>(null);
+  const [copiedPortalLink, setCopiedPortalLink] = useState(false);
+
+  const portalSlug = normalizeSlug(
+    activeInstitution.slug || activeInstitution.code || activeInstitution.name || activeInstitution.id
+  );
+  const publicPortalUrl = getPublicRegistrationUrl({ ...activeInstitution, slug: portalSlug });
 
   // Category counts and filter items
   const categoryFilters = [
@@ -225,7 +235,35 @@ export const CoursesManagementView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center flex-wrap gap-2.5">
+          <div className="inline-flex items-center rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/40 overflow-hidden shadow-2xs">
+            <a
+              href={`/i/${portalSlug}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition"
+              title="Abrir Portal de Inscrições Público desta Instituição"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              <span>Portal (/i/{portalSlug})</span>
+            </a>
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                  void navigator.clipboard.writeText(publicPortalUrl);
+                  setCopiedPortalLink(true);
+                  success('Link Copiado', `Link de inscrições (${publicPortalUrl}) copiado.`);
+                  setTimeout(() => setCopiedPortalLink(false), 2000);
+                }
+              }}
+              className="px-2.5 py-2 border-l border-emerald-200 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 cursor-pointer transition"
+              title="Copiar Link do Portal de Inscrições"
+            >
+              {copiedPortalLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            </button>
+          </div>
+
           <button
             id="btn-export-courses"
             type="button"

@@ -1117,3 +1117,155 @@ export const confirmEnrollmentVacancyCallable = onCall(async (request) => {
 
   return { ok: true, ...result };
 });
+
+/**
+ * 7. Auto-cadastro seguro de nova instituição por utilizador autenticado com e-mail verificado (ex.: Google Sign-In).
+ * - Bloqueia se o utilizador já possuir perfil em /users/{uid}
+ * - Cria atomicamente /institutions/{instId}, /users/{uid} (ADMIN_INSTITUICAO), primeiro curso (opcional),
+ *   /publicInstitutions/{slug}, /publicInstitutions/_index e /auditLogs
+ * - Aplica custom claims no Firebase Auth
+ */
+export const registerSelfServiceInstitutionCallable = onCall(async (request) => {
+  if (!request.auth?.uid) {
+    throw new HttpsError('unauthenticated', 'Autenticação obrigatória para registar uma instituição.');
+  }
+  const uid = request.auth.uid;
+  const emailVerified = Boolean(request.auth.token?.email_verified);
+  const callerEmail = String(request.auth.token?.email || request.data?.email || '').trim().toLowerCase();
+  if (!emailVerified || !callerEmail) {
+    throw new HttpsError('failed-precondition', 'É necessário um e-mail verificado para criar uma instituição.');
+  }
+
+  const rawInst = (request.data?.institution && typeof request.data.institution === 'object') ? request.data.institution : {};
+  const instName = String(rawInst.name || '').trim();
+  if (instName.length < 3) {
+    throw new HttpsError('invalid-argument', 'Informe o nome oficial da instituição (mínimo 3 caracteres).');
+  }
+
+  const requestedId = isValidFirestoreId(rawInst.id) ? String(rawInst.id) : `inst-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const rawSlug = normalizeSlugServer(rawInst.slug || rawInst.sigla || instName) || `inst-${Date.now().toString(36)}`;
+  const slug = isValidFirestoreId(rawSlug) && rawSlug !== '_index' ? rawSlug : `inst-${Date.now().toString(36)}`;
+  const nowIso = new Date().toISOString();
+
+  const initialCourse = request.data?.initialCourse && typeof request.data.initialCourse === 'object'
+    ? request.data.initialCourse
+    : null;
+
+  const result = await db.runTransaction(async (tx) => {
+    const userRef = db.collection('users').doc(uid);
+    const userSnap = await tx.get(userRef);
+    if (userSnap.exists && userSnap.data()?.institutionId) {
+      throw new HttpsError('already-exists', 'Esta conta já está vinculada a uma instituição.');
+    }
+
+    const instRef = db.collection('institutions').doc(requestedId);
+    const pubRef = db.collection('publicInstitutions').doc(slug);
+    const indexRef = db.collection('publicInstitutions').doc('_index');
+    const [instSnap, pubSnap, indexSnap] = await Promise.all([
+      tx.get(instRef),
+      tx.get(pubRef),
+      tx.get(indexRef)
+    ]);
+
+    if (instSnap.exists) {
+      throw new HttpsError('already-exists', 'Já existe uma instituição registada com este identificador.');
+    }
+    if (pubSnap.exists && pubSnap.data()?.institutionId !== requestedId) {
+      throw new HttpsError('already-exists', `O endereço /i/${slug} já está em uso por outra instituição.`);
+    }
+
+    const instPayload: Record<string, any> = {
+      ...rawInst,
+      id: requestedId,
+      slug,
+      name: instName.slice(0, 250),
+      ownerUid: uid,
+      ownerEmail: callerEmail,
+      isSuperAdmin: false,
+      status: 'Ativa',
+      publicPortalPublished: true,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+
+    const ownerName = String(rawInst.representativeName || request.auth?.token?.name || callerEmail.split('@')[0] || 'Administrador').trim().slice(0, 180);
+    const userPayload: Record<string, any> = {
+      id: uid,
+      uid,
+      email: callerEmail,
+      name: ownerName,
+      displayName: ownerName,
+      role: 'ADMIN_INSTITUICAO',
+      roles: ['ADMIN_INSTITUICAO'],
+      institutionId: requestedId,
+      institutionIds: [requestedId],
+      ownedInstitutions: [requestedId],
+      branchId: 'all',
+      isSuperAdmin: false,
+      emailVerified: true,
+      estado: 'ativo',
+      status: 'Ativo',
+      preferences: { onboardingCompleted: true },
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+
+    const existingSlugs: string[] =
+      indexSnap.exists && Array.isArray(indexSnap.data()?.slugs)
+        ? indexSnap.data()!.slugs.filter((s: unknown): s is string => typeof s === 'string' && s !== '_index')
+        : [];
+    const nextSlugs = Array.from(new Set([...existingSlugs, slug]));
+
+    const pubPayload = sanitizePublicInstitutionServerPayload(instPayload, slug, requestedId);
+
+    tx.set(instRef, instPayload);
+    tx.set(userRef, userPayload, { merge: true });
+    tx.set(pubRef, pubPayload);
+    tx.set(indexRef, { slugs: nextSlugs, updatedAt: nowIso });
+
+    if (initialCourse && String(initialCourse.name || '').trim()) {
+      const courseId = isValidFirestoreId(initialCourse.id) ? String(initialCourse.id) : `crs-${Date.now().toString(36)}`;
+      tx.set(db.collection('courses').doc(courseId), {
+        ...initialCourse,
+        id: courseId,
+        institutionId: requestedId,
+        createdAt: nowIso,
+        updatedAt: nowIso
+      });
+    }
+
+    const auditRef = db.collection('auditLogs').doc(`selfreg_${requestedId}_${uid}`);
+    tx.set(auditRef, {
+      id: auditRef.id,
+      institutionId: requestedId,
+      action: 'SELF_SERVICE_INSTITUTION_REGISTERED',
+      severity: 'info',
+      actorUid: uid,
+      actorEmail: callerEmail,
+      actorRole: 'ADMIN_INSTITUICAO',
+      targetEntity: 'institutions',
+      targetId: requestedId,
+      timestamp: nowIso
+    });
+
+    return {
+      institution: instPayload,
+      user: userPayload,
+      slug
+    };
+  });
+
+  await adminAuth.setCustomUserClaims(uid, {
+    role: 'ADMIN_INSTITUICAO',
+    roles: ['ADMIN_INSTITUICAO'],
+    institutionId: result.institution.id,
+    sigarVerified: true,
+    superAdmin: false
+  });
+
+  return {
+    ok: true,
+    ...result
+  };
+});
+

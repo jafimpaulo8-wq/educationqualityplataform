@@ -3,6 +3,7 @@ import { Student } from '../../../types';
 import { useApp } from '../../../context/AppContext';
 import { InstitutionLogoBadge } from '../../../components/common/InstitutionLogoBadge';
 import { resolveInstitutionIdentity } from '../../../utils/institutionIdentity';
+import { RealQRCode } from '../../../components/common/RealQRCode';
 import { 
   Download, 
   Printer, 
@@ -164,7 +165,10 @@ export const StudentBoletimTab: React.FC<StudentBoletimTabProps> = ({ currentStu
         <div className="pt-6 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-6">
           <div className="flex items-center gap-3">
             <div className="w-16 h-16 bg-white border border-slate-300 rounded-lg p-1 flex items-center justify-center">
-              <QrCode className="w-14 h-14 text-slate-900" />
+              <RealQRCode
+                value={`${typeof window !== 'undefined' ? window.location.origin : ''}/verify?card=${encodeURIComponent(currentStudent.code || currentStudent.id)}&inst=${encodeURIComponent(activeInstitution?.id || currentStudent.institutionId || '')}`}
+                size={54}
+              />
             </div>
             <div className="text-[10px] text-slate-500 font-mono space-y-0.5">
               <p className="font-bold text-slate-800">Autenticação SIVEC • {identity.shortName}</p>

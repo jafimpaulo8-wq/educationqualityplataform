@@ -566,13 +566,48 @@ export async function getCertificatesByInstitution(institutionId: string): Promi
   }
 }
 
-export async function getCertificateByCode(verificationCode: string): Promise<CertificateData | null> {
+export async function saveCertificate(cert: CertificateData): Promise<void> {
+  const cleanCert = sanitizeFirestoreData({
+    ...cert,
+    updatedAt: new Date().toISOString(),
+  });
+  const path = `${COLLECTIONS.CERTIFICATES}/${cert.id}`;
   try {
-    const q = query(collection(db, COLLECTIONS.CERTIFICATES), where('verificationCode', '==', verificationCode));
+    await setDoc(doc(db, COLLECTIONS.CERTIFICATES, cert.id), cleanCert, { merge: true });
+    if (cert.verificationCode && cert.verificationCode !== cert.id) {
+      await setDoc(doc(db, COLLECTIONS.CERTIFICATES, cert.verificationCode), cleanCert, { merge: true });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function getCertificateByCode(verificationCode: string): Promise<CertificateData | null> {
+  const code = verificationCode.trim();
+  if (!code) return null;
+  try {
+    const directSnap = await getDoc(doc(db, COLLECTIONS.CERTIFICATES, code));
+    if (directSnap.exists()) {
+      return { ...directSnap.data(), id: directSnap.id } as CertificateData;
+    }
+
+    const sivecSnap = await getDoc(doc(db, 'sivecCertificates', code));
+    if (sivecSnap.exists()) {
+      return { ...sivecSnap.data(), id: sivecSnap.id } as CertificateData;
+    }
+
+    const q = query(collection(db, COLLECTIONS.CERTIFICATES), where('verificationCode', '==', code));
     const snapshot = await getDocs(q);
     if (!snapshot.empty) {
-      const doc = snapshot.docs[0];
-      return { ...doc.data(), id: doc.id } as CertificateData;
+      const d = snapshot.docs[0];
+      return { ...d.data(), id: d.id } as CertificateData;
+    }
+
+    const qAlt = query(collection(db, COLLECTIONS.CERTIFICATES), where('code', '==', code));
+    const snapAlt = await getDocs(qAlt);
+    if (!snapAlt.empty) {
+      const d = snapAlt.docs[0];
+      return { ...d.data(), id: d.id } as CertificateData;
     }
     return null;
   } catch (error) {

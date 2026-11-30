@@ -22,7 +22,7 @@ import {
   updateProfile
 } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
-import { auth, db } from '../../services/firebase';
+import { auth, db, signInWithGoogle } from '../../services/firebase';
 import { Institution, UserInvitation } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
@@ -30,11 +30,12 @@ import { soundManager } from '../../utils/audio';
 import {
   LEGACY_STUDENT_INVITATIONS_COLLECTION,
   USER_INVITATIONS_COLLECTION,
-  consumeUserInvitationViaServer,
+  consumeUserInvitationWithFallback,
   fetchInviteByToken,
   validateInviteActivationState,
   validatePasswordStrength
 } from '../../services/inviteAuthService';
+import { getInstitutionById } from '../../services/firestoreService';
 import { getDefaultRouteForRole, getRoleDisplayName } from '../../security/routeSecurity';
 
 interface AtivarContaViewProps {
@@ -46,7 +47,7 @@ export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
   initialToken,
   onActivated
 }) => {
-  const { navigate, allInstitutions, setActiveInstitution, setActiveRole } = useApp();
+  const { navigate, allInstitutions, setActiveInstitution, setActiveRole, refreshAuthSession, setHasSigarProfile } = useApp();
   const { success, error: toastError, info } = useToast();
 
   const [tokenValue, setTokenValue] = useState(initialToken || '');
@@ -137,7 +138,7 @@ export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
   const passwordCheck = validatePasswordStrength(password);
 
   const finalizeVerifiedActivation = async () => {
-    if (!invitation) return;
+    if (!invitation || !sourceCollection) return;
     const currentUser = auth.currentUser;
     if (!currentUser) {
       throw new Error('Sessão Firebase não encontrada. Volte a iniciar o passo anterior.');
@@ -148,21 +149,29 @@ export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
     if (!freshUser || !freshUser.emailVerified) {
       setAwaitingEmailVerification(true);
       throw new Error(
-        `O e-mail ${invitation.email} ainda não foi verificado. Abra a mensagem enviada para a sua caixa de correio e clique no link de confirmação antes de concluir.`
+        `O e-mail ${invitation.email} ainda não foi verificado. Abra a mensagem enviada para a sua caixa de correio ou utilize "Confirmar com Google" antes de concluir.`
       );
     }
 
-    // Força renovação do JWT para garantir email_verified: true antes de chamar a Cloud Function
+    // Força renovação do JWT para garantir email_verified: true antes do consumo
     await freshUser.getIdToken(true);
 
-    const serverResult = await consumeUserInvitationViaServer(invitation.token, {
-      emailVerified: freshUser.emailVerified
+    const serverResult = await consumeUserInvitationWithFallback({
+      uid: freshUser.uid,
+      email: freshUser.email || invitation.email,
+      emailVerified: freshUser.emailVerified,
+      invite: invitation,
+      sourceCollection
     });
 
-    // Renova novamente o token para obter os novos Custom Claims (role + institutionId)
+    // Renova novamente o token para obter os novos Custom Claims (role + institutionId) se aplicados
     await freshUser.getIdToken(true);
+    setHasSigarProfile(true);
+    await refreshAuthSession();
 
-    const instObj = allInstitutions.find((i) => i.id === serverResult.institutionId);
+    const instObj =
+      allInstitutions.find((i) => i.id === serverResult.institutionId) ||
+      (await getInstitutionById(serverResult.institutionId).catch(() => null));
     if (instObj) {
       setActiveInstitution(instObj);
     }
@@ -173,8 +182,53 @@ export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
     setActivatedSuccess(true);
     success(
       'Conta Activada!',
-      `O seu e-mail foi confirmado e o perfil (${getRoleDisplayName(serverResult.role || invitation.role)}) foi activado no servidor.`
+      `O seu e-mail foi confirmado e o perfil (${getRoleDisplayName(serverResult.role || invitation.role)}) foi activado.`
     );
+  };
+
+  useEffect(() => {
+    if (!awaitingEmailVerification || activatedSuccess || !invitation) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const current = auth.currentUser;
+        if (!current) return;
+        await current.reload();
+        if (auth.currentUser?.emailVerified) {
+          window.clearInterval(timer);
+          await finalizeVerifiedActivation();
+        }
+      } catch {
+        // aguarda próxima iteração ou acção manual
+      }
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [awaitingEmailVerification, activatedSuccess, invitation?.token]);
+
+  const handleConfirmWithGoogle = async () => {
+    if (!invitation) return;
+    setIsActivating(true);
+    try {
+      const user = await signInWithGoogle();
+      if (!user) {
+        setIsActivating(false);
+        return;
+      }
+      const cleanInviteEmail = invitation.email.trim().toLowerCase();
+      const googleEmail = (user.email || '').trim().toLowerCase();
+      if (googleEmail !== cleanInviteEmail) {
+        toastError(
+          'E-mail Diferente',
+          `Autenticou com ${googleEmail}, mas este convite é exclusivo para ${cleanInviteEmail}.`
+        );
+        setIsActivating(false);
+        return;
+      }
+      await finalizeVerifiedActivation();
+    } catch (err: any) {
+      toastError('Erro com Google', err?.message || 'Não foi possível confirmar com o Google.');
+    } finally {
+      setIsActivating(false);
+    }
   };
 
   const handleActivateAccount = async (e: React.FormEvent) => {
@@ -284,8 +338,8 @@ export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
   };
 
   const handleEnterDashboard = () => {
-    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/ativar-conta')) {
-      window.history.pushState(null, '', '/');
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', '/');
     }
     if (invitation?.role) {
       navigate(getDefaultRouteForRole(invitation.role));
@@ -297,19 +351,19 @@ export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#070b14] text-slate-100 flex items-center justify-center p-4 relative overflow-hidden">
+    <div className="min-h-screen bg-slate-50 dark:bg-[#070b14] text-slate-900 dark:text-slate-100 flex items-center justify-center p-4 relative overflow-hidden">
       <div className="absolute top-1/4 -left-32 w-96 h-96 bg-blue-600/10 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute bottom-1/4 -right-32 w-96 h-96 bg-emerald-600/10 rounded-full blur-3xl pointer-events-none" />
 
-      <div className="w-full max-w-lg bg-[#0d1527] border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl relative z-10 space-y-6">
-        <div className="text-center space-y-2 border-b border-slate-800/80 pb-5">
+      <div className="w-full max-w-lg bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl relative z-10 space-y-6">
+        <div className="text-center space-y-2 border-b border-slate-200 dark:border-slate-800/80 pb-5">
           <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-sky-600 to-emerald-500 flex items-center justify-center mx-auto text-white shadow-lg shadow-sky-500/20">
             <KeyRound className="w-7 h-7" />
           </div>
-          <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight">
+          <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
             Activação de Conta — Convite SIGAR PRO
           </h1>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             {resolvedInstitutionName || 'Plataforma Integrada de Gestão Académica'}
           </p>
         </div>
@@ -483,9 +537,18 @@ export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
 
             <button
               type="button"
+              onClick={handleConfirmWithGoogle}
+              disabled={isActivating}
+              className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-all"
+            >
+              <span>Confirmar Imediatamente com Google ({invitation.email})</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleResendVerificationEmail}
               disabled={resendingVerification}
-              className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
+              className="w-full py-2.5 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
               {resendingVerification ? 'A reenviar...' : 'Reenviar E-mail de Verificação'}
             </button>

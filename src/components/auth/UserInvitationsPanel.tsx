@@ -38,6 +38,7 @@ import {
 } from '../../services/inviteAuthService';
 import { getRoleDisplayName } from '../../security/routeSecurity';
 import { validateAndFormatInternationalPhone } from '../../utils/registrationConfigUtils';
+import { openExternalLink } from '../../utils/openExternalLink';
 
 interface UserInvitationsPanelProps {
   institution?: Institution | null;
@@ -550,7 +551,7 @@ export const UserInvitationsPanel: React.FC<UserInvitationsPanelProps> = ({
                     const msg = encodeURIComponent(
                       `Olá ${lastCreatedResult.invitation.fullName}, foi convidado(a) para aceder ao SIGAR PRO (${targetInstitution?.name || 'Instituição'}) como ${getRoleDisplayName(lastCreatedResult.invitation.role)}. Active a sua conta aqui: ${lastCreatedResult.activationUrl}`
                     );
-                    window.open(`https://wa.me/${phoneWa}?text=${msg}`, '_blank');
+                    openExternalLink(`https://wa.me/${phoneWa}?text=${msg}`);
                   }}
                   className="px-4 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                 >

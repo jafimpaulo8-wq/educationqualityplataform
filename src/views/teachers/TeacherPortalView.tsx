@@ -40,6 +40,7 @@ import { useApp } from '../../context/AppContext';
 import { Teacher, ClassGroup, Student, ClassLesson, LessonMaterial } from '../../types';
 import { InstitutionLogoBadge } from '../../components/common/InstitutionLogoBadge';
 import { resolveInstitutionIdentity } from '../../utils/institutionIdentity';
+import { openExternalLink } from '../../utils/openExternalLink';
 
 export const TeacherPortalView: React.FC = () => {
   const { 
@@ -248,7 +249,7 @@ export const TeacherPortalView: React.FC = () => {
       message: `A sala virtual para a turma ${currentClass?.name || 'sua turma'} foi aberta. Alunos notificados.`,
       type: 'system'
     });
-    window.open(meetingUrl, '_blank');
+    openExternalLink(meetingUrl);
   };
 
   return (
@@ -771,17 +772,19 @@ export const TeacherPortalView: React.FC = () => {
                     </span>
                   </button>
 
-                  <button
-                    onClick={() => navigate('studio')}
+                  <a
+                    href={`/emitir-certificado?inst=${encodeURIComponent(activeInstitution?.id || '')}${currentClass?.studentIds?.[0] ? `&studentId=${encodeURIComponent(currentClass.studentIds[0])}` : ''}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="w-full p-2.5 rounded-xl border border-purple-200 dark:border-purple-900/60 bg-purple-50/60 dark:bg-purple-950/30 hover:bg-purple-100 flex items-center gap-3 text-left transition cursor-pointer"
                   >
                     <div className="w-8 h-8 rounded-lg bg-purple-600 text-white flex items-center justify-center shrink-0">
                       <Sparkles className="w-4 h-4" />
                     </div>
                     <span className="text-xs font-bold text-purple-950 dark:text-purple-200">
-                      Emitir Certificado
+                      Emitir Certificado (Novo Separador)
                     </span>
-                  </button>
+                  </a>
 
                   <button
                     onClick={() => setActiveTab('comunicacao')}

@@ -14,13 +14,12 @@ import {
   Printer,
   MessageCircle,
   Search,
-  Sparkles,
+  RotateCcw,
   QrCode,
   AlertTriangle,
   School,
   User,
   HelpCircle,
-  RotateCcw,
   XCircle,
   BookOpen,
   Camera,
@@ -29,7 +28,9 @@ import {
   MapPin,
   KeyRound
 } from 'lucide-react';
+import { PORTAL_BACKDROPS, resolveCourseCoverImage } from '../../assets/institutionalMedia';
 import confetti from 'canvas-confetti';
+import { RealQRCode } from '../../components/common/RealQRCode';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { soundManager } from '../../utils/audio';
@@ -1085,11 +1086,17 @@ export const PublicRegistrationView: React.FC = () => {
           isLight ? 'bg-slate-50 text-slate-900' : 'bg-slate-950 text-white'
         }`}
       >
-        <div className="w-14 h-14 rounded-2xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center mb-4">
-          <GraduationCap className="w-7 h-7 text-sky-400 animate-pulse" />
+        <div
+          className={`w-14 h-14 rounded-2xl border flex items-center justify-center mb-4 ${
+            isLight ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-sky-500/10 border-sky-500/30 text-sky-400'
+          }`}
+        >
+          <GraduationCap className="w-7 h-7" />
         </div>
         <h2 className="text-base font-bold">A carregar portal institucional...</h2>
-        <p className="text-xs text-slate-400 mt-1 font-mono">SIGAR PRO • Inscrições Online</p>
+        <p className={`text-xs mt-1 font-mono ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+          SIGAR PRO • Inscrições Online
+        </p>
       </div>
     );
   }
@@ -1098,78 +1105,117 @@ export const PublicRegistrationView: React.FC = () => {
   if (noSlugDirectoryMode) {
     return (
       <div
-        className={`min-h-screen font-sans p-4 sm:p-8 ${
+        className={`min-h-screen font-sans pb-12 ${
           isLight ? 'bg-slate-50 text-slate-900' : 'bg-slate-950 text-slate-100'
         }`}
       >
-        <div className="max-w-4xl mx-auto space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <span className="text-[11px] font-bold text-emerald-400 uppercase tracking-widest font-mono">
+        {/* Directory Photographic Campus Banner */}
+        <section className="relative overflow-hidden border-b border-slate-200 dark:border-slate-800 bg-slate-950 text-white">
+          <img
+            src={PORTAL_BACKDROPS.campusHero}
+            alt="Rede de Instituições SIGAR PRO"
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover object-center"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-r from-slate-950/92 via-slate-950/82 to-slate-950/60"
+          />
+          <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 flex flex-wrap items-center justify-between gap-4">
+            <div className="max-w-2xl space-y-2">
+              <p className="text-[11px] font-bold text-emerald-300 uppercase tracking-[0.2em] font-mono">
                 SIGAR PRO • INSCRIÇÕES ONLINE POR INSTITUIÇÃO
-              </span>
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight mt-1">
+              </p>
+              <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-white">
                 Escolha a Instituição de Ensino
               </h1>
-              <p className={`text-xs sm:text-sm mt-1 ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
-                Cada centro ou escola possui o seu próprio endereço isolado (<span className="font-mono">/i/slug</span>). Seleccione abaixo a instituição pretendida.
+              <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                Cada centro ou escola possui o seu próprio portal institucional (<span className="font-mono text-emerald-300">/i/slug</span>) com cursos, vagas e taxas oficiais.
               </p>
             </div>
             <button
               type="button"
               onClick={() => navigate('public_portal')}
-              className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 border cursor-pointer ${
-                isLight ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100' : 'bg-slate-900 border-slate-800 text-slate-200 hover:bg-slate-800'
-              }`}
+              className="px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border border-white/25 bg-slate-900/80 hover:bg-slate-800 text-white backdrop-blur-sm cursor-pointer transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
               Voltar ao Portal
             </button>
           </div>
+        </section>
 
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 space-y-6">
           {isLoadingDirectory ? (
-            <div className="p-8 rounded-3xl border border-slate-800 bg-slate-900/70 text-center text-xs text-slate-400">
+            <div
+              className={`p-8 rounded-3xl border text-center text-xs ${
+                isLight ? 'border-slate-200 bg-white text-slate-500' : 'border-slate-800 bg-slate-900/70 text-slate-400'
+              }`}
+            >
               A consultar instituições publicadas em publicInstitutions...
             </div>
           ) : directoryError ? (
-            <div className="p-8 rounded-3xl border border-rose-500/30 bg-rose-950/20 text-center space-y-2">
-              <AlertTriangle className="w-8 h-8 text-rose-400 mx-auto" />
-              <h3 className="text-sm font-bold text-white">Não foi possível consultar o catálogo público</h3>
-              <p className="text-xs text-rose-300">{directoryError}</p>
+            <div
+              className={`p-8 rounded-3xl border text-center space-y-2 ${
+                isLight ? 'border-rose-200 bg-rose-50' : 'border-rose-500/30 bg-rose-950/20'
+              }`}
+            >
+              <AlertTriangle className="w-8 h-8 text-rose-500 mx-auto" />
+              <h3 className={`text-sm font-bold ${isLight ? 'text-rose-900' : 'text-white'}`}>
+                Não foi possível consultar o catálogo público
+              </h3>
+              <p className={`text-xs ${isLight ? 'text-rose-700' : 'text-rose-300'}`}>{directoryError}</p>
             </div>
           ) : directoryInstitutions.length === 0 ? (
-            <div className="p-8 rounded-3xl border border-slate-800 bg-slate-900/70 text-center space-y-2">
+            <div
+              className={`p-8 rounded-3xl border text-center space-y-2 ${
+                isLight ? 'border-slate-200 bg-white' : 'border-slate-800 bg-slate-900/70'
+              }`}
+            >
               <Building2 className="w-8 h-8 text-slate-400 mx-auto" />
-              <h3 className="text-sm font-bold text-white">Nenhuma instituição publicada neste momento</h3>
-              <p className="text-xs text-slate-400">
+              <h3 className={`text-sm font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                Nenhuma instituição publicada neste momento
+              </h3>
+              <p className={`text-xs ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                 Solicite o link directo da instituição ou tente novamente mais tarde.
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {directoryInstitutions.map((inst) => (
                 <div
                   key={inst.institutionId}
-                  className={`p-5 rounded-3xl border flex flex-col justify-between gap-4 transition-all ${
-                    isLight ? 'bg-white border-slate-200 hover:border-emerald-400 shadow-sm' : 'bg-slate-900/90 border-slate-800 hover:border-emerald-500/40'
+                  className={`p-6 rounded-3xl border flex flex-col justify-between gap-4 transition-all ${
+                    isLight
+                      ? 'bg-white border-slate-200 hover:border-emerald-400 shadow-sm hover:shadow-md'
+                      : 'bg-slate-900/90 border-slate-800 hover:border-emerald-500/40'
                   }`}
                 >
                   <div className="flex items-start gap-3">
-                    <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0 overflow-hidden">
+                    <div
+                      className={`w-12 h-12 rounded-2xl border flex items-center justify-center shrink-0 overflow-hidden ${
+                        isLight ? 'bg-emerald-50 border-emerald-200' : 'bg-emerald-500/15 border-emerald-500/30'
+                      }`}
+                    >
                       {inst.logoUrl ? (
                         <img src={inst.logoUrl} alt={inst.name} className="w-full h-full object-cover" />
                       ) : (
-                        <Building2 className="w-6 h-6 text-emerald-400" />
+                        <Building2 className={`w-6 h-6 ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`} />
                       )}
                     </div>
                     <div className="min-w-0">
-                      <h3 className="font-bold text-sm sm:text-base truncate">{inst.name}</h3>
-                      <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-slate-400">
+                      <h3 className={`font-bold text-sm sm:text-base truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                        {inst.name}
+                      </h3>
+                      <div className={`flex flex-wrap items-center gap-2 mt-1 text-xs ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                         <span className="flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5 text-sky-400" />
+                          <MapPin className="w-3.5 h-3.5 text-sky-500" />
                           {inst.city || inst.province || 'Moçambique'}
                         </span>
-                        <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-800 text-emerald-300">
+                        <span
+                          className={`font-mono text-[10px] px-2 py-0.5 rounded ${
+                            isLight ? 'bg-slate-100 text-emerald-700' : 'bg-slate-800 text-emerald-300'
+                          }`}
+                        >
                           /i/{inst.slug}
                         </span>
                       </div>
@@ -1201,27 +1247,45 @@ export const PublicRegistrationView: React.FC = () => {
     return (
       <div
         className={`min-h-screen flex flex-col items-center justify-center p-6 text-center select-none font-sans ${
-          isLight ? 'bg-slate-100 text-slate-900' : 'bg-slate-950 text-slate-100'
+          isLight ? 'bg-slate-50 text-slate-900' : 'bg-slate-950 text-slate-100'
         }`}
       >
-        <div className="max-w-md w-full bg-slate-900/95 border border-slate-800 rounded-3xl p-8 shadow-2xl space-y-5 text-center">
-          <div className="w-16 h-16 rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-center mx-auto text-sky-400">
+        <div
+          className={`max-w-md w-full border rounded-3xl p-8 shadow-xl space-y-5 text-center ${
+            isLight ? 'bg-white border-slate-200' : 'bg-slate-900/95 border-slate-800'
+          }`}
+        >
+          <div
+            className={`w-16 h-16 rounded-2xl border flex items-center justify-center mx-auto ${
+              isLight ? 'bg-sky-50 border-sky-200 text-sky-700' : 'bg-slate-800/80 border-slate-700 text-sky-400'
+            }`}
+          >
             <School className="w-8 h-8" />
           </div>
           <div className="space-y-1">
-            <span className="text-[10px] font-bold text-sky-400 uppercase tracking-widest block font-mono">
+            <span
+              className={`text-[10px] font-bold uppercase tracking-widest block font-mono ${
+                isLight ? 'text-sky-700' : 'text-sky-400'
+              }`}
+            >
               SIGAR PRO • PLATAFORMA OFICIAL
             </span>
-            <h2 className="text-xl font-bold text-white tracking-tight">Portal de Candidaturas</h2>
+            <h2 className={`text-xl font-bold tracking-tight ${isLight ? 'text-slate-900' : 'text-white'}`}>
+              Portal de Candidaturas
+            </h2>
           </div>
 
-          <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs sm:text-sm font-semibold leading-relaxed">
+          <div
+            className={`p-4 rounded-2xl border text-xs sm:text-sm font-semibold leading-relaxed ${
+              isLight ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-rose-500/10 border-rose-500/20 text-rose-300'
+            }`}
+          >
             {instLoadError
               ? `Erro ao consultar o portal público em publicInstitutions: ${instLoadError}`
               : 'Instituição não encontrada, despublicada ou inactiva. Solicite o link correcto (/i/slug) à sua instituição.'}
           </div>
 
-          <p className="text-xs text-slate-400 leading-relaxed">
+          <p className={`text-xs leading-relaxed ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
             Cada instituição credenciada no SIGAR PRO possui um endereço próprio e isolado para recepção de candidaturas.
           </p>
 
@@ -1233,7 +1297,9 @@ export const PublicRegistrationView: React.FC = () => {
                 }
                 navigate('public_portal');
               }}
-              className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer transition-all flex items-center justify-center gap-1.5 mx-auto"
+              className={`px-5 py-2.5 rounded-xl text-xs font-semibold cursor-pointer transition-all flex items-center justify-center gap-1.5 mx-auto ${
+                isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-800' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+              }`}
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Voltar ao Portal Principal</span>
@@ -1260,6 +1326,23 @@ export const PublicRegistrationView: React.FC = () => {
     resolvedPublicInst.privacyPolicy ||
     `Os dados recolhidos pela ${resolvedPublicInst.name} destinam-se estritamente à gestão académica oficial no SIGAR PRO.`;
 
+  const sheetClass = isLight
+    ? 'bg-white border-slate-200 text-slate-900 shadow-lg'
+    : 'bg-slate-900 border-slate-800 text-slate-100 shadow-2xl';
+  const subPanelClass = isLight
+    ? 'bg-slate-50 border-slate-200 text-slate-900'
+    : 'bg-slate-950 border-slate-800 text-slate-100';
+  const fieldInputClass = isLight
+    ? 'bg-white border-slate-300 text-slate-900 placeholder-slate-400 focus:border-emerald-600'
+    : 'bg-slate-950 border-slate-800 text-white placeholder-slate-500 focus:border-emerald-500';
+  const nestedInputClass = isLight
+    ? 'bg-white border-slate-300 text-slate-900 placeholder-slate-400 focus:border-emerald-600'
+    : 'bg-slate-900 border-slate-800 text-white placeholder-slate-500 focus:border-emerald-500';
+  const labelTextClass = isLight ? 'text-slate-700' : 'text-slate-300';
+  const mutedTextClass = isLight ? 'text-slate-600' : 'text-slate-400';
+  const headingTextClass = isLight ? 'text-slate-900' : 'text-white';
+  const dividerBorderClass = isLight ? 'border-slate-200' : 'border-slate-800';
+
   // 3. Renderização Principal do Portal Institucional Isolado
   return (
     <div
@@ -1269,50 +1352,34 @@ export const PublicRegistrationView: React.FC = () => {
           : 'bg-slate-950 text-slate-100 selection:bg-emerald-500 selection:text-slate-950'
       }`}
     >
-      {/* Subtle Ambient Animated Background Layer (GPU compositor transforms only) */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0" aria-hidden="true">
-        <div
-          className={`sigar-ambient-float absolute -top-28 -left-24 w-[28rem] h-[28rem] rounded-full blur-3xl ${
-            isLight ? 'bg-emerald-300/25' : 'bg-emerald-500/10'
-          }`}
+      {/* Subtle Top Institutional Campus Photography Strip (Behind Hero Framing) */}
+      <div className="pointer-events-none absolute top-0 inset-x-0 h-[32rem] overflow-hidden z-0" aria-hidden="true">
+        <img
+          src={PORTAL_BACKDROPS.campusHero}
+          alt=""
+          referrerPolicy="no-referrer"
+          className={`w-full h-full object-cover object-center ${isLight ? 'opacity-[0.14]' : 'opacity-[0.18]'}`}
         />
         <div
-          className={`sigar-ambient-drift absolute top-1/3 -right-28 w-[32rem] h-[32rem] rounded-full blur-3xl ${
-            isLight ? 'bg-sky-300/25' : 'bg-sky-500/10'
+          className={`absolute inset-0 ${
+            isLight
+              ? 'bg-gradient-to-b from-slate-50/40 via-slate-50/80 to-slate-50'
+              : 'bg-gradient-to-b from-slate-950/50 via-slate-950/85 to-slate-950'
           }`}
         />
-        <div
-          className={`sigar-ambient-float absolute -bottom-32 left-1/4 w-[24rem] h-[24rem] rounded-full blur-3xl ${
-            isLight ? 'bg-indigo-200/20' : 'bg-teal-500/10'
-          }`}
-        />
-        <svg
-          className={`sigar-ambient-drift absolute inset-0 w-full h-full ${
-            isLight ? 'opacity-[0.045] text-slate-800' : 'opacity-[0.04] text-emerald-300'
-          }`}
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <defs>
-            <pattern id="sigar-academic-lattice" width="64" height="64" patternUnits="userSpaceOnUse">
-              <path d="M 64 0 L 0 0 0 64" fill="none" stroke="currentColor" strokeWidth="0.75" />
-              <circle cx="0" cy="0" r="1.5" fill="currentColor" />
-            </pattern>
-          </defs>
-          <rect width="100%" height="100%" fill="url(#sigar-academic-lattice)" />
-        </svg>
       </div>
 
       {/* Top Portal Banner & Institution Branding */}
       <header
         className={`border-b sticky top-0 z-40 backdrop-blur-md transition-colors relative ${
-          isLight ? 'border-slate-200 bg-white/95' : 'border-slate-800/80 bg-slate-900/80'
+          isLight ? 'border-slate-200 bg-white/95' : 'border-slate-800/80 bg-slate-900/90'
         }`}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div
-              className={`w-10 h-10 rounded-xl border flex items-center justify-center font-bold overflow-hidden ${
-                isLight ? 'bg-emerald-50 border-emerald-200 text-emerald-600' : 'bg-emerald-500/20 border-emerald-500/30 text-emerald-400'
+              className={`w-10 h-10 rounded-xl border flex items-center justify-center font-bold overflow-hidden shrink-0 ${
+                isLight ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-emerald-500/20 border-emerald-500/30 text-emerald-400'
               }`}
             >
               {resolvedPublicInst.logoUrl ? (
@@ -1321,10 +1388,10 @@ export const PublicRegistrationView: React.FC = () => {
                 <School className="w-5 h-5" />
               )}
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1
-                  className={`font-bold text-sm sm:text-base tracking-tight truncate max-w-[200px] sm:max-w-md ${
+                  className={`font-bold text-sm sm:text-base tracking-tight truncate max-w-[180px] sm:max-w-md ${
                     isLight ? 'text-slate-900' : 'text-white'
                   }`}
                 >
@@ -1341,7 +1408,7 @@ export const PublicRegistrationView: React.FC = () => {
                   Portal Oficial
                 </span>
               </div>
-              <p className={`text-[11px] hidden sm:block ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+              <p className={`text-[11px] hidden sm:block ${mutedTextClass}`}>
                 {resolvedPublicInst.city
                   ? `${resolvedPublicInst.city}${resolvedPublicInst.province ? `, ${resolvedPublicInst.province}` : ''}`
                   : 'Inscrições Online Oficiais'}
@@ -1349,16 +1416,18 @@ export const PublicRegistrationView: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
                 setActiveTab('formulario');
                 soundManager.playClick();
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 activeTab === 'formulario'
-                  ? 'bg-emerald-500 text-slate-950 font-bold shadow-md shadow-emerald-500/20'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : isLight
+                  ? 'text-slate-700 hover:text-slate-950 hover:bg-slate-100'
                   : 'text-slate-300 hover:text-white hover:bg-slate-800'
               }`}
             >
@@ -1370,9 +1439,11 @@ export const PublicRegistrationView: React.FC = () => {
                 setActiveTab('consultar');
                 soundManager.playClick();
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'consultar'
-                  ? 'bg-emerald-500 text-slate-950 font-bold shadow-md shadow-emerald-500/20'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : isLight
+                  ? 'text-slate-700 hover:text-slate-950 hover:bg-slate-100'
                   : 'text-slate-300 hover:text-white hover:bg-slate-800'
               }`}
             >
@@ -1385,74 +1456,108 @@ export const PublicRegistrationView: React.FC = () => {
 
       {/* Main Container */}
       <main className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
-        {/* Campaign Announcement Card */}
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-950/60 via-slate-900/95 to-slate-950 border border-emerald-500/30 p-6 sm:p-8 shadow-2xl">
-          <div className="relative z-10 max-w-2xl space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className={`px-3 py-1 rounded-full text-xs font-bold border flex items-center gap-1.5 ${
-                  isOpen
-                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                    : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                }`}
-              >
-                <span className={`w-2 h-2 rounded-full ${isOpen ? 'bg-emerald-400' : 'bg-rose-400'}`}></span>
-                {isOpen ? 'Inscrições Abertas' : 'Inscrições Encerradas'}
-              </span>
-              {(effectiveConfig.academicYear || effectiveConfig.semester) && (
-                <span className="px-3 py-1 rounded-full text-xs font-medium bg-slate-800/80 text-slate-300 border border-slate-700">
-                  {[effectiveConfig.academicYear ? `Ano Letivo ${effectiveConfig.academicYear}` : '', effectiveConfig.semester]
-                    .filter(Boolean)
-                    .join(' • ')}
+        {/* Institutional Hero Backdrop Banner */}
+        <section className="relative overflow-hidden rounded-3xl border border-slate-200 dark:border-slate-800 bg-slate-950 text-white shadow-xl">
+          <img
+            src={PORTAL_BACKDROPS.enrollBackdrop}
+            alt={`Portal de Inscrições — ${resolvedPublicInst.name}`}
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover object-center"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-r from-slate-950/92 via-slate-950/82 to-slate-950/55"
+          />
+
+          <div className="relative z-10 p-6 sm:p-10 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+            <div className="max-w-2xl space-y-3">
+              <div className="flex flex-wrap items-center gap-2.5 text-xs font-semibold">
+                <span
+                  className={`px-3 py-1 rounded-full border font-bold ${
+                    isOpen
+                      ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/50'
+                      : 'bg-rose-500/25 text-rose-200 border-rose-400/50'
+                  }`}
+                >
+                  {isOpen ? 'Inscrições Abertas' : 'Inscrições Encerradas'}
                 </span>
-              )}
-            </div>
+                {(effectiveConfig.academicYear || effectiveConfig.semester) && (
+                  <span className="px-3 py-1 rounded-full bg-slate-900/75 text-slate-200 border border-white/15 backdrop-blur-xs">
+                    {[effectiveConfig.academicYear ? `Ano Letivo ${effectiveConfig.academicYear}` : '', effectiveConfig.semester]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                )}
+              </div>
 
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              {effectiveConfig.title || `Inscrições Online — ${resolvedPublicInst.name}`}
-            </h2>
-            <p className="text-sm text-slate-300 leading-relaxed">
-              {effectiveConfig.description || `Portal oficial de candidaturas da instituição ${resolvedPublicInst.name}.`}
-            </p>
+              <h2 className="text-2xl sm:text-4xl font-black text-white tracking-tight leading-tight">
+                {effectiveConfig.title || `Inscrições Online — ${resolvedPublicInst.name}`}
+              </h2>
+              <p className="text-sm text-slate-200 leading-relaxed max-w-xl">
+                {effectiveConfig.description || `Portal oficial de candidaturas da instituição ${resolvedPublicInst.name}.`}
+              </p>
 
-            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400 pt-2">
-              {(effectiveConfig.startDate || effectiveConfig.endDate) && (
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-200 pt-2">
+                {(effectiveConfig.startDate || effectiveConfig.endDate) && (
+                  <div className="flex items-center gap-1.5">
+                    <Calendar className="w-4 h-4 text-emerald-400" />
+                    <span>
+                      Período: {effectiveConfig.startDate || 'Aberto'}
+                      {effectiveConfig.endDate ? ` até ${effectiveConfig.endDate}` : ''}
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center gap-1.5">
-                  <Calendar className="w-4 h-4 text-emerald-400" />
+                  <GraduationCap className="w-4 h-4 text-emerald-400" />
                   <span>
-                    Período: {effectiveConfig.startDate || 'Aberto'}
-                    {effectiveConfig.endDate ? ` até ${effectiveConfig.endDate}` : ''}
+                    {activeCourses.length} {isChildCenter ? 'Salas/Grupos Disponíveis' : 'Cursos/Classes'}
                   </span>
                 </div>
-              )}
-              <div className="flex items-center gap-1.5">
-                <GraduationCap className="w-4 h-4 text-emerald-400" />
-                <span>
-                  {activeCourses.length} {isChildCenter ? 'Salas/Grupos Disponíveis' : 'Cursos/Classes'}
-                </span>
+                {(effectiveConfig.contactPhone || resolvedPublicInst.phone) && (
+                  <div className="flex items-center gap-1.5">
+                    <PhoneCallBadge phone={effectiveConfig.contactPhone || resolvedPublicInst.phone} />
+                  </div>
+                )}
               </div>
-              {(effectiveConfig.contactPhone || resolvedPublicInst.phone) && (
-                <div className="flex items-center gap-1.5">
-                  <PhoneCallBadge phone={effectiveConfig.contactPhone || resolvedPublicInst.phone} />
-                </div>
-              )}
             </div>
-          </div>
 
-          <div className="absolute right-0 bottom-0 translate-x-12 translate-y-12 w-64 h-64 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
-        </div>
+            {resolvedPublicInst.logoUrl && (
+              <div className="hidden sm:flex items-center gap-3 p-3.5 rounded-2xl bg-white/95 text-slate-900 border border-white/40 shadow-lg shrink-0 max-w-xs">
+                <img
+                  src={resolvedPublicInst.logoUrl}
+                  alt={resolvedPublicInst.name}
+                  className="w-12 h-12 rounded-xl object-cover shrink-0 border border-slate-200"
+                />
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">
+                    Secretaria Académica
+                  </span>
+                  <span className="text-xs font-bold text-slate-900 block truncate">
+                    {resolvedPublicInst.name}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
 
         {/* Tab 1: Formulário de Inscrição */}
         {activeTab === 'formulario' ? (
           submittedCandidate ? (
             /* Submission Success & Official Voucher */
-            <div className="p-6 sm:p-8 rounded-3xl bg-slate-900 border border-emerald-500/40 space-y-6 shadow-2xl animate-in zoom-in-95 duration-300">
+            <div className={`p-6 sm:p-8 rounded-3xl border space-y-6 animate-in zoom-in-95 duration-300 ${sheetClass}`}>
               <div className="text-center space-y-2">
-                <div className="w-16 h-16 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center mx-auto">
+                <div
+                  className={`w-16 h-16 rounded-full border flex items-center justify-center mx-auto ${
+                    isLight
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-600'
+                      : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
+                  }`}
+                >
                   <CheckCircle2 className="w-9 h-9" />
                 </div>
-                <h3 className="text-2xl font-bold text-white">Inscrição Submetida com Sucesso!</h3>
-                <p className="text-xs text-slate-300 max-w-md mx-auto">
+                <h3 className={`text-2xl font-bold ${headingTextClass}`}>Inscrição Submetida com Sucesso!</h3>
+                <p className={`text-xs max-w-md mx-auto ${mutedTextClass}`}>
                   {(effectiveConfig.confirmationMessageTemplate ||
                     `A candidatura foi registrada no sistema académico da ${resolvedPublicInst.name} e aguarda análise da secretaria.`)
                     .replace('{NOME}', submittedCandidate.fullName)
@@ -1462,39 +1567,43 @@ export const PublicRegistrationView: React.FC = () => {
               </div>
 
               {/* Official Voucher Printable Box */}
-              <div id="comprovativo-voucher" className="p-6 rounded-2xl bg-slate-950 border border-slate-800 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+              <div id="comprovativo-voucher" className={`p-6 rounded-2xl border space-y-4 ${subPanelClass}`}>
+                <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b pb-4 ${dividerBorderClass}`}>
                   <div>
-                    <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider block">
+                    <span className={`text-[10px] font-bold uppercase tracking-wider block ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>
                       Comprovativo Oficial de Inscrição
                     </span>
-                    <h4 className="text-lg font-bold text-white">{submittedCandidate.fullName}</h4>
+                    <h4 className={`text-lg font-bold ${headingTextClass}`}>{submittedCandidate.fullName}</h4>
                     {submittedCandidate.documentNumber && (
-                      <p className="text-xs text-slate-400">
+                      <p className={`text-xs ${mutedTextClass}`}>
                         {submittedCandidate.documentType}: {submittedCandidate.documentNumber}
                       </p>
                     )}
                   </div>
 
                   <div className="text-left sm:text-right">
-                    <span className="text-xs text-slate-400 block">Número da Inscrição</span>
-                    <span className="font-mono text-xl font-bold text-emerald-400">{submittedCandidate.code}</span>
+                    <span className={`text-xs block ${mutedTextClass}`}>Número da Inscrição</span>
+                    <span className={`font-mono text-xl font-bold ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>
+                      {submittedCandidate.code}
+                    </span>
                     {submittedCandidate.trackingToken && (
-                      <div className="mt-1 flex flex-col sm:items-end gap-0.5 text-[10px] text-slate-400 font-mono">
+                      <div className={`mt-1 flex flex-col sm:items-end gap-0.5 text-[10px] font-mono ${mutedTextClass}`}>
                         <span className="flex items-center gap-1">
-                          <KeyRound className="w-3 h-3 text-sky-400 shrink-0" />
+                          <KeyRound className="w-3 h-3 text-sky-500 shrink-0" />
                           Token Seguro de Consulta:
                         </span>
-                        <span className="text-sky-300 select-all break-all">{submittedCandidate.trackingToken}</span>
+                        <span className={`select-all break-all ${isLight ? 'text-sky-700' : 'text-sky-300'}`}>
+                          {submittedCandidate.trackingToken}
+                        </span>
                       </div>
                     )}
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs text-slate-300">
+                <div className={`grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs ${labelTextClass}`}>
                   <div>
                     <span className="text-slate-500 block text-[10px]">{isChildCenter ? 'Sala / Grupo' : 'Curso Solicitado'}</span>
-                    <span className="font-semibold text-white">{submittedCandidate.courseName}</span>
+                    <span className={`font-semibold ${headingTextClass}`}>{submittedCandidate.courseName}</span>
                   </div>
                   <div>
                     <span className="text-slate-500 block text-[10px]">Turno &amp; Regime</span>
@@ -1504,14 +1613,14 @@ export const PublicRegistrationView: React.FC = () => {
                   </div>
                   <div>
                     <span className="text-slate-500 block text-[10px]">Estado da Candidatura</span>
-                    <span className="font-semibold text-amber-400 flex items-center gap-1">
+                    <span className={`font-semibold flex items-center gap-1 ${isLight ? 'text-amber-700' : 'text-amber-400'}`}>
                       <Clock className="w-3 h-3" />
                       Submetida (Em Análise)
                     </span>
                   </div>
                   <div>
                     <span className="text-slate-500 block text-[10px]">Taxa de Inscrição</span>
-                    <span className="font-semibold text-white">
+                    <span className={`font-semibold ${headingTextClass}`}>
                       {(submittedCandidate.paymentAmount ?? 0) > 0
                         ? `${(submittedCandidate.paymentAmount ?? 0).toLocaleString()} MT (${submittedCandidate.paymentStatus})`
                         : `Isento / 0 MT`}
@@ -1527,14 +1636,17 @@ export const PublicRegistrationView: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="pt-4 border-t border-slate-800 flex items-center justify-between gap-4">
+                <div className={`pt-4 border-t flex flex-wrap items-center justify-between gap-4 ${dividerBorderClass}`}>
                   <div className="flex items-center gap-3">
-                    <div className="w-14 h-14 bg-white p-1 rounded-xl flex items-center justify-center shrink-0">
-                      <QrCode className="w-full h-full text-slate-950" />
+                    <div className="w-14 h-14 bg-white border border-slate-200 p-1 rounded-xl flex items-center justify-center shrink-0">
+                      <RealQRCode
+                        value={`${typeof window !== 'undefined' ? window.location.origin : ''}/verify/${encodeURIComponent(submittedCandidate.code)}`}
+                        size={46}
+                      />
                     </div>
                     <div>
-                      <span className="text-[10px] font-bold text-slate-400 block">Autenticação Digital SIVEC</span>
-                      <span className="font-mono text-xs text-emerald-400">
+                      <span className={`text-[10px] font-bold block ${mutedTextClass}`}>Autenticação Digital SIVEC</span>
+                      <span className={`font-mono text-xs ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>
                         SIVEC-CAND-{submittedCandidate.code.replace(/[^0-9]/g, '')}
                       </span>
                       <span className="text-[10px] text-slate-500 block">Válido para consulta institucional</span>
@@ -1545,7 +1657,11 @@ export const PublicRegistrationView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => window.print()}
-                      className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        isLight
+                          ? 'bg-white border border-slate-300 hover:bg-slate-100 text-slate-700'
+                          : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                      }`}
                     >
                       <Printer className="w-3.5 h-3.5" />
                       Imprimir
@@ -1559,7 +1675,11 @@ export const PublicRegistrationView: React.FC = () => {
                             `Olá ${resolvedPublicInst.name}! Acabei de submeter a candidatura:\n\nCandidato: ${submittedCandidate.fullName}\nCódigo: ${submittedCandidate.code}\nOpção: ${submittedCandidate.courseName}`
                           )
                         }
-                        className="px-3 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                        className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                          isLight
+                            ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                            : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border-emerald-500/30'
+                        }`}
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
                         WhatsApp Secretaria
@@ -1576,7 +1696,11 @@ export const PublicRegistrationView: React.FC = () => {
                     setSubmittedCandidate(null);
                     setCurrentStep(1);
                   }}
-                  className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors"
+                  className={`px-5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors ${
+                    isLight
+                      ? 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                      : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                  }`}
                 >
                   <RotateCcw className="w-4 h-4" />
                   Fazer Nova Inscrição
@@ -1585,12 +1709,16 @@ export const PublicRegistrationView: React.FC = () => {
             </div>
           ) : !isOpen ? (
             /* Registration Closed Screen */
-            <div className="p-12 rounded-3xl bg-slate-900 border border-slate-800 text-center space-y-4 shadow-xl">
-              <div className="w-16 h-16 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center mx-auto">
+            <div className={`p-12 rounded-3xl border text-center space-y-4 ${sheetClass}`}>
+              <div
+                className={`w-16 h-16 rounded-full border flex items-center justify-center mx-auto ${
+                  isLight ? 'bg-rose-50 border-rose-200 text-rose-600' : 'bg-rose-500/10 border-rose-500/20 text-rose-400'
+                }`}
+              >
                 <XCircle className="w-8 h-8" />
               </div>
-              <h3 className="text-xl font-bold text-white">Inscrições Online Encerradas</h3>
-              <p className="text-xs text-slate-400 max-w-md mx-auto">
+              <h3 className={`text-xl font-bold ${headingTextClass}`}>Inscrições Online Encerradas</h3>
+              <p className={`text-xs max-w-md mx-auto ${mutedTextClass}`}>
                 O período de inscrições para este ciclo letivo está suspenso. Para esclarecimentos, contacte a secretaria da{' '}
                 {resolvedPublicInst.name}.
               </p>
@@ -1598,7 +1726,7 @@ export const PublicRegistrationView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setActiveTab('consultar')}
-                  className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs cursor-pointer transition-all shadow-md"
+                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer transition-all shadow-sm"
                 >
                   Consultar Inscrição Já Realizada
                 </button>
@@ -1606,9 +1734,9 @@ export const PublicRegistrationView: React.FC = () => {
             </div>
           ) : (
             /* Interactive Registration Form */
-            <form onSubmit={handleSubmit} noValidate className="p-6 sm:p-8 rounded-3xl bg-slate-900 border border-slate-800 space-y-8 shadow-2xl">
+            <form onSubmit={handleSubmit} noValidate className={`p-6 sm:p-8 rounded-3xl border space-y-8 ${sheetClass}`}>
               {/* Stepper Header */}
-              <div className="grid grid-cols-5 gap-2 border-b border-slate-800 pb-6">
+              <div className={`grid grid-cols-5 gap-2 border-b pb-6 ${dividerBorderClass}`}>
                 {[
                   { step: 1, label: isChildCenter ? 'Sala' : 'Curso' },
                   { step: 2, label: 'Dados' },
@@ -1622,18 +1750,28 @@ export const PublicRegistrationView: React.FC = () => {
                     onClick={() => handleStepperClick(item.step)}
                     className={`flex flex-col items-center text-center group cursor-pointer transition-all ${
                       currentStep === item.step
-                        ? 'text-emerald-400 font-bold'
+                        ? isLight
+                          ? 'text-emerald-700 font-bold'
+                          : 'text-emerald-400 font-bold'
                         : currentStep > item.step
-                        ? 'text-slate-300'
+                        ? isLight
+                          ? 'text-slate-700 font-semibold'
+                          : 'text-slate-300'
+                        : isLight
+                        ? 'text-slate-400'
                         : 'text-slate-600'
                     }`}
                   >
                     <div
                       className={`w-8 h-8 rounded-full flex items-center justify-center text-xs mb-1.5 transition-all ${
                         currentStep === item.step
-                          ? 'bg-emerald-500 text-slate-950 font-bold ring-4 ring-emerald-500/20'
+                          ? 'bg-emerald-600 text-white font-bold ring-4 ring-emerald-500/20'
                           : currentStep > item.step
-                          ? 'bg-emerald-950 text-emerald-300 border border-emerald-700'
+                          ? isLight
+                            ? 'bg-emerald-100 text-emerald-700 border border-emerald-300'
+                            : 'bg-emerald-950 text-emerald-300 border border-emerald-700'
+                          : isLight
+                          ? 'bg-slate-100 text-slate-500 border border-slate-300'
                           : 'bg-slate-800 text-slate-500 border border-slate-700'
                       }`}
                     >
@@ -1646,8 +1784,12 @@ export const PublicRegistrationView: React.FC = () => {
 
               {/* Validation Alert Banner */}
               {stepErrors.length > 0 && (
-                <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs space-y-1.5">
-                  <div className="font-bold flex items-center gap-2 text-rose-300">
+                <div
+                  className={`p-4 rounded-2xl border text-xs space-y-1.5 ${
+                    isLight ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+                  }`}
+                >
+                  <div className={`font-bold flex items-center gap-2 ${isLight ? 'text-rose-700' : 'text-rose-300'}`}>
                     <AlertTriangle className="w-4 h-4 shrink-0" />
                     <span>Corrija os seguintes pontos antes de prosseguir:</span>
                   </div>
@@ -1663,11 +1805,11 @@ export const PublicRegistrationView: React.FC = () => {
               {currentStep === 1 && (
                 <div className="space-y-6 animate-in fade-in duration-200">
                   <div>
-                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                      <BookOpen className="w-5 h-5 text-emerald-400" />
+                    <h3 className={`text-lg font-bold flex items-center gap-2 ${headingTextClass}`}>
+                      <BookOpen className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                       1. {isChildCenter ? 'Selecione a Sala / Grupo' : 'Selecione o Curso ou Classe Desejada'}
                     </h3>
-                    <p className="text-xs text-slate-400 mt-0.5">
+                    <p className={`text-xs mt-0.5 ${mutedTextClass}`}>
                       {isChildCenter
                         ? 'Selecione o grupo pedagógico adequado à faixa etária da criança.'
                         : 'Confira os valores, requisitos de ingresso e vagas disponíveis desta instituição.'}
@@ -1675,17 +1817,17 @@ export const PublicRegistrationView: React.FC = () => {
                   </div>
 
                   {activeCourses.length === 0 ? (
-                    <div className="p-8 rounded-2xl bg-slate-950 border border-slate-800 text-center space-y-2">
-                      <p className="text-sm font-semibold text-white">
+                    <div className={`p-8 rounded-2xl border text-center space-y-2 ${subPanelClass}`}>
+                      <p className={`text-sm font-semibold ${headingTextClass}`}>
                         Nenhuma oferta formativa configurada neste momento
                       </p>
-                      <p className="text-xs text-slate-400">
+                      <p className={`text-xs ${mutedTextClass}`}>
                         A administração da {resolvedPublicInst.name} ainda não publicou cursos ou salas disponíveis para inscrição online.
                       </p>
                     </div>
                   ) : (
                     <>
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                         {activeCourses.map(course => {
                           const isSelected = selectedCourseId === course.courseId;
                           const remainingVacancies = getRemainingVacancies(course);
@@ -1693,6 +1835,7 @@ export const PublicRegistrationView: React.FC = () => {
                           const filledPct = course.vacancies > 0
                             ? Math.min(100, Math.round(((course.filledVacancies || 0) / course.vacancies) * 100))
                             : 0;
+                          const coverImg = resolveCourseCoverImage(course.courseName, course.category);
 
                           return (
                             <div
@@ -1703,88 +1846,119 @@ export const PublicRegistrationView: React.FC = () => {
                                 }
                               }}
                               aria-disabled={soldOut}
-                              className={`p-5 rounded-2xl border transition-all relative flex flex-col justify-between ${
+                              className={`rounded-2xl border overflow-hidden transition-all relative flex flex-col justify-between ${
                                 soldOut
-                                  ? 'bg-slate-950/40 border-rose-500/30 opacity-60 cursor-not-allowed'
+                                  ? isLight
+                                    ? 'bg-slate-100 border-rose-200 opacity-70 cursor-not-allowed'
+                                    : 'bg-slate-950/40 border-rose-500/30 opacity-60 cursor-not-allowed'
                                   : isSelected
-                                    ? 'bg-emerald-950/30 border-emerald-500 shadow-lg shadow-emerald-500/10 cursor-pointer'
-                                    : 'bg-slate-950/60 border-slate-800 hover:border-slate-700 cursor-pointer'
+                                    ? isLight
+                                      ? 'bg-emerald-50/40 border-emerald-600 ring-2 ring-emerald-500/20 shadow-md cursor-pointer'
+                                      : 'bg-emerald-950/30 border-emerald-500 shadow-lg shadow-emerald-500/10 cursor-pointer'
+                                    : isLight
+                                      ? 'bg-white border-slate-200 hover:border-slate-300 shadow-xs hover:shadow-md cursor-pointer'
+                                      : 'bg-slate-950/70 border-slate-800 hover:border-slate-700 cursor-pointer'
                               }`}
                             >
-                              <div className="space-y-3">
-                                <div className="flex items-start justify-between gap-2">
-                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 uppercase">
-                                    {course.category || (isChildCenter ? 'Educação Infantil' : 'Oferta Formativa')}
-                                  </span>
-                                  {soldOut ? (
-                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40 uppercase">
-                                      Esgotado
+                              <div>
+                                {/* Photographic Course Cover Header */}
+                                <div className="relative h-32 w-full overflow-hidden bg-slate-900">
+                                  <img
+                                    src={coverImg}
+                                    alt={course.courseName}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover"
+                                  />
+                                  <div
+                                    aria-hidden="true"
+                                    className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-transparent"
+                                  />
+                                  <div className="absolute top-2.5 left-3 right-3 flex items-center justify-between gap-2">
+                                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-md bg-slate-950/75 text-white uppercase tracking-wide backdrop-blur-xs">
+                                      {course.category || (isChildCenter ? 'Educação Infantil' : 'Oferta Formativa')}
                                     </span>
-                                  ) : isSelected ? (
-                                    <span className="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center">
-                                      <Check className="w-3 h-3 stroke-[3]" />
-                                    </span>
-                                  ) : null}
+                                    {soldOut ? (
+                                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-md bg-rose-600 text-white uppercase">
+                                        Esgotado
+                                      </span>
+                                    ) : isSelected ? (
+                                      <span className="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow">
+                                        <Check className="w-3.5 h-3.5 stroke-[3]" />
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  <div className="absolute bottom-2.5 left-3 right-3">
+                                    <h4 className="font-bold text-white text-sm leading-snug line-clamp-2 drop-shadow-xs">
+                                      {course.courseName}
+                                    </h4>
+                                  </div>
                                 </div>
 
-                                <div>
-                                  <h4 className="font-bold text-white text-sm">{course.courseName}</h4>
+                                <div className="p-4 space-y-3">
                                   {course.duration && (
-                                    <p className="text-xs text-slate-400 mt-1">
-                                      Duração / Faixa: <strong className="text-slate-200">{course.duration}</strong>
+                                    <p className={`text-xs ${mutedTextClass}`}>
+                                      Duração / Faixa: <strong className={headingTextClass}>{course.duration}</strong>
                                     </p>
                                   )}
-                                </div>
 
-                                <div className="p-3 rounded-xl bg-slate-900 border border-slate-800/80 space-y-1 text-xs">
-                                  <div className="flex justify-between">
-                                    <span className="text-slate-400">Taxa de Inscrição:</span>
-                                    <span className="font-bold text-emerald-400 font-mono tabular-nums">
-                                      {(course.price ?? 0) > 0 ? `${course.price.toLocaleString()} MT` : 'Gratuito'}
-                                    </span>
-                                  </div>
-                                  {(course.monthlyFee ?? 0) > 0 && (
+                                  <div className={`p-3 rounded-xl border space-y-1 text-xs ${subPanelClass}`}>
                                     <div className="flex justify-between">
-                                      <span className="text-slate-400">Propina Mensal:</span>
-                                      <span className="font-medium text-slate-200 font-mono tabular-nums">
-                                        {course.monthlyFee!.toLocaleString()} MT/mês
+                                      <span className={mutedTextClass}>Taxa de Inscrição:</span>
+                                      <span className={`font-bold font-mono tabular-nums ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>
+                                        {(course.price ?? 0) > 0 ? `${course.price.toLocaleString()} MT` : 'Gratuito'}
                                       </span>
+                                    </div>
+                                    {(course.monthlyFee ?? 0) > 0 && (
+                                      <div className="flex justify-between">
+                                        <span className={mutedTextClass}>Propina Mensal:</span>
+                                        <span className={`font-medium font-mono tabular-nums ${headingTextClass}`}>
+                                          {course.monthlyFee!.toLocaleString()} MT/mês
+                                        </span>
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {course.requirements && course.requirements.length > 0 && (
+                                    <div className={`space-y-1 text-[11px] ${labelTextClass}`}>
+                                      <span className="text-slate-500 block text-[10px] font-bold uppercase">Requisitos:</span>
+                                      {course.requirements.map((req, rIdx) => (
+                                        <div key={rIdx} className="flex items-center gap-1.5">
+                                          <Check className="w-3 h-3 text-emerald-500 shrink-0" />
+                                          <span className="truncate">{req}</span>
+                                        </div>
+                                      ))}
                                     </div>
                                   )}
                                 </div>
-
-                                {course.requirements && course.requirements.length > 0 && (
-                                  <div className="space-y-1 text-[11px] text-slate-300">
-                                    <span className="text-slate-500 block text-[10px] font-bold uppercase">Requisitos:</span>
-                                    {course.requirements.map((req, rIdx) => (
-                                      <div key={rIdx} className="flex items-center gap-1.5">
-                                        <Check className="w-3 h-3 text-emerald-400 shrink-0" />
-                                        <span className="truncate">{req}</span>
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
                               </div>
 
-                              <div className="mt-4 pt-3 border-t border-slate-800/80 space-y-2">
-                                <div className="flex justify-between text-[10px] text-slate-400 tabular-nums">
-                                  <span>Vagas Totais: {course.vacancies}</span>
-                                  <span className={soldOut ? 'text-rose-400 font-bold' : filledPct > 85 ? 'text-amber-400 font-bold' : 'text-emerald-400 font-bold'}>
+                              <div className={`px-4 pb-4 pt-3 border-t space-y-2 ${dividerBorderClass}`}>
+                                <div className={`flex justify-between text-[11px] tabular-nums ${mutedTextClass}`}>
+                                  <span>Vagas: {course.vacancies}</span>
+                                  <span
+                                    className={
+                                      soldOut
+                                        ? 'text-rose-600 dark:text-rose-400 font-bold'
+                                        : filledPct > 85
+                                        ? 'text-amber-600 dark:text-amber-400 font-bold'
+                                        : 'text-emerald-700 dark:text-emerald-400 font-bold'
+                                    }
+                                  >
                                     {soldOut
                                       ? '0 disponíveis (Esgotado)'
                                       : remainingVacancies !== null
-                                        ? `${remainingVacancies} disponíveis`
+                                        ? `${remainingVacancies} de ${course.vacancies} disponíveis`
                                         : 'Vagas abertas'}
                                   </span>
                                 </div>
-                                <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                                <div className={`w-full h-1.5 rounded-full overflow-hidden ${isLight ? 'bg-slate-200' : 'bg-slate-800'}`}>
                                   <div
                                     className={`h-full rounded-full transition-all duration-300 ${soldOut ? 'bg-rose-500' : filledPct > 85 ? 'bg-amber-400' : 'bg-emerald-500'}`}
                                     style={{ width: `${soldOut ? 100 : filledPct}%` }}
                                   ></div>
                                 </div>
                                 {validatedWhatsAppNumber && (
-                                  <div className="pt-2 flex justify-end">
+                                  <div className="pt-1.5 flex justify-end">
                                     <button
                                       type="button"
                                       onClick={e => {
@@ -1794,9 +1968,13 @@ export const PublicRegistrationView: React.FC = () => {
                                           `Olá ${resolvedPublicInst.name}! Gostaria de saber mais informações sobre "${course.courseName}".`
                                         );
                                       }}
-                                      className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                                      className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                                        isLight
+                                          ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                                          : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-500/30'
+                                      }`}
                                     >
-                                      <MessageCircle className="w-3.5 h-3.5 text-emerald-400" />
+                                      <MessageCircle className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                                       <span>Saber mais</span>
                                     </button>
                                   </div>
@@ -1807,13 +1985,13 @@ export const PublicRegistrationView: React.FC = () => {
                         })}
                       </div>
 
-                      <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className={`p-4 rounded-2xl border grid grid-cols-1 sm:grid-cols-2 gap-4 ${subPanelClass}`}>
                         <div className="space-y-1.5">
-                          <label className="text-xs font-semibold text-slate-300">Regime Pretendido</label>
+                          <label className={`text-xs font-semibold ${labelTextClass}`}>Regime Pretendido</label>
                           <select
                             value={regime}
                             onChange={e => setRegime(e.target.value)}
-                            className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 cursor-pointer"
+                            className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none cursor-pointer ${nestedInputClass}`}
                           >
                             {availableRegimes.map(r => (
                               <option key={r} value={r}>
@@ -1824,11 +2002,11 @@ export const PublicRegistrationView: React.FC = () => {
                         </div>
 
                         <div className="space-y-1.5">
-                          <label className="text-xs font-semibold text-slate-300">Turno de Preferência</label>
+                          <label className={`text-xs font-semibold ${labelTextClass}`}>Turno de Preferência</label>
                           <select
                             value={shift}
                             onChange={e => setShift(e.target.value)}
-                            className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 cursor-pointer"
+                            className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none cursor-pointer ${nestedInputClass}`}
                           >
                             {availableShifts.map(s => (
                               <option key={s} value={s}>
@@ -1846,7 +2024,7 @@ export const PublicRegistrationView: React.FC = () => {
                       type="button"
                       disabled={activeCourses.length === 0 || !selectedCourse || isCourseSoldOut(selectedCourse)}
                       onClick={() => goToNextStep(1)}
-                      className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-2 cursor-pointer transition-all shadow-md shadow-emerald-500/20 disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-2 cursor-pointer transition-all shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       {selectedCourse && isCourseSoldOut(selectedCourse)
                         ? 'Vagas Esgotadas'
@@ -1861,22 +2039,26 @@ export const PublicRegistrationView: React.FC = () => {
               {currentStep === 2 && (
                 <div className="space-y-6 animate-in fade-in duration-200">
                   <div>
-                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                      <User className="w-5 h-5 text-emerald-400" />
+                    <h3 className={`text-lg font-bold flex items-center gap-2 ${headingTextClass}`}>
+                      <User className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                       2. {isChildCenter ? 'Identificação da Criança e Encarregados' : 'Identificação do Candidato'}
                     </h3>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      Campos assinalados com <span className="text-rose-400 font-bold">*</span> são exigidos pela instituição.
+                    <p className={`text-xs mt-0.5 ${mutedTextClass}`}>
+                      Campos assinalados com <span className="text-rose-500 font-bold">*</span> são exigidos pela instituição.
                     </p>
                   </div>
 
                   {/* Fotografia tipo passe */}
-                  <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col sm:flex-row items-center gap-4">
-                    <div className="w-20 h-20 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center overflow-hidden shrink-0 relative">
+                  <div className={`p-4 rounded-2xl border flex flex-col sm:flex-row items-center gap-4 ${subPanelClass}`}>
+                    <div
+                      className={`w-20 h-20 rounded-2xl border flex items-center justify-center overflow-hidden shrink-0 relative ${
+                        isLight ? 'bg-white border-slate-300' : 'bg-slate-900 border-slate-700'
+                      }`}
+                    >
                       {candidatePhotoUrl ? (
                         <img src={candidatePhotoUrl} alt="Foto" className="w-full h-full object-cover" />
                       ) : (
-                        <Camera className="w-7 h-7 text-slate-500" />
+                        <Camera className="w-7 h-7 text-slate-400" />
                       )}
                       {isCompressingPhoto && (
                         <div className="absolute inset-0 bg-slate-950/80 flex items-center justify-center text-[10px] text-emerald-400 font-bold">
@@ -1885,14 +2067,20 @@ export const PublicRegistrationView: React.FC = () => {
                       )}
                     </div>
                     <div className="flex-1 text-center sm:text-left space-y-1">
-                      <h4 className="text-xs font-bold text-white">
+                      <h4 className={`text-xs font-bold ${headingTextClass}`}>
                         {isChildCenter ? 'Fotografia tipo passe da Criança (Opcional)' : 'Fotografia tipo passe do Candidato (Opcional)'}
                       </h4>
-                      <p className="text-[11px] text-slate-400">
+                      <p className={`text-[11px] ${mutedTextClass}`}>
                         A imagem é comprimida automaticamente no seu navegador para até 150 KB.
                       </p>
-                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 cursor-pointer transition-all border border-slate-700 mt-1">
-                        <Upload className="w-3.5 h-3.5 text-emerald-400" />
+                      <label
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-all border mt-1 ${
+                          isLight
+                            ? 'bg-white hover:bg-slate-100 text-slate-800 border-slate-300'
+                            : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                        }`}
+                      >
+                        <Upload className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                         <span>Carregar Fotografia</span>
                         <input type="file" accept="image/*" onChange={handlePhotoSelect} className="hidden" />
                       </label>
@@ -1902,17 +2090,17 @@ export const PublicRegistrationView: React.FC = () => {
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     {/* Nome Completo */}
                     <div className="sm:col-span-2 space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-300">
+                      <label className={`text-xs font-semibold ${labelTextClass}`}>
                         {isChildCenter ? 'Nome Completo da Criança' : 'Nome Completo do Candidato'}{' '}
-                        <span className="text-rose-400">*</span>
+                        <span className="text-rose-500">*</span>
                       </label>
                       <input
                         type="text"
                         value={fullName}
                         onChange={e => setFullName(e.target.value)}
                         placeholder={isChildCenter ? 'Nome completo da criança' : 'Nome completo conforme documento'}
-                        className={`w-full px-3.5 py-2.5 bg-slate-950 border rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 ${
-                          fieldErrors.fullName ? 'border-rose-500' : 'border-slate-800'
+                        className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none ${fieldInputClass} ${
+                          fieldErrors.fullName ? '!border-rose-500' : ''
                         }`}
                       />
                     </div>
@@ -1920,10 +2108,10 @@ export const PublicRegistrationView: React.FC = () => {
                     {/* Género */}
                     {reqOf('gender', 'opcional') !== 'oculto' && (
                       <div className="space-y-1.5">
-                        <label className="text-xs font-semibold text-slate-300">
+                        <label className={`text-xs font-semibold ${labelTextClass}`}>
                           Género{' '}
                           {reqOf('gender', 'opcional') === 'obrigatorio' ? (
-                            <span className="text-rose-400">*</span>
+                            <span className="text-rose-500">*</span>
                           ) : (
                             <span className="text-slate-500 font-normal">(Opcional)</span>
                           )}
@@ -1931,8 +2119,8 @@ export const PublicRegistrationView: React.FC = () => {
                         <select
                           value={gender}
                           onChange={e => setGender(e.target.value)}
-                          className={`w-full px-3.5 py-2.5 bg-slate-950 border rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 cursor-pointer ${
-                            fieldErrors.gender ? 'border-rose-500' : 'border-slate-800'
+                          className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none cursor-pointer ${fieldInputClass} ${
+                            fieldErrors.gender ? '!border-rose-500' : ''
                           }`}
                         >
                           <option value="">Selecionar...</option>
@@ -1946,10 +2134,10 @@ export const PublicRegistrationView: React.FC = () => {
                     {/* Data de Nascimento */}
                     {reqOf('birthDate', 'opcional') !== 'oculto' && (
                       <div className="space-y-1.5">
-                        <label className="text-xs font-semibold text-slate-300">
+                        <label className={`text-xs font-semibold ${labelTextClass}`}>
                           Data de Nascimento{' '}
                           {reqOf('birthDate', 'opcional') === 'obrigatorio' ? (
-                            <span className="text-rose-400">*</span>
+                            <span className="text-rose-500">*</span>
                           ) : (
                             <span className="text-slate-500 font-normal">(Opcional)</span>
                           )}
@@ -1958,8 +2146,8 @@ export const PublicRegistrationView: React.FC = () => {
                           type="date"
                           value={birthDate}
                           onChange={e => setBirthDate(e.target.value)}
-                          className={`w-full px-3.5 py-2.5 bg-slate-950 border rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 ${
-                            fieldErrors.birthDate ? 'border-rose-500' : 'border-slate-800'
+                          className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none ${fieldInputClass} ${
+                            fieldErrors.birthDate ? '!border-rose-500' : ''
                           }`}
                         />
                       </div>
@@ -1969,13 +2157,13 @@ export const PublicRegistrationView: React.FC = () => {
                     {reqOf('documentNumber', 'opcional') !== 'oculto' && (
                       <>
                         <div className="space-y-1.5">
-                          <label className="text-xs font-semibold text-slate-300">
+                          <label className={`text-xs font-semibold ${labelTextClass}`}>
                             {isChildCenter ? 'Tipo de Registo / Documento' : 'Tipo de Documento'}
                           </label>
                           <select
                             value={documentType}
                             onChange={e => setDocumentType(e.target.value as any)}
-                            className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 cursor-pointer"
+                            className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none cursor-pointer ${fieldInputClass}`}
                           >
                             <option value="Cédula">Cédula de Nascimento</option>
                             <option value="BI">Bilhete de Identidade (BI)</option>
@@ -1985,10 +2173,10 @@ export const PublicRegistrationView: React.FC = () => {
                         </div>
 
                         <div className="space-y-1.5">
-                          <label className="text-xs font-semibold text-slate-300">
+                          <label className={`text-xs font-semibold ${labelTextClass}`}>
                             Número do Documento{' '}
                             {reqOf('documentNumber', 'opcional') === 'obrigatorio' ? (
-                              <span className="text-rose-400">*</span>
+                              <span className="text-rose-500">*</span>
                             ) : (
                               <span className="text-slate-500 font-normal">(Opcional)</span>
                             )}
@@ -1998,8 +2186,8 @@ export const PublicRegistrationView: React.FC = () => {
                             value={documentNumber}
                             onChange={e => setDocumentNumber(e.target.value)}
                             placeholder="Número do BI / Cédula / Passaporte"
-                            className={`w-full px-3.5 py-2.5 bg-slate-950 border rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 font-mono uppercase ${
-                              fieldErrors.documentNumber ? 'border-rose-500' : 'border-slate-800'
+                            className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none font-mono uppercase ${fieldInputClass} ${
+                              fieldErrors.documentNumber ? '!border-rose-500' : ''
                             }`}
                           />
                         </div>
@@ -2009,10 +2197,10 @@ export const PublicRegistrationView: React.FC = () => {
                     {/* Telefone Principal */}
                     {reqOf('phone', 'obrigatorio') !== 'oculto' && (
                       <div className="space-y-1.5">
-                        <label className="text-xs font-semibold text-slate-300">
+                        <label className={`text-xs font-semibold ${labelTextClass}`}>
                           Contacto Telefónico / WhatsApp{' '}
                           {reqOf('phone', 'obrigatorio') === 'obrigatorio' ? (
-                            <span className="text-rose-400">*</span>
+                            <span className="text-rose-500">*</span>
                           ) : (
                             <span className="text-slate-500 font-normal">(Opcional)</span>
                           )}
@@ -2022,8 +2210,8 @@ export const PublicRegistrationView: React.FC = () => {
                           value={phone}
                           onChange={e => setPhone(e.target.value)}
                           placeholder="+258 84 / 85 / 86 XXX XXXX"
-                          className={`w-full px-3.5 py-2.5 bg-slate-950 border rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 ${
-                            fieldErrors.phone ? 'border-rose-500' : 'border-slate-800'
+                          className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none ${fieldInputClass} ${
+                            fieldErrors.phone ? '!border-rose-500' : ''
                           }`}
                         />
                       </div>
@@ -2032,10 +2220,10 @@ export const PublicRegistrationView: React.FC = () => {
                     {/* E-mail */}
                     {reqOf('email', 'opcional') !== 'oculto' && (
                       <div className="space-y-1.5">
-                        <label className="text-xs font-semibold text-slate-300">
+                        <label className={`text-xs font-semibold ${labelTextClass}`}>
                           Endereço de E-mail{' '}
                           {reqOf('email', 'opcional') === 'obrigatorio' ? (
-                            <span className="text-rose-400">*</span>
+                            <span className="text-rose-500">*</span>
                           ) : (
                             <span className="text-slate-500 font-normal">(Opcional)</span>
                           )}
@@ -2045,8 +2233,8 @@ export const PublicRegistrationView: React.FC = () => {
                           value={email}
                           onChange={e => setEmail(e.target.value)}
                           placeholder="nome@exemplo.mz"
-                          className={`w-full px-3.5 py-2.5 bg-slate-950 border rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 ${
-                            fieldErrors.email ? 'border-rose-500' : 'border-slate-800'
+                          className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none ${fieldInputClass} ${
+                            fieldErrors.email ? '!border-rose-500' : ''
                           }`}
                         />
                       </div>
@@ -2055,10 +2243,10 @@ export const PublicRegistrationView: React.FC = () => {
                     {/* NUIT */}
                     {reqOf('nuit', 'opcional') !== 'oculto' && (
                       <div className="space-y-1.5">
-                        <label className="text-xs font-semibold text-slate-300">
+                        <label className={`text-xs font-semibold ${labelTextClass}`}>
                           NUIT{' '}
                           {reqOf('nuit', 'opcional') === 'obrigatorio' ? (
-                            <span className="text-rose-400">*</span>
+                            <span className="text-rose-500">*</span>
                           ) : (
                             <span className="text-slate-500 font-normal">(Opcional)</span>
                           )}
@@ -2068,8 +2256,8 @@ export const PublicRegistrationView: React.FC = () => {
                           value={nuit}
                           onChange={e => setNuit(e.target.value)}
                           placeholder="9 dígitos do NUIT"
-                          className={`w-full px-3.5 py-2.5 bg-slate-950 border rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 font-mono ${
-                            fieldErrors.nuit ? 'border-rose-500' : 'border-slate-800'
+                          className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none font-mono ${fieldInputClass} ${
+                            fieldErrors.nuit ? '!border-rose-500' : ''
                           }`}
                         />
                       </div>
@@ -2078,10 +2266,10 @@ export const PublicRegistrationView: React.FC = () => {
                     {/* Escola Anterior */}
                     {reqOf('previousSchool', 'opcional') !== 'oculto' && (
                       <div className="space-y-1.5 sm:col-span-2">
-                        <label className="text-xs font-semibold text-slate-300">
+                        <label className={`text-xs font-semibold ${labelTextClass}`}>
                           Escola ou Habilitações Anteriores{' '}
                           {reqOf('previousSchool', 'opcional') === 'obrigatorio' ? (
-                            <span className="text-rose-400">*</span>
+                            <span className="text-rose-500">*</span>
                           ) : (
                             <span className="text-slate-500 font-normal">(Opcional)</span>
                           )}
@@ -2091,8 +2279,8 @@ export const PublicRegistrationView: React.FC = () => {
                           value={previousSchool}
                           onChange={e => setPreviousSchool(e.target.value)}
                           placeholder="Estabelecimento frequentado anteriormente"
-                          className={`w-full px-3.5 py-2.5 bg-slate-950 border rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 ${
-                            fieldErrors.previousSchool ? 'border-rose-500' : 'border-slate-800'
+                          className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none ${fieldInputClass} ${
+                            fieldErrors.previousSchool ? '!border-rose-500' : ''
                           }`}
                         />
                       </div>
@@ -2101,10 +2289,14 @@ export const PublicRegistrationView: React.FC = () => {
 
                   {/* SEÇÃO: Encarregados de Educação (conforme campos visíveis) */}
                   {showGuardianSection && (
-                    <div className="p-5 rounded-2xl bg-slate-950 border border-emerald-500/30 space-y-4">
-                      <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
-                        <HeartHandshake className="w-4 h-4 text-emerald-400" />
-                        <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+                    <div
+                      className={`p-5 rounded-2xl border space-y-4 ${
+                        isLight ? 'bg-emerald-50/40 border-emerald-200' : 'bg-slate-950 border-emerald-500/30'
+                      }`}
+                    >
+                      <div className={`flex items-center gap-2 border-b pb-3 ${dividerBorderClass}`}>
+                        <HeartHandshake className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                        <h4 className={`text-xs font-bold uppercase tracking-wider ${headingTextClass}`}>
                           Dados do Encarregado de Educação
                         </h4>
                       </div>
@@ -2112,10 +2304,10 @@ export const PublicRegistrationView: React.FC = () => {
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                         {reqOf('guardianName', 'opcional') !== 'oculto' && (
                           <div className="space-y-1.5 sm:col-span-2">
-                            <label className="text-xs font-semibold text-slate-300">
+                            <label className={`text-xs font-semibold ${labelTextClass}`}>
                               Nome do Pai / Mãe / Tutor(a){' '}
                               {reqOf('guardianName', 'opcional') === 'obrigatorio' ? (
-                                <span className="text-rose-400">*</span>
+                                <span className="text-rose-500">*</span>
                               ) : (
                                 <span className="text-slate-500 font-normal">(Opcional)</span>
                               )}
@@ -2125,8 +2317,8 @@ export const PublicRegistrationView: React.FC = () => {
                               value={guardianName}
                               onChange={e => setGuardianName(e.target.value)}
                               placeholder="Nome Completo do Encarregado"
-                              className={`w-full px-3.5 py-2.5 bg-slate-900 border rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 ${
-                                fieldErrors.guardianName ? 'border-rose-500' : 'border-slate-800'
+                              className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none ${nestedInputClass} ${
+                                fieldErrors.guardianName ? '!border-rose-500' : ''
                               }`}
                             />
                           </div>
@@ -2134,10 +2326,10 @@ export const PublicRegistrationView: React.FC = () => {
 
                         {reqOf('guardianRelationship', 'oculto') !== 'oculto' && (
                           <div className="space-y-1.5">
-                            <label className="text-xs font-semibold text-slate-300">
+                            <label className={`text-xs font-semibold ${labelTextClass}`}>
                               Grau de Parentesco{' '}
                               {reqOf('guardianRelationship', 'oculto') === 'obrigatorio' ? (
-                                <span className="text-rose-400">*</span>
+                                <span className="text-rose-500">*</span>
                               ) : (
                                 <span className="text-slate-500 font-normal">(Opcional)</span>
                               )}
@@ -2145,8 +2337,8 @@ export const PublicRegistrationView: React.FC = () => {
                             <select
                               value={guardianRelationship}
                               onChange={e => setGuardianRelationship(e.target.value)}
-                              className={`w-full px-3.5 py-2.5 bg-slate-900 border rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 cursor-pointer ${
-                                fieldErrors.guardianRelationship ? 'border-rose-500' : 'border-slate-800'
+                              className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none cursor-pointer ${nestedInputClass} ${
+                                fieldErrors.guardianRelationship ? '!border-rose-500' : ''
                               }`}
                             >
                               <option value="">Selecionar...</option>
@@ -2162,10 +2354,10 @@ export const PublicRegistrationView: React.FC = () => {
 
                         {reqOf('guardianPhone', 'opcional') !== 'oculto' && (
                           <div className="space-y-1.5">
-                            <label className="text-xs font-semibold text-slate-300">
+                            <label className={`text-xs font-semibold ${labelTextClass}`}>
                               Telefone do Encarregado{' '}
                               {reqOf('guardianPhone', 'opcional') === 'obrigatorio' ? (
-                                <span className="text-rose-400">*</span>
+                                <span className="text-rose-500">*</span>
                               ) : (
                                 <span className="text-slate-500 font-normal">(Opcional)</span>
                               )}
@@ -2175,8 +2367,8 @@ export const PublicRegistrationView: React.FC = () => {
                               value={guardianPhone}
                               onChange={e => setGuardianPhone(e.target.value)}
                               placeholder="+258 82 / 84 / 86 XXX XXXX"
-                              className={`w-full px-3.5 py-2.5 bg-slate-900 border rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 ${
-                                fieldErrors.guardianPhone ? 'border-rose-500' : 'border-slate-800'
+                              className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none ${nestedInputClass} ${
+                                fieldErrors.guardianPhone ? '!border-rose-500' : ''
                               }`}
                             />
                           </div>
@@ -2184,10 +2376,10 @@ export const PublicRegistrationView: React.FC = () => {
 
                         {reqOf('authorizedPickupPersons', 'oculto') !== 'oculto' && (
                           <div className="sm:col-span-3 space-y-1.5">
-                            <label className="text-xs font-semibold text-slate-300">
+                            <label className={`text-xs font-semibold ${labelTextClass}`}>
                               Pessoas Autorizadas a Buscar a Criança{' '}
                               {reqOf('authorizedPickupPersons', 'oculto') === 'obrigatorio' ? (
-                                <span className="text-rose-400">*</span>
+                                <span className="text-rose-500">*</span>
                               ) : (
                                 <span className="text-slate-500 font-normal">(Opcional)</span>
                               )}
@@ -2197,8 +2389,8 @@ export const PublicRegistrationView: React.FC = () => {
                               value={authorizedPickupPersons}
                               onChange={e => setAuthorizedPickupPersons(e.target.value)}
                               placeholder="Nomes completos das pessoas autorizadas e contactos"
-                              className={`w-full px-3.5 py-2.5 bg-slate-900 border rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 ${
-                                fieldErrors.authorizedPickupPersons ? 'border-rose-500' : 'border-slate-800'
+                              className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none ${nestedInputClass} ${
+                                fieldErrors.authorizedPickupPersons ? '!border-rose-500' : ''
                               }`}
                             />
                           </div>
@@ -2214,10 +2406,10 @@ export const PublicRegistrationView: React.FC = () => {
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       {reqOf('province', 'opcional') !== 'oculto' && (
                         <div className="space-y-1.5">
-                          <label className="text-xs font-semibold text-slate-300">
+                          <label className={`text-xs font-semibold ${labelTextClass}`}>
                             Província{' '}
                             {reqOf('province', 'opcional') === 'obrigatorio' ? (
-                              <span className="text-rose-400">*</span>
+                              <span className="text-rose-500">*</span>
                             ) : (
                               <span className="text-slate-500 font-normal">(Opcional)</span>
                             )}
@@ -2225,8 +2417,8 @@ export const PublicRegistrationView: React.FC = () => {
                           <select
                             value={province}
                             onChange={e => setProvince(e.target.value)}
-                            className={`w-full px-3.5 py-2.5 bg-slate-950 border rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 cursor-pointer ${
-                              fieldErrors.province ? 'border-rose-500' : 'border-slate-800'
+                            className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none cursor-pointer ${fieldInputClass} ${
+                              fieldErrors.province ? '!border-rose-500' : ''
                             }`}
                           >
                             <option value="">Selecionar província...</option>
@@ -2241,10 +2433,10 @@ export const PublicRegistrationView: React.FC = () => {
 
                       {reqOf('city', 'opcional') !== 'oculto' && (
                         <div className="space-y-1.5">
-                          <label className="text-xs font-semibold text-slate-300">
+                          <label className={`text-xs font-semibold ${labelTextClass}`}>
                             Cidade / Distrito{' '}
                             {reqOf('city', 'opcional') === 'obrigatorio' ? (
-                              <span className="text-rose-400">*</span>
+                              <span className="text-rose-500">*</span>
                             ) : (
                               <span className="text-slate-500 font-normal">(Opcional)</span>
                             )}
@@ -2254,8 +2446,8 @@ export const PublicRegistrationView: React.FC = () => {
                             value={city}
                             onChange={e => setCity(e.target.value)}
                             placeholder="Cidade ou distrito de residência"
-                            className={`w-full px-3.5 py-2.5 bg-slate-950 border rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 ${
-                              fieldErrors.city ? 'border-rose-500' : 'border-slate-800'
+                            className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none ${fieldInputClass} ${
+                              fieldErrors.city ? '!border-rose-500' : ''
                             }`}
                           />
                         </div>
@@ -2263,10 +2455,10 @@ export const PublicRegistrationView: React.FC = () => {
 
                       {reqOf('address', 'opcional') !== 'oculto' && (
                         <div className="space-y-1.5">
-                          <label className="text-xs font-semibold text-slate-300">
+                          <label className={`text-xs font-semibold ${labelTextClass}`}>
                             Bairro / Rua{' '}
                             {reqOf('address', 'opcional') === 'obrigatorio' ? (
-                              <span className="text-rose-400">*</span>
+                              <span className="text-rose-500">*</span>
                             ) : (
                               <span className="text-slate-500 font-normal">(Opcional)</span>
                             )}
@@ -2276,8 +2468,8 @@ export const PublicRegistrationView: React.FC = () => {
                             value={address}
                             onChange={e => setAddress(e.target.value)}
                             placeholder="Bairro, quarteirão ou avenida"
-                            className={`w-full px-3.5 py-2.5 bg-slate-950 border rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 ${
-                              fieldErrors.address ? 'border-rose-500' : 'border-slate-800'
+                            className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none ${fieldInputClass} ${
+                              fieldErrors.address ? '!border-rose-500' : ''
                             }`}
                           />
                         </div>
@@ -2285,14 +2477,16 @@ export const PublicRegistrationView: React.FC = () => {
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between pt-4 border-t border-slate-800">
+                  <div className={`flex items-center justify-between pt-4 border-t ${dividerBorderClass}`}>
                     <button
                       type="button"
                       onClick={() => {
                         setStepErrors([]);
                         setCurrentStep(1);
                       }}
-                      className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white flex items-center gap-1.5 cursor-pointer"
+                      className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                        isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400 hover:text-white'
+                      }`}
                     >
                       <ArrowLeft className="w-4 h-4" />
                       Voltar à {isChildCenter ? 'Sala' : 'Opção'}
@@ -2300,7 +2494,7 @@ export const PublicRegistrationView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => goToNextStep(2)}
-                      className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-2 cursor-pointer transition-all shadow-md shadow-emerald-500/20"
+                      className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-2 cursor-pointer transition-all shadow-sm"
                     >
                       Avançar para Questionário
                       <ArrowRight className="w-4 h-4" />
@@ -2313,11 +2507,11 @@ export const PublicRegistrationView: React.FC = () => {
               {currentStep === 3 && (
                 <div className="space-y-6 animate-in fade-in duration-200">
                   <div>
-                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                      <HelpCircle className="w-5 h-5 text-emerald-400" />
+                    <h3 className={`text-lg font-bold flex items-center gap-2 ${headingTextClass}`}>
+                      <HelpCircle className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                       3. Questionário de Admissão
                     </h3>
-                    <p className="text-xs text-slate-400 mt-0.5">
+                    <p className={`text-xs mt-0.5 ${mutedTextClass}`}>
                       Responda às questões configuradas pela direção da {resolvedPublicInst.name}.
                     </p>
                   </div>
@@ -2327,12 +2521,12 @@ export const PublicRegistrationView: React.FC = () => {
                       visibleQuestions.map(q => (
                         <div
                           key={q.id}
-                          className={`p-4 rounded-2xl bg-slate-950 border space-y-2 ${
-                            fieldErrors[`q_${q.id}`] ? 'border-rose-500' : 'border-slate-800'
+                          className={`p-4 rounded-2xl border space-y-2 ${subPanelClass} ${
+                            fieldErrors[`q_${q.id}`] ? '!border-rose-500' : ''
                           }`}
                         >
-                          <label className="text-xs font-semibold text-slate-200 block">
-                            {q.question} {q.required && <span className="text-rose-400">*</span>}
+                          <label className={`text-xs font-semibold block ${headingTextClass}`}>
+                            {q.question} {q.required && <span className="text-rose-500">*</span>}
                           </label>
 
                           {q.type === 'text' && (
@@ -2341,31 +2535,31 @@ export const PublicRegistrationView: React.FC = () => {
                               value={customAnswers[q.id] || ''}
                               onChange={e => handleAnswerChange(q.id, e.target.value)}
                               placeholder="Digite a sua resposta..."
-                              className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500"
+                              className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none ${nestedInputClass}`}
                             />
                           )}
 
                           {q.type === 'boolean' && (
                             <div className="flex items-center gap-4">
-                              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                              <label className={`flex items-center gap-2 text-xs cursor-pointer ${labelTextClass}`}>
                                 <input
                                   type="radio"
                                   name={`q-${q.id}`}
                                   value="Sim"
                                   checked={customAnswers[q.id] === 'Sim'}
                                   onChange={() => handleAnswerChange(q.id, 'Sim')}
-                                  className="text-emerald-500 focus:ring-0"
+                                  className="text-emerald-600 focus:ring-0"
                                 />
                                 Sim
                               </label>
-                              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                              <label className={`flex items-center gap-2 text-xs cursor-pointer ${labelTextClass}`}>
                                 <input
                                   type="radio"
                                   name={`q-${q.id}`}
                                   value="Não"
                                   checked={customAnswers[q.id] === 'Não'}
                                   onChange={() => handleAnswerChange(q.id, 'Não')}
-                                  className="text-emerald-500 focus:ring-0"
+                                  className="text-emerald-600 focus:ring-0"
                                 />
                                 Não
                               </label>
@@ -2376,7 +2570,7 @@ export const PublicRegistrationView: React.FC = () => {
                             <select
                               value={customAnswers[q.id] || ''}
                               onChange={e => handleAnswerChange(q.id, e.target.value)}
-                              className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 cursor-pointer"
+                              className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none cursor-pointer ${nestedInputClass}`}
                             >
                               <option value="">Selecione uma opção...</option>
                               {(q.options || []).map(opt => (
@@ -2389,20 +2583,22 @@ export const PublicRegistrationView: React.FC = () => {
                         </div>
                       ))
                     ) : (
-                      <div className="p-8 text-center text-slate-500 text-xs">
+                      <div className={`p-8 text-center text-xs ${mutedTextClass}`}>
                         Não há perguntas adicionais configuradas para esta instituição.
                       </div>
                     )}
                   </div>
 
-                  <div className="flex items-center justify-between pt-4 border-t border-slate-800">
+                  <div className={`flex items-center justify-between pt-4 border-t ${dividerBorderClass}`}>
                     <button
                       type="button"
                       onClick={() => {
                         setStepErrors([]);
                         setCurrentStep(2);
                       }}
-                      className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white flex items-center gap-1.5 cursor-pointer"
+                      className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                        isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400 hover:text-white'
+                      }`}
                     >
                       <ArrowLeft className="w-4 h-4" />
                       Voltar aos Dados
@@ -2410,7 +2606,7 @@ export const PublicRegistrationView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => goToNextStep(3)}
-                      className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-2 cursor-pointer transition-all shadow-md shadow-emerald-500/20"
+                      className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-2 cursor-pointer transition-all shadow-sm"
                     >
                       Avançar para Documentos
                       <ArrowRight className="w-4 h-4" />
@@ -2423,11 +2619,11 @@ export const PublicRegistrationView: React.FC = () => {
               {currentStep === 4 && (
                 <div className="space-y-6 animate-in fade-in duration-200">
                   <div>
-                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                      <FileText className="w-5 h-5 text-emerald-400" />
+                    <h3 className={`text-lg font-bold flex items-center gap-2 ${headingTextClass}`}>
+                      <FileText className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                       4. Documentos da Candidatura
                     </h3>
-                    <p className="text-xs text-slate-400 mt-0.5">
+                    <p className={`text-xs mt-0.5 ${mutedTextClass}`}>
                       Submeta cópias legíveis: PDF (máx. 450 KB) ou imagem JPG/PNG/WEBP (até 5 MB, comprimida automaticamente), conforme definido pela {resolvedPublicInst.name}.
                     </p>
                     <input
@@ -2440,7 +2636,7 @@ export const PublicRegistrationView: React.FC = () => {
                   </div>
 
                   {configuredDocuments.length === 0 ? (
-                    <div className="p-8 rounded-2xl bg-slate-950 border border-slate-800 text-center text-xs text-slate-400">
+                    <div className={`p-8 rounded-2xl border text-center text-xs ${subPanelClass} ${mutedTextClass}`}>
                       Esta instituição não exige anexo digital de documentos nesta etapa. Pode avançar para finalizar a candidatura.
                     </div>
                   ) : (
@@ -2454,28 +2650,36 @@ export const PublicRegistrationView: React.FC = () => {
                             key={docItem.name}
                             className={`p-4 rounded-2xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                               isUploaded
-                                ? 'bg-emerald-950/20 border-emerald-500/40'
+                                ? isLight
+                                  ? 'bg-emerald-50/70 border-emerald-300'
+                                  : 'bg-emerald-950/20 border-emerald-500/40'
                                 : fieldErrors[`doc_${docItem.name}`]
-                                ? 'bg-rose-950/20 border-rose-500'
-                                : 'bg-slate-950 border-slate-800'
+                                ? isLight
+                                  ? 'bg-rose-50 border-rose-500'
+                                  : 'bg-rose-950/20 border-rose-500'
+                                : subPanelClass
                             }`}
                           >
                             <div className="flex items-center gap-3 min-w-0">
                               <div
-                                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
                                   isUploaded
-                                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                                    : 'bg-slate-800 text-slate-400 border border-slate-700'
+                                    ? isLight
+                                      ? 'bg-emerald-100 text-emerald-700 border-emerald-300'
+                                      : 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
+                                    : isLight
+                                    ? 'bg-white text-slate-500 border-slate-300'
+                                    : 'bg-slate-800 text-slate-400 border-slate-700'
                                 }`}
                               >
                                 {isUploaded ? <CheckCircle2 className="w-5 h-5" /> : <FileText className="w-5 h-5" />}
                               </div>
                               <div className="min-w-0">
-                                <p className="font-semibold text-white text-xs truncate">
-                                  {docItem.name} {isDocRequired && <span className="text-rose-400">*</span>}
+                                <p className={`font-semibold text-xs truncate ${headingTextClass}`}>
+                                  {docItem.name} {isDocRequired && <span className="text-rose-500">*</span>}
                                 </p>
                                 {isUploaded ? (
-                                  <p className="text-[11px] text-emerald-400 font-mono mt-0.5">
+                                  <p className={`text-[11px] font-mono mt-0.5 ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>
                                     {uploadedDocs[docItem.name].fileName} ({uploadedDocs[docItem.name].fileSize})
                                   </p>
                                 ) : (
@@ -2491,7 +2695,11 @@ export const PublicRegistrationView: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => handleRemoveDoc(docItem.name)}
-                                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-950/60 text-slate-400 hover:text-rose-400 border border-slate-700 text-xs font-medium transition-colors cursor-pointer"
+                                  className={`px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
+                                    isLight
+                                      ? 'bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-700 border-slate-300'
+                                      : 'bg-slate-800 hover:bg-rose-950/60 text-slate-400 hover:text-rose-400 border-slate-700'
+                                  }`}
                                 >
                                   Remover
                                 </button>
@@ -2499,9 +2707,13 @@ export const PublicRegistrationView: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => handleUploadDoc(docItem.name)}
-                                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                                  className={`px-4 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                                    isLight
+                                      ? 'bg-white hover:bg-slate-100 text-slate-800 border-slate-300'
+                                      : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                                  }`}
                                 >
-                                  <Upload className="w-3.5 h-3.5 text-emerald-400" />
+                                  <Upload className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                                   Carregar Arquivo
                                 </button>
                               )}
@@ -2512,14 +2724,16 @@ export const PublicRegistrationView: React.FC = () => {
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between pt-4 border-t border-slate-800">
+                  <div className={`flex items-center justify-between pt-4 border-t ${dividerBorderClass}`}>
                     <button
                       type="button"
                       onClick={() => {
                         setStepErrors([]);
                         setCurrentStep(3);
                       }}
-                      className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white flex items-center gap-1.5 cursor-pointer"
+                      className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                        isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400 hover:text-white'
+                      }`}
                     >
                       <ArrowLeft className="w-4 h-4" />
                       Voltar ao Questionário
@@ -2527,7 +2741,7 @@ export const PublicRegistrationView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => goToNextStep(4)}
-                      className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-2 cursor-pointer transition-all shadow-md shadow-emerald-500/20"
+                      className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-2 cursor-pointer transition-all shadow-sm"
                     >
                       Avançar para Pagamento
                       <ArrowRight className="w-4 h-4" />
@@ -2540,15 +2754,17 @@ export const PublicRegistrationView: React.FC = () => {
               {currentStep === 5 && (
                 <div className="space-y-6 animate-in fade-in duration-200">
                   <div>
-                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                      <CreditCard className="w-5 h-5 text-emerald-400" />
+                    <h3 className={`text-lg font-bold flex items-center gap-2 ${headingTextClass}`}>
+                      <CreditCard className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                       5. Taxa de Candidatura &amp; Submissão Oficial
                     </h3>
-                    <p className="text-xs text-slate-400 mt-0.5">
+                    <p className={`text-xs mt-0.5 ${mutedTextClass}`}>
                       {coursePrice > 0 ? (
                         <>
                           Taxa de inscrição configurada:{' '}
-                          <strong className="text-emerald-400 font-mono">{coursePrice.toLocaleString()} MT</strong>.
+                          <strong className={`font-mono ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>
+                            {coursePrice.toLocaleString()} MT
+                          </strong>.
                         </>
                       ) : (
                         'Este curso/sala não possui taxa de inscrição online configurada.'
@@ -2574,27 +2790,31 @@ export const PublicRegistrationView: React.FC = () => {
                         onClick={() => setPaymentMethod(item.id as any)}
                         className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
                           paymentMethod === item.id
-                            ? 'bg-emerald-500/10 border-emerald-500 text-white'
+                            ? isLight
+                              ? 'bg-emerald-50 border-emerald-600 text-emerald-950 ring-2 ring-emerald-500/20'
+                              : 'bg-emerald-500/10 border-emerald-500 text-white'
+                            : isLight
+                            ? 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-300'
                             : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
                         }`}
                       >
-                        <span className="font-bold text-xs block text-white">{item.label}</span>
+                        <span className={`font-bold text-xs block ${headingTextClass}`}>{item.label}</span>
                         <span className="text-[10px] text-slate-500 block mt-0.5 truncate">{item.desc}</span>
                       </button>
                     ))}
                   </div>
 
                   {/* Payment Box */}
-                  <div className="p-5 rounded-2xl bg-slate-950 border border-slate-800 space-y-4">
+                  <div className={`p-5 rounded-2xl border space-y-4 ${subPanelClass}`}>
                     {(paymentMethod === 'M-Pesa' || paymentMethod === 'e-Mola') && (
                       <div className="space-y-3">
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-semibold text-slate-200">Instruções {paymentMethod} Oficial</span>
-                          <span className="text-[11px] font-mono text-emerald-400">
+                          <span className={`text-xs font-semibold ${headingTextClass}`}>Instruções {paymentMethod} Oficial</span>
+                          <span className={`text-[11px] font-mono ${isLight ? 'text-emerald-700 font-bold' : 'text-emerald-400'}`}>
                             Taxa: {coursePrice > 0 ? `${coursePrice.toLocaleString()} MT` : 'Gratuito'}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-400">
+                        <p className={`text-xs ${mutedTextClass}`}>
                           Por segurança, as contas de recebimento M-Pesa/e-Mola são consultadas directamente na secretaria da{' '}
                           {resolvedPublicInst.name}
                           {resolvedPublicInst.phone ? ` (${resolvedPublicInst.phone})` : ''} ou após autenticação no Portal de Pagamentos.
@@ -2605,7 +2825,7 @@ export const PublicRegistrationView: React.FC = () => {
                             value={mpesaNumber}
                             onChange={e => setMpesaNumber(e.target.value)}
                             placeholder="Seu nº telemóvel (ex: 84/86 XXX XXXX)"
-                            className="px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 font-mono"
+                            className={`px-3 py-2 border rounded-xl text-xs focus:outline-none font-mono ${nestedInputClass}`}
                           />
                           <div className="flex gap-2">
                             <input
@@ -2616,15 +2836,17 @@ export const PublicRegistrationView: React.FC = () => {
                                 setPaymentReferenceSubmitted(false);
                               }}
                               placeholder="Código da Transação (opcional)"
-                              className="flex-1 px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 font-mono uppercase"
+                              className={`flex-1 px-3 py-2 border rounded-xl text-xs focus:outline-none font-mono uppercase ${nestedInputClass}`}
                             />
                             <button
                               type="button"
                               onClick={handleSubmitPaymentReference}
                               className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
                                 paymentReferenceSubmitted
-                                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                                  : 'bg-emerald-600 hover:bg-emerald-500 text-slate-950'
+                                  ? isLight
+                                    ? 'bg-amber-50 text-amber-800 border border-amber-300'
+                                    : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                  : 'bg-emerald-600 hover:bg-emerald-500 text-white'
                               }`}
                             >
                               {paymentReferenceSubmitted ? 'Ref. Registada' : 'Registar Ref.'}
@@ -2635,33 +2857,37 @@ export const PublicRegistrationView: React.FC = () => {
                     )}
 
                     {paymentMethod === 'BIM' && (
-                      <div className="space-y-3 text-xs text-slate-300">
-                        <p className="font-semibold text-white">Instruções de Pagamento Bancário:</p>
-                        <div className="p-3 rounded-xl bg-slate-900 text-[11px] space-y-1">
+                      <div className={`space-y-3 text-xs ${labelTextClass}`}>
+                        <p className={`font-semibold ${headingTextClass}`}>Instruções de Pagamento Bancário:</p>
+                        <div
+                          className={`p-3 rounded-xl text-[11px] space-y-1 border ${
+                            isLight ? 'bg-white border-slate-200' : 'bg-slate-900 border-slate-800'
+                          }`}
+                        >
                           {resolvedPublicInst.paymentMethods?.bankName && (
                             <p>
-                              Banco: <strong className="text-white">{resolvedPublicInst.paymentMethods.bankName}</strong>
+                              Banco: <strong className={headingTextClass}>{resolvedPublicInst.paymentMethods.bankName}</strong>
                             </p>
                           )}
                           <p>
-                            Beneficiário: <strong className="text-white">{resolvedPublicInst.name}</strong>
+                            Beneficiário: <strong className={headingTextClass}>{resolvedPublicInst.name}</strong>
                           </p>
-                          <p className="text-slate-400">Consulte o NIB/IBAN oficial com a secretaria ou no Portal de Pagamentos.</p>
+                          <p className={mutedTextClass}>Consulte o NIB/IBAN oficial com a secretaria ou no Portal de Pagamentos.</p>
                         </div>
                         <input
                           type="text"
                           value={paymentTxCode}
                           onChange={e => setPaymentTxCode(e.target.value)}
                           placeholder="Referência do talão / transferência (opcional)"
-                          className="w-full max-w-md px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 font-mono uppercase"
+                          className={`w-full max-w-md px-3 py-2 border rounded-xl text-xs focus:outline-none font-mono uppercase ${nestedInputClass}`}
                         />
                       </div>
                     )}
 
                     {paymentMethod === 'Presencial' && (
-                      <div className="text-xs text-slate-300 space-y-1">
-                        <p className="font-semibold text-white">Pagamento Direto na Secretaria:</p>
-                        <p className="text-slate-400">
+                      <div className={`text-xs space-y-1 ${labelTextClass}`}>
+                        <p className={`font-semibold ${headingTextClass}`}>Pagamento Direto na Secretaria:</p>
+                        <p className={mutedTextClass}>
                           Poderá efectuar o pagamento presencialmente na secretaria da {resolvedPublicInst.name} no ato de conferência documental.
                         </p>
                       </div>
@@ -2669,20 +2895,20 @@ export const PublicRegistrationView: React.FC = () => {
                   </div>
 
                   {/* Regulamento e Privacidade */}
-                  <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-3">
+                  <div className={`p-4 rounded-2xl border space-y-3 ${subPanelClass}`}>
                     <label className="flex items-start gap-2.5 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={termsAccepted}
                         onChange={e => setTermsAccepted(e.target.checked)}
-                        className="mt-0.5 rounded text-emerald-500 focus:ring-0"
+                        className="mt-0.5 rounded text-emerald-600 focus:ring-0"
                       />
-                      <span className="text-xs text-slate-300">
+                      <span className={`text-xs ${labelTextClass}`}>
                         Declaro que li e aceito o{' '}
                         <button
                           type="button"
                           onClick={() => setShowTermsModal(true)}
-                          className="text-emerald-400 underline hover:text-emerald-300 font-semibold cursor-pointer"
+                          className="text-emerald-700 dark:text-emerald-400 underline hover:opacity-80 font-semibold cursor-pointer"
                         >
                           Regulamento de Candidaturas
                         </button>{' '}
@@ -2695,14 +2921,14 @@ export const PublicRegistrationView: React.FC = () => {
                         type="checkbox"
                         checked={privacyAccepted}
                         onChange={e => setPrivacyAccepted(e.target.checked)}
-                        className="mt-0.5 rounded text-emerald-500 focus:ring-0"
+                        className="mt-0.5 rounded text-emerald-600 focus:ring-0"
                       />
-                      <span className="text-xs text-slate-300">
+                      <span className={`text-xs ${labelTextClass}`}>
                         Concordo com o tratamento dos dados pessoais submetidos em conformidade com a{' '}
                         <button
                           type="button"
                           onClick={() => setShowPrivacyModal(true)}
-                          className="text-emerald-400 underline hover:text-emerald-300 font-semibold cursor-pointer"
+                          className="text-emerald-700 dark:text-emerald-400 underline hover:opacity-80 font-semibold cursor-pointer"
                         >
                           Política de Privacidade
                         </button>
@@ -2711,7 +2937,7 @@ export const PublicRegistrationView: React.FC = () => {
                     </label>
                   </div>
 
-                  <div className="flex items-center justify-between pt-4 border-t border-slate-800">
+                  <div className={`flex items-center justify-between pt-4 border-t ${dividerBorderClass}`}>
                     <button
                       type="button"
                       disabled={isSubmitting}
@@ -2719,7 +2945,9 @@ export const PublicRegistrationView: React.FC = () => {
                         setStepErrors([]);
                         setCurrentStep(4);
                       }}
-                      className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                        isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400 hover:text-white'
+                      }`}
                     >
                       <ArrowLeft className="w-4 h-4" />
                       Voltar aos Documentos
@@ -2728,11 +2956,11 @@ export const PublicRegistrationView: React.FC = () => {
                     <button
                       type="submit"
                       disabled={isSubmitting}
-                      className="px-8 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-sky-500 hover:from-emerald-400 hover:to-sky-400 text-slate-950 font-bold text-xs flex items-center gap-2 cursor-pointer transition-all shadow-lg shadow-emerald-500/20 disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="px-8 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-2 cursor-pointer transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {isSubmitting ? (
                         <>
-                          <span className="w-4 h-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin"></span>
+                          <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
                           <span>Processando Candidatura...</span>
                         </>
                       ) : (
@@ -2749,13 +2977,13 @@ export const PublicRegistrationView: React.FC = () => {
           )
         ) : (
           /* TAB 2: CONSULTA PÚBLICA DE ESTADO (RASTREAMENTO SEGURO COM ANONIMIZAÇÃO PII) */
-          <div className="p-6 sm:p-8 rounded-3xl bg-slate-900 border border-slate-800 space-y-6 shadow-2xl">
+          <div className={`p-6 sm:p-8 rounded-3xl border space-y-6 ${sheetClass}`}>
             <div>
-              <h3 className="text-xl font-bold text-white flex items-center gap-2">
-                <Search className="w-5 h-5 text-emerald-400" />
+              <h3 className={`text-xl font-bold flex items-center gap-2 ${headingTextClass}`}>
+                <Search className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                 Consulta Pública de Candidatura
               </h3>
-              <p className="text-xs text-slate-400 mt-1">
+              <p className={`text-xs mt-1 ${mutedTextClass}`}>
                 Acompanhe o estado da sua inscrição na {resolvedPublicInst.name} inserindo o código da candidatura.
               </p>
             </div>
@@ -2766,11 +2994,11 @@ export const PublicRegistrationView: React.FC = () => {
                 value={searchCode}
                 onChange={e => setSearchCode(e.target.value)}
                 placeholder={`Ex: ${(resolvedPublicInst.code || 'CAND').replace(/[^a-zA-Z0-9]/g, '')}-${new Date().getFullYear()}-1042`}
-                className="flex-1 px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500 font-mono"
+                className={`flex-1 px-4 py-2.5 border rounded-xl text-xs focus:outline-none font-mono ${fieldInputClass}`}
               />
               <button
                 type="submit"
-                className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all shadow-md"
+                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all shadow-sm"
               >
                 <Search className="w-4 h-4" />
                 Pesquisar
@@ -2779,22 +3007,32 @@ export const PublicRegistrationView: React.FC = () => {
 
             {lookupAttempted &&
               (lookedUpApplication ? (
-                <div className="max-w-2xl p-6 rounded-2xl bg-slate-950 border border-slate-800 space-y-4 animate-in fade-in duration-200">
-                  <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                <div className={`max-w-2xl p-6 rounded-2xl border space-y-4 animate-in fade-in duration-200 ${subPanelClass}`}>
+                  <div className={`flex items-center justify-between border-b pb-3 ${dividerBorderClass}`}>
                     <div>
-                      <span className="font-mono text-xs font-bold text-emerald-400 block">{lookedUpApplication.code}</span>
-                      <h4 className="text-base font-bold text-white mt-0.5">
+                      <span className={`font-mono text-xs font-bold block ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>
+                        {lookedUpApplication.code}
+                      </span>
+                      <h4 className={`text-base font-bold mt-0.5 ${headingTextClass}`}>
                         {maskCandidateName(lookedUpApplication.fullName)}
                       </h4>
                     </div>
                     <span
                       className={`px-3 py-1 rounded-full text-xs font-bold border ${
                         lookedUpApplication.status === 'Aprovada'
-                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                          ? isLight
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
                           : lookedUpApplication.status === 'Matriculado'
-                          ? 'bg-blue-500/15 text-blue-300 border-blue-500/30'
+                          ? isLight
+                            ? 'bg-blue-50 text-blue-800 border-blue-200'
+                            : 'bg-blue-500/15 text-blue-300 border-blue-500/30'
                           : lookedUpApplication.status === 'Rejeitada'
-                          ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                          ? isLight
+                            ? 'bg-rose-50 text-rose-800 border-rose-200'
+                            : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                          : isLight
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
                           : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
                       }`}
                     >
@@ -2802,10 +3040,10 @@ export const PublicRegistrationView: React.FC = () => {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs text-slate-300">
+                  <div className={`grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs ${labelTextClass}`}>
                     <div>
                       <span className="text-slate-500 block text-[10px]">{isChildCenter ? 'Sala / Grupo' : 'Curso'}</span>
-                      <span className="font-semibold text-white">{lookedUpApplication.courseName}</span>
+                      <span className={`font-semibold ${headingTextClass}`}>{lookedUpApplication.courseName}</span>
                     </div>
                     <div>
                       <span className="text-slate-500 block text-[10px]">Data de Submissão</span>
@@ -2817,18 +3055,22 @@ export const PublicRegistrationView: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="pt-2 border-t border-slate-800 flex items-center justify-between">
-                    <span className="text-[11px] text-slate-400">Dúvidas sobre o seu processo?</span>
+                  <div className={`pt-3 border-t flex flex-wrap items-center justify-between gap-2 ${dividerBorderClass}`}>
+                    <span className={`text-[11px] ${mutedTextClass}`}>Dúvidas sobre o seu processo?</span>
                     {validatedWhatsAppNumber && (
                       <button
                         type="button"
                         onClick={() => {
-                          const msg = encodeURIComponent(
+                          openWhatsAppMessage(
+                            validatedWhatsAppNumber,
                             `Olá Secretaria da ${resolvedPublicInst.name}! Gostaria de informações sobre a candidatura #${lookedUpApplication.code}.`
                           );
-                          window.open(`https://wa.me/${validatedWhatsAppNumber}?text=${msg}`, '_blank');
                         }}
-                        className="px-4 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+                        className={`px-4 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                          isLight
+                            ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                            : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border-emerald-500/30'
+                        }`}
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
                         <span>Falar com a Secretaria no WhatsApp</span>
@@ -2837,7 +3079,7 @@ export const PublicRegistrationView: React.FC = () => {
                   </div>
                 </div>
               ) : (
-                <div className="text-center py-8 text-slate-500 text-xs">
+                <div className={`text-center py-8 text-xs ${mutedTextClass}`}>
                   Nenhuma candidatura encontrada na {resolvedPublicInst.name} com os dados informados.
                 </div>
               ))}
@@ -2847,22 +3089,22 @@ export const PublicRegistrationView: React.FC = () => {
 
       {/* Modal Termos e Condições */}
       {showTermsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in">
-          <div className="w-full max-w-lg bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in">
+          <div className={`w-full max-w-lg border rounded-3xl p-6 shadow-2xl space-y-4 ${sheetClass}`}>
+            <div className={`flex items-center justify-between border-b pb-3 ${dividerBorderClass}`}>
+              <h4 className={`text-sm font-bold flex items-center gap-2 ${headingTextClass}`}>
+                <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 Regulamento de Candidaturas • {resolvedPublicInst.name}
               </h4>
               <button
                 type="button"
                 onClick={() => setShowTermsModal(false)}
-                className="text-slate-400 hover:text-white text-xs font-bold"
+                className={`text-xs font-bold cursor-pointer ${mutedTextClass}`}
               >
                 Fechar
               </button>
             </div>
-            <div className="text-xs text-slate-300 space-y-2 max-h-60 overflow-y-auto leading-relaxed whitespace-pre-line">
+            <div className={`text-xs space-y-2 max-h-60 overflow-y-auto leading-relaxed whitespace-pre-line ${labelTextClass}`}>
               {resolvedTermsText}
             </div>
             <div className="pt-2 text-right">
@@ -2872,7 +3114,7 @@ export const PublicRegistrationView: React.FC = () => {
                   setTermsAccepted(true);
                   setShowTermsModal(false);
                 }}
-                className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer"
               >
                 Aceitar Regulamento
               </button>
@@ -2883,22 +3125,22 @@ export const PublicRegistrationView: React.FC = () => {
 
       {/* Modal Política de Privacidade */}
       {showPrivacyModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in">
-          <div className="w-full max-w-lg bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in">
+          <div className={`w-full max-w-lg border rounded-3xl p-6 shadow-2xl space-y-4 ${sheetClass}`}>
+            <div className={`flex items-center justify-between border-b pb-3 ${dividerBorderClass}`}>
+              <h4 className={`text-sm font-bold flex items-center gap-2 ${headingTextClass}`}>
+                <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 Política de Privacidade • {resolvedPublicInst.name}
               </h4>
               <button
                 type="button"
                 onClick={() => setShowPrivacyModal(false)}
-                className="text-slate-400 hover:text-white text-xs font-bold"
+                className={`text-xs font-bold cursor-pointer ${mutedTextClass}`}
               >
                 Fechar
               </button>
             </div>
-            <div className="text-xs text-slate-300 space-y-2 max-h-60 overflow-y-auto leading-relaxed whitespace-pre-line">
+            <div className={`text-xs space-y-2 max-h-60 overflow-y-auto leading-relaxed whitespace-pre-line ${labelTextClass}`}>
               {resolvedPrivacyText}
             </div>
             <div className="pt-2 text-right">
@@ -2908,7 +3150,7 @@ export const PublicRegistrationView: React.FC = () => {
                   setPrivacyAccepted(true);
                   setShowPrivacyModal(false);
                 }}
-                className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer"
               >
                 Aceitar Privacidade
               </button>

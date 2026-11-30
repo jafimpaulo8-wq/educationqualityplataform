@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Announcement } from '../../../types';
 import { useApp } from '../../../context/AppContext';
+import { openExternalLink } from '../../../utils/openExternalLink';
 
 interface AnnouncementDetailModalProps {
   isOpen: boolean;
@@ -87,7 +88,7 @@ export const AnnouncementDetailModal: React.FC<AnnouncementDetailModalProps> = (
       `\n🏛️ _Emitido por: ${announcement.authorName} (${announcement.authorRole || 'Direção'})_`;
 
     const encoded = encodeURIComponent(text);
-    window.open(`https://api.whatsapp.com/send?text=${encoded}`, '_blank');
+    openExternalLink(`https://api.whatsapp.com/send?text=${encoded}`);
   };
 
   const typeInfo = getTypeBadge(announcement.type);

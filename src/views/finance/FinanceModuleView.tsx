@@ -40,6 +40,8 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { getPublicPaymentPortalUrl } from '../../services/publicInstitutionService';
+import { PaymentStatementView } from '../../components/finance/PaymentStatementView';
+import { RealQRCode } from '../../components/common/RealQRCode';
 import { 
   ContaReceber, 
   ContaPagar, 
@@ -84,7 +86,7 @@ export const FinanceModuleView: React.FC = () => {
   } = useApp();
 
   // Navigation tab
-  const [activeTab, setActiveTab] = useState<'receber' | 'pagar' | 'dre_resumo'>('receber');
+  const [activeTab, setActiveTab] = useState<'receber' | 'pagar' | 'dre_resumo' | 'extrato'>('receber');
 
   // CONTAS A RECEBER: Filter states
   const [recCategoryFilter, setRecCategoryFilter] = useState<string>('todas');
@@ -600,6 +602,18 @@ export const FinanceModuleView: React.FC = () => {
           >
             <TrendingUp className="w-4 h-4" />
             Demonstrativo & Fluxo de Caixa
+          </button>
+
+          <button
+            onClick={() => setActiveTab('extrato')}
+            className={`px-5 py-3 text-sm font-semibold border-b-2 transition-colors flex items-center gap-2 ${
+              activeTab === 'extrato'
+                ? 'border-emerald-400 text-emerald-400 bg-emerald-500/5'
+                : 'border-transparent text-slate-400 hover:text-white'
+            }`}
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            Extrato de Pagamento
           </button>
         </div>
 
@@ -1197,6 +1211,11 @@ export const FinanceModuleView: React.FC = () => {
 
             </div>
           </div>
+        )}
+
+        {/* TAB 4: EXTRATO DE PAGAMENTO CONSOLIDADO */}
+        {activeTab === 'extrato' && (
+          <PaymentStatementView variant="dark" />
         )}
 
         {/* MODAL 1: NOVO LANÇAMENTO A RECEBER (11 CATEGORIAS) */}
@@ -1965,8 +1984,11 @@ export const FinanceModuleView: React.FC = () => {
                 {/* Total and Signatures */}
                 <div className="flex justify-between items-end border-t border-slate-300 pt-3">
                   <div className="flex items-center gap-3">
-                    <div className="w-16 h-16 bg-slate-100 border border-slate-300 flex items-center justify-center p-1 rounded">
-                      <QrCode className="w-14 h-14 text-slate-800" />
+                    <div className="w-16 h-16 bg-white border border-slate-300 flex items-center justify-center p-1 rounded">
+                      <RealQRCode
+                        value={`${typeof window !== 'undefined' ? window.location.origin : ''}/verify/${encodeURIComponent(receiptToPrint.receiptNumber || `SIVEC-REC-${receiptToPrint.id.toUpperCase().slice(-8)}`)}`}
+                        size={54}
+                      />
                     </div>
                     <div className="text-[10px] text-slate-500 max-w-[200px]">
                       Autenticação Digital SIVEC:

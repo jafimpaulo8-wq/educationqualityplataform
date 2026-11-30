@@ -42,6 +42,7 @@ import {
 import { AnnouncementFormModal } from './components/AnnouncementFormModal';
 import { AnnouncementDetailModal } from './components/AnnouncementDetailModal';
 import { AnnouncementPrintModal } from './components/AnnouncementPrintModal';
+import { openExternalLink } from '../../utils/openExternalLink';
 
 export const AnnouncementsManagerView: React.FC = () => {
   const { 
@@ -548,7 +549,7 @@ export const AnnouncementsManagerView: React.FC = () => {
                     <button
                       onClick={() => {
                         const text = `📢 *COMUNICADO OFICIAL: ${ann.title}*\n\n${ann.summary || ann.content.slice(0, 150)}...\n\n🏛️ _${activeInstitution.name}_`;
-                        window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank');
+                        openExternalLink(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`);
                       }}
                       className="p-1.5 text-emerald-500 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-lg transition-colors"
                       title="Partilhar no WhatsApp"

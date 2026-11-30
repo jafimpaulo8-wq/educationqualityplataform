@@ -17,6 +17,7 @@ import { Student, Institution, Course, ClassGroup } from '../../types';
 import { replaceDynamicVariables } from '../../utils/documentVariables';
 import { resolveInstitutionIdentity } from '../../utils/institutionIdentity';
 import { InstitutionLogoBadge } from '../../components/common/InstitutionLogoBadge';
+import { RealQRCode } from '../../components/common/RealQRCode';
 
 interface StudioCanvasProps {
   format: DocumentFormat;
@@ -386,7 +387,10 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
         return (
           <div className="w-full h-full flex flex-col items-center justify-center bg-white p-1 rounded-lg border border-slate-200 shadow-xs">
             <div className="p-1 bg-white rounded border border-slate-300">
-              <QrCode className="w-10 h-10 sm:w-12 sm:h-12 text-slate-950" />
+              <RealQRCode
+                value={`${typeof window !== 'undefined' ? window.location.origin : ''}/verify/${encodeURIComponent(selectedStudent?.code || element.qrHashText || 'SIGAR-SIVEC')}`}
+                size={52}
+              />
             </div>
             {element.showQrHash && (
               <span className="text-[8px] font-mono text-slate-600 mt-1 font-bold">

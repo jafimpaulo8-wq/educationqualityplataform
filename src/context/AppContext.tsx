@@ -135,6 +135,7 @@ import {
 import { bootstrapCeuAzul } from '../services/ceuAzulBootstrap';
 import { generateDigitalSeal, generateVerificationHash, checkUserSignatureAuthorization } from '../utils/signatureSecurity';
 import { resolveInstitutionIdentity } from '../utils/institutionIdentity';
+import { openExternalLink } from '../utils/openExternalLink';
 import { 
   INITIAL_INSTITUTIONS, 
   INITIAL_STUDENTS, 
@@ -232,6 +233,7 @@ import {
   extractSlugFromLocation,
   isPublicJobsPath,
   isPublicRegistrationPath,
+  normalizeSlug,
   PublicInstitutionSyncResult,
   syncPublicInstitutionMetadata,
   unpublishPublicInstitution
@@ -324,6 +326,7 @@ interface AppContextType {
   completeOnboarding: () => Promise<void>;
   restartOnboarding: () => void;
   loginWithGoogle: () => Promise<User | null>;
+  refreshAuthSession: () => Promise<void>;
   logout: () => Promise<void>;
   
   // Multi-Institution & Multi-Branch Architecture
@@ -1972,6 +1975,116 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const refreshAuthSession = async (): Promise<void> => {
+    const user = auth.currentUser;
+    if (!user) return;
+    setAuthLoadingPhase('carregando_perfil');
+    try {
+      await user.reload();
+      try {
+        await user.getIdToken(true);
+      } catch {
+        // non-blocking
+      }
+      setFirebaseUser(auth.currentUser || user);
+      const isSuper = await checkIsSuperAdmin(user.uid);
+      const existing = await getUserProfile(user.uid);
+      if (!existing && !isSuper) {
+        setUserProfile(null);
+        setHasSigarProfile(false);
+        setAuthorizedRoles(['VISITANTE']);
+        setActiveRoleState('visitante');
+        setAuthLoadingPhase('idle');
+        return;
+      }
+
+      if (existing) {
+        setUserProfile(existing);
+        setHasSigarProfile(true);
+      } else if (isSuper) {
+        setHasSigarProfile(true);
+      }
+
+      const rawRoles = existing
+        ? Array.isArray(existing.roles) && existing.roles.length > 0
+          ? existing.roles
+          : existing.role
+          ? [existing.role]
+          : ['ALUNO' as UserRole]
+        : ['SUPER_ADMIN' as UserRole];
+
+      const userAuthRoles = isSuper
+        ? Array.from(new Set(['SUPER_ADMIN' as UserRole, ...rawRoles]))
+        : rawRoles.filter((r) => {
+            const upper = String(r).toUpperCase();
+            return upper !== 'SUPER_ADMIN' && upper !== 'SUPERADMIN';
+          });
+      const finalRoles = userAuthRoles.length > 0 ? userAuthRoles : (['visitante'] as UserRole[]);
+      const effectiveRole: UserRole = isSuper ? 'SUPER_ADMIN' : finalRoles[0];
+      const effectiveInstId =
+        existing?.institutionId || (isSuper ? ((existing as any)?.lastInstitutionId || '') : '');
+      const effectiveBranchId = existing?.branchId || 'todas';
+      const allowedInstIds = Array.from(
+        new Set(
+          [
+            ...(existing?.institutionId ? [existing.institutionId] : []),
+            ...(Array.isArray(existing?.institutionIds) ? existing.institutionIds : []),
+            ...(Array.isArray(existing?.ownedInstitutions) ? existing.ownedInstitutions : [])
+          ].filter(Boolean)
+        )
+      );
+
+      setAuthorizedRoles(finalRoles);
+      setActiveRoleState(effectiveRole);
+      setAuthLoadingPhase('carregando_instituicao');
+
+      let resolvedInsts: Institution[] = [];
+      if (isSuper) {
+        resolvedInsts = deduplicateInstitutions(await getInstitutions());
+      } else if (allowedInstIds.length > 0 || effectiveInstId) {
+        resolvedInsts = deduplicateInstitutions(
+          await getUserInstitutions(user.uid, effectiveInstId, allowedInstIds)
+        );
+        if (effectiveInstId && !resolvedInsts.some((i) => i.id === effectiveInstId)) {
+          const singleDoc = await getInstitutionById(effectiveInstId);
+          if (singleDoc) {
+            resolvedInsts = deduplicateInstitutions([singleDoc, ...resolvedInsts]);
+          }
+        }
+      }
+
+      setAllInstitutions(resolvedInsts);
+      const finalActiveInstId =
+        effectiveInstId && resolvedInsts.some((i) => i.id === effectiveInstId)
+          ? effectiveInstId
+          : !isSuper && resolvedInsts.length === 1
+          ? resolvedInsts[0].id
+          : '';
+      setActiveInstitutionId(finalActiveInstId);
+      setActiveBranchId(effectiveBranchId);
+
+      const activeInstObj = resolvedInsts.find((i) => i.id === finalActiveInstId);
+      if (activeInstObj) {
+        tenantManager.switchInstitution(activeInstObj.id, activeInstObj.name, activeInstObj.branches || []);
+      }
+
+      setAuthLoadingPhase('carregando_dados');
+      const linkedStudentIds = Array.from(
+        new Set(
+          [
+            ...((existing as any)?.studentId ? [(existing as any).studentId] : []),
+            ...(Array.isArray((existing as any)?.studentIds) ? (existing as any).studentIds : [])
+          ].filter(Boolean)
+        )
+      );
+      await loadInstitutionTenantData(finalActiveInstId, effectiveBranchId, effectiveRole, user, linkedStudentIds);
+    } catch (err) {
+      console.warn('[AppContext] Erro ao atualizar sessão autenticada:', err);
+    } finally {
+      setAuthLoadingPhase('idle');
+    }
+  };
+
   const logout = async () => {
     try {
       ++latestTenantLoadRef.current;
@@ -2713,10 +2826,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const typePrefix = newInstData.type === 'centro_formacao' ? 'CF' : newInstData.type === 'empresa' ? 'EMP' : 'INST';
     const randomNum = String(allInstitutions.length + 1).padStart(4, '0');
     const code = `MTW-${typePrefix}-${randomNum}`;
-    const newInst: Institution = {
+    const computedSlug =
+      normalizeSlug(newInstData.slug || newInstData.sigla || newInstData.shortName || newInstData.name || code) ||
+      normalizeSlug(code);
+    const newInstBase: Institution = {
       ...newInstData,
       id: instId,
       code,
+      slug: computedSlug,
       createdAt: new Date().toISOString().split('T')[0],
       branches: (newInstData.branches || [
         {
@@ -2750,6 +2867,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       financialAccounts: newInstData.financialAccounts || [],
       publicPortalPublished:
         newInstData.publicPortalPublished ?? (newInstData.status !== 'Suspensa')
+    };
+    const newInst: Institution = {
+      ...newInstBase,
+      onlineRegistrationConfig: newInstData.onlineRegistrationConfig || {
+        ...createEmptyOnlineRegistrationConfig(newInstBase),
+        isOpen: newInstData.status !== 'Suspensa'
+      }
     };
 
     setAllInstitutions(prev => deduplicateInstitutions([newInst, ...prev]));
@@ -4150,7 +4274,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     courseObj: Course | null,
     deletedCourseId?: string
   ): Promise<PublicInstitutionSyncResult> => {
-    const baseInst = activeInstitution;
+    const targetInstId = courseObj?.institutionId || activeInstitutionId || activeInstitution?.id;
+    const baseInst =
+      allInstitutions.find((i) => i.id === targetInstId) ||
+      (activeInstitution?.id ? activeInstitution : null);
     if (!baseInst?.id) {
       return {
         status: 'error',
@@ -4186,7 +4313,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           requirements: courseObj.requirements ?? prevItem.requirements ?? [],
           vacancies: courseObj.totalVacancies ?? prevItem.vacancies ?? 40,
           filledVacancies: courseObj.filledVacancies ?? prevItem.filledVacancies ?? 0,
-          active: isCourseOpen ? prevItem.active : false
+          active: !isCourseOpen
+            ? false
+            : courseObj.status === 'Inscrições Abertas'
+            ? true
+            : prevItem.active
         };
       } else {
         nextCoursesConfig.push({
@@ -8353,7 +8484,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!cleanPhone) return;
     const encoded = encodeURIComponent(text);
     const url = `https://wa.me/${cleanPhone}?text=${encoded}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    openExternalLink(url);
   };
 
   // 36. TAREFAS - USUÁRIO ATUAL & MÉTODOS DO MÓDULO
@@ -9200,6 +9331,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isFirebaseConnected,
         isSyncing,
         loginWithGoogle,
+        refreshAuthSession,
         logout,
         institutions,
         allInstitutions,

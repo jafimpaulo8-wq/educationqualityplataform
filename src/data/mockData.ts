@@ -1,4 +1,5 @@
 import { CEU_AZUL_INSTITUTION, CEU_AZUL_STUDENTS } from './ceuAzulData';
+import { MOZTECHWAVE_ONLINE_COURSES } from './moztechwaveSeedData';
 import { 
   Course, 
   RegistrationApplication, 
@@ -48,8 +49,8 @@ export const DEFAULT_ONLINE_REGISTRATION_CONFIG: OnlineRegistrationConfig = {
   isOpen: true,
   title: 'Inscrições Abertas - 2º Semestre 2026',
   description: 'Garanta a sua vaga nos cursos técnico-profissionais com maior índice de empregabilidade em Moçambique. Candidatura rápida, submissão digital de documentos e análise prioritária pela secretaria acadêmica.',
-  startDate: '2026-08-01',
-  endDate: '2026-10-31',
+  startDate: '2026-01-15',
+  endDate: '2026-12-31',
   academicYear: '2026/2027',
   semester: '2º Semestre',
   requiredFields: {
@@ -62,7 +63,7 @@ export const DEFAULT_ONLINE_REGISTRATION_CONFIG: OnlineRegistrationConfig = {
     city: true,
     address: true,
     guardianName: false,
-    guardianPhone: false
+    guardianPhone: false,
   },
   requiredDocuments: [
     'Bilhete de Identidade (BI) ou Passaporte válido',
@@ -98,53 +99,7 @@ export const DEFAULT_ONLINE_REGISTRATION_CONFIG: OnlineRegistrationConfig = {
       required: false
     }
   ],
-  coursesConfig: [
-    {
-      courseId: 'prog-fullstack',
-      courseName: 'Engenharia de Software & Web Full-Stack',
-      category: 'Tecnologia',
-      active: true,
-      price: 1500,
-      monthlyFee: 4500,
-      duration: '12 Meses (1200h)',
-      requirements: ['10ª Classe Concluída ou equivalente', 'Conhecimentos básicos de computador', 'Idade mínima 16 anos'],
-      vacancies: 35,
-      filledVacancies: 29,
-      regimes: ['Pós-Laboral', 'Laboral', 'Online EAD'],
-      shifts: ['Manhã (08:00 - 12:00)', 'Tarde (13:30 - 17:30)', 'Noite (18:00 - 21:30)'],
-      documents: ['BI / Passaporte', 'Certificado 10ª ou 12ª', 'Foto Passe']
-    },
-    {
-      courseId: 'cybersecurity-redes',
-      courseName: 'Cibersegurança & Infraestrutura de Redes Cisco',
-      category: 'Tecnologia',
-      active: true,
-      price: 1500,
-      monthlyFee: 4800,
-      duration: '9 Meses (800h)',
-      requirements: ['12ª Classe Concluída', 'Noções de arquitetura de computadores', 'Idade mínima 17 anos'],
-      vacancies: 30,
-      filledVacancies: 26,
-      regimes: ['Laboral', 'Pós-Laboral'],
-      shifts: ['Manhã (08:00 - 12:00)', 'Noite (18:00 - 21:30)'],
-      documents: ['BI / Passaporte', 'Certificado 12ª', 'NUIT']
-    },
-    {
-      courseId: 'contabilidade-gestao',
-      courseName: 'Contabilidade Informatizada & Gestão Fiscal (PGC-NIRF)',
-      category: 'Gestão',
-      active: true,
-      price: 1200,
-      monthlyFee: 3800,
-      duration: '10 Meses (950h)',
-      requirements: ['10ª Classe Concluída', 'Cálculo aritmético básico'],
-      vacancies: 40,
-      filledVacancies: 37,
-      regimes: ['Pós-Laboral', 'Laboral'],
-      shifts: ['Tarde (13:30 - 17:30)', 'Noite (18:00 - 21:30)'],
-      documents: ['BI / Passaporte', 'Certificado de Habilitações']
-    }
-  ],
+  coursesConfig: MOZTECHWAVE_ONLINE_COURSES,
   autoApproveOnPayment: false,
   confirmationMessageTemplate: 'Prezado(a) {NOME}, sua inscrição no curso {CURSO} foi submetida com sucesso! Código: {CODIGO}. Acompanhe seu status pelo portal.'
 };

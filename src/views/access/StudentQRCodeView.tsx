@@ -322,8 +322,15 @@ export const StudentQRCodeView: React.FC = () => {
                 <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-cyan-400 to-transparent animate-bounce shadow-lg shadow-cyan-500/50" />
               )}
 
-              <div className="w-28 h-28 rounded-2xl bg-slate-900 border border-slate-800 shadow-inner flex items-center justify-center mb-4 text-indigo-400 relative">
-                <QrCode className="w-16 h-16 text-indigo-400" />
+              <div className="w-28 h-28 rounded-2xl bg-white border border-slate-700 shadow-inner flex items-center justify-center mb-4 p-1.5 relative">
+                {currentStudent ? (
+                  <RealQRCode
+                    value={`${typeof window !== 'undefined' ? window.location.origin : ''}/verify?card=${encodeURIComponent(currentStudent.code || currentStudent.id)}&inst=${encodeURIComponent(activeInstitution.id)}`}
+                    size={96}
+                  />
+                ) : (
+                  <QrCode className="w-16 h-16 text-indigo-500" />
+                )}
                 {isScanningActive && (
                   <div className="absolute inset-0 bg-indigo-600/20 rounded-2xl flex items-center justify-center">
                     <Scan className="w-12 h-12 text-cyan-400 animate-pulse" />

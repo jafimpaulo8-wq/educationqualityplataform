@@ -46,7 +46,8 @@ import {
   JobVacancyFormInput,
   listInstitutionJobApplications,
   listInstitutionJobVacancies,
-  updateJobApplicationStatusAndNotes
+  updateJobApplicationStatusAndNotes,
+  validateJobVacancyInput
 } from '../../services/jobRecruitmentService';
 import { getPublicJobsUrl } from '../../services/publicInstitutionService';
 
@@ -58,19 +59,19 @@ const CONTRACT_TYPES: JobContractType[] = [
 ];
 
 const VACANCY_STATUS_BADGES: Record<JobVacancyStatus, string> = {
-  rascunho: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-  publicada: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  encerrada: 'bg-slate-700/60 text-slate-300 border-slate-600'
+  rascunho: 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30',
+  publicada: 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30',
+  encerrada: 'bg-slate-100 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-600'
 };
 
 const APPLICATION_STATUS_BADGES: Record<JobApplicationStatus, string> = {
-  RECEBIDA: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
-  'EM ANÁLISE': 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
-  'PRÉ-SELECCIONADA': 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-  ENTREVISTA: 'bg-purple-500/15 text-purple-300 border-purple-500/30',
-  APROVADA: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  REJEITADA: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
-  RETIRADA: 'bg-slate-700/60 text-slate-300 border-slate-600'
+  RECEBIDA: 'bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300 border-sky-200 dark:border-sky-500/30',
+  'EM ANÁLISE': 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-800 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/30',
+  'PRÉ-SELECCIONADA': 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30',
+  ENTREVISTA: 'bg-purple-50 dark:bg-purple-500/15 text-purple-800 dark:text-purple-300 border-purple-200 dark:border-purple-500/30',
+  APROVADA: 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30',
+  REJEITADA: 'bg-rose-50 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300 border-rose-200 dark:border-rose-500/30',
+  RETIRADA: 'bg-slate-100 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-600'
 };
 
 export const RecruitmentManagerView: React.FC = () => {
@@ -100,6 +101,7 @@ export const RecruitmentManagerView: React.FC = () => {
   const [vacancyModalOpen, setVacancyModalOpen] = useState(false);
   const [editingVacancy, setEditingVacancy] = useState<JobVacancy | null>(null);
   const [isSavingVacancy, setIsSavingVacancy] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   const [formTitle, setFormTitle] = useState('');
   const [formDepartment, setFormDepartment] = useState('');
@@ -173,8 +175,12 @@ export const RecruitmentManagerView: React.FC = () => {
     setApplicationsLoadError(null);
 
     const [vacRes, appRes] = await Promise.allSettled([
-      listInstitutionJobVacancies(activeInstitution.id),
-      canReviewApplications ? listInstitutionJobApplications(activeInstitution.id) : Promise.resolve([] as JobApplication[])
+      canManageVacancies || canReviewApplications
+        ? listInstitutionJobVacancies(activeInstitution.id)
+        : Promise.resolve([] as JobVacancy[]),
+      canReviewApplications
+        ? listInstitutionJobApplications(activeInstitution.id)
+        : Promise.resolve([] as JobApplication[])
     ]);
 
     if (vacRes.status === 'fulfilled') {
@@ -209,11 +215,12 @@ export const RecruitmentManagerView: React.FC = () => {
     setApplications([]);
     setSelectedApplication(null);
     setVacancyModalOpen(false);
+    setModalError(null);
     setVacancyFilterId('todas');
     setLoadError(null);
     setApplicationsLoadError(null);
     void loadRecruitmentData();
-  }, [activeInstitution?.id, firebaseUser?.uid, canReviewApplications]);
+  }, [activeInstitution?.id, firebaseUser?.uid, canManageVacancies, canReviewApplications]);
 
   const publicJobsUrl = useMemo(() => getPublicJobsUrl(activeInstitution), [activeInstitution]);
 
@@ -233,6 +240,7 @@ export const RecruitmentManagerView: React.FC = () => {
     }
     const defaultDeadline = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
     setEditingVacancy(null);
+    setModalError(null);
     setFormTitle('');
     setFormDepartment('');
     setFormLocation(activeInstitution.city || 'Nacala');
@@ -255,6 +263,7 @@ export const RecruitmentManagerView: React.FC = () => {
       return;
     }
     setEditingVacancy(vacancy);
+    setModalError(null);
     setFormTitle(vacancy.title);
     setFormDepartment(vacancy.department || '');
     setFormLocation(vacancy.location);
@@ -275,13 +284,14 @@ export const RecruitmentManagerView: React.FC = () => {
     e.preventDefault();
     if (!activeInstitution?.id) return;
 
+    const parsedCount = Math.max(1, Math.floor(Number(formVacanciesCount) || 1));
     const input: JobVacancyFormInput = {
       title: formTitle,
       department: formDepartment,
       location: formLocation,
       contractType: formContractType,
       salaryRange: formSalaryRange,
-      vacanciesCount: Number(formVacanciesCount || 1),
+      vacanciesCount: parsedCount,
       deadline: formDeadline,
       description: formDescription,
       requirements: formRequirementsText.split('\n').map(l => l.trim()).filter(Boolean),
@@ -291,6 +301,16 @@ export const RecruitmentManagerView: React.FC = () => {
       status: formStatus
     };
 
+    const validation = validateJobVacancyInput(activeInstitution.id, input);
+    if (!validation.valid) {
+      const errMsg = validation.error || 'Verifique os campos obrigatórios antes de guardar.';
+      setModalError(errMsg);
+      soundManager.playError();
+      toastError('Dados da vaga incompletos', errMsg);
+      return;
+    }
+
+    setModalError(null);
     setIsSavingVacancy(true);
     try {
       const saved = await createOrUpdateJobVacancy(activeInstitution, input, actor, editingVacancy);
@@ -310,8 +330,10 @@ export const RecruitmentManagerView: React.FC = () => {
         type: 'system'
       });
     } catch (err: any) {
+      const errMsg = formatRecruitmentErrorMessage(err, 'Verifique os campos obrigatórios e tente novamente.');
+      setModalError(errMsg);
       soundManager.playError();
-      toastError('Erro ao gravar vaga', formatRecruitmentErrorMessage(err, 'Verifique os campos obrigatórios.'));
+      toastError('Erro ao gravar vaga', errMsg);
     } finally {
       setIsSavingVacancy(false);
     }
@@ -439,25 +461,27 @@ export const RecruitmentManagerView: React.FC = () => {
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
       {/* Header */}
-      <div className={`p-6 rounded-3xl border flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
-        isLight ? 'bg-white border-slate-200 shadow-sm' : 'bg-slate-900/90 border-slate-800'
+      <div className={`p-6 rounded-2xl border flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+        isLight ? 'bg-white border-slate-200 shadow-xs' : 'bg-slate-900/90 border-slate-800'
       }`}>
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <div className="w-10 h-10 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400">
+          <div className="flex items-center gap-3">
+            <div className={`w-10 h-10 rounded-xl border flex items-center justify-center ${
+              isLight ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-sky-500/15 border-sky-500/30 text-sky-400'
+            }`}>
               <Briefcase className="w-5 h-5" />
             </div>
             <div>
-              <span className="text-[10px] font-bold uppercase tracking-widest text-sky-400 font-mono block">
-                SIGAR PRO • RECRUTAMENTO INSTITUCIONAL
+              <span className={`text-xs font-semibold block ${isLight ? 'text-blue-700' : 'text-sky-400'}`}>
+                Recrutamento Institucional
               </span>
-              <h1 className="text-xl sm:text-2xl font-black tracking-tight">
+              <h1 className={`text-xl sm:text-2xl font-bold tracking-tight ${isLight ? 'text-slate-900' : 'text-white'}`}>
                 Vagas de Emprego &amp; Candidaturas
               </h1>
             </div>
           </div>
           <p className={`text-xs ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
-            Instituição activa: <strong className={isLight ? 'text-slate-900' : 'text-white'}>{activeInstitution.name}</strong> — Módulo de RH independente de vagas de cursos.
+            Instituição activa: <strong className={isLight ? 'text-slate-900' : 'text-white'}>{activeInstitution.name}</strong> · Gestão de vagas de emprego e equipa.
           </p>
         </div>
 
@@ -465,14 +489,14 @@ export const RecruitmentManagerView: React.FC = () => {
           <button
             type="button"
             onClick={handleCopyPublicLink}
-            className={`px-3.5 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+            className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${
               isLight
                 ? 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100'
                 : 'bg-slate-950 border-slate-700 text-slate-200 hover:bg-slate-800'
             }`}
             title={publicJobsUrl}
           >
-            {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-sky-400" />}
+            {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />}
             <span>{copiedLink ? 'Link Copiado!' : 'Link Público de Vagas'}</span>
           </button>
 
@@ -480,13 +504,15 @@ export const RecruitmentManagerView: React.FC = () => {
             <button
               type="button"
               onClick={openNewVacancyModal}
-              className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md cursor-pointer transition-all"
+              className="px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer transition-all"
             >
               <Plus className="w-4 h-4" />
               <span>Nova Vaga de Emprego</span>
             </button>
           ) : (
-            <span className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[11px] font-semibold">
+            <span className={`px-3 py-2 rounded-xl border text-[11px] font-semibold ${
+              isLight ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+            }`}>
               Sem permissão explícita (vagas.manage) para publicar vagas
             </span>
           )}
@@ -496,24 +522,24 @@ export const RecruitmentManagerView: React.FC = () => {
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className={`p-4 rounded-2xl border ${isLight ? 'bg-white border-slate-200' : 'bg-slate-900/70 border-slate-800'}`}>
-          <span className="text-[11px] font-semibold text-slate-400">Vagas Registadas</span>
-          <div className="text-2xl font-black mt-1">{stats.totalVacancies}</div>
-          <span className="text-[11px] text-emerald-400 font-semibold">{stats.publishedVacancies} publicadas</span>
+          <span className={`text-[11px] font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Vagas Registadas</span>
+          <div className="text-2xl font-bold tabular-nums mt-1">{stats.totalVacancies}</div>
+          <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold">{stats.publishedVacancies} publicadas</span>
         </div>
         <div className={`p-4 rounded-2xl border ${isLight ? 'bg-white border-slate-200' : 'bg-slate-900/70 border-slate-800'}`}>
-          <span className="text-[11px] font-semibold text-slate-400">Total Candidaturas</span>
-          <div className="text-2xl font-black mt-1">{stats.totalApplications}</div>
-          <span className="text-[11px] text-sky-400 font-semibold">Com CV anexado</span>
+          <span className={`text-[11px] font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Total Candidaturas</span>
+          <div className="text-2xl font-bold tabular-nums mt-1">{stats.totalApplications}</div>
+          <span className="text-[11px] text-blue-700 dark:text-sky-400 font-semibold">Com CV anexado</span>
         </div>
         <div className={`p-4 rounded-2xl border ${isLight ? 'bg-white border-slate-200' : 'bg-slate-900/70 border-slate-800'}`}>
-          <span className="text-[11px] font-semibold text-slate-400">Em Triagem / Entrevista</span>
-          <div className="text-2xl font-black mt-1">{stats.inProgressApplications}</div>
-          <span className="text-[11px] text-amber-400 font-semibold">Aguardam decisão</span>
+          <span className={`text-[11px] font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Em Triagem / Entrevista</span>
+          <div className="text-2xl font-bold tabular-nums mt-1">{stats.inProgressApplications}</div>
+          <span className="text-[11px] text-amber-700 dark:text-amber-400 font-semibold">Aguardam decisão</span>
         </div>
         <div className={`p-4 rounded-2xl border ${isLight ? 'bg-white border-slate-200' : 'bg-slate-900/70 border-slate-800'}`}>
-          <span className="text-[11px] font-semibold text-slate-400">Candidatos Aprovados</span>
-          <div className="text-2xl font-black mt-1">{stats.approvedApplications}</div>
-          <span className="text-[11px] text-emerald-400 font-semibold">Prontos para contratação</span>
+          <span className={`text-[11px] font-semibold ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Candidatos Aprovados</span>
+          <div className="text-2xl font-bold tabular-nums mt-1">{stats.approvedApplications}</div>
+          <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold">Prontos para contratação</span>
         </div>
       </div>
 
@@ -527,8 +553,8 @@ export const RecruitmentManagerView: React.FC = () => {
             onClick={() => { setActiveTab('vacancies'); setStatusFilter('todos'); }}
             className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition-all ${
               activeTab === 'vacancies'
-                ? 'bg-sky-600 text-white shadow-sm'
-                : isLight ? 'bg-slate-100 text-slate-600 hover:bg-slate-200' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                ? 'bg-blue-700 text-white shadow-sm'
+                : isLight ? 'bg-slate-100 text-slate-700 hover:bg-slate-200' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
             }`}
           >
             Vagas de Emprego ({vacancies.length})
@@ -538,8 +564,8 @@ export const RecruitmentManagerView: React.FC = () => {
             onClick={() => { setActiveTab('applications'); setStatusFilter('todos'); }}
             className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition-all ${
               activeTab === 'applications'
-                ? 'bg-sky-600 text-white shadow-sm'
-                : isLight ? 'bg-slate-100 text-slate-600 hover:bg-slate-200' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                ? 'bg-blue-700 text-white shadow-sm'
+                : isLight ? 'bg-slate-100 text-slate-700 hover:bg-slate-200' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
             }`}
           >
             Candidaturas Recebidas ({applications.length})
@@ -601,14 +627,16 @@ export const RecruitmentManagerView: React.FC = () => {
       {/* Main Content */}
       {isLoading ? (
         <div className="p-12 text-center">
-          <Loader2 className="w-8 h-8 animate-spin text-sky-400 mx-auto mb-2" />
-          <p className="text-xs text-slate-400">A carregar dados de recrutamento...</p>
+          <Loader2 className="w-8 h-8 animate-spin text-blue-600 dark:text-sky-400 mx-auto mb-2" />
+          <p className="text-xs text-slate-500 dark:text-slate-400">A carregar dados de recrutamento...</p>
         </div>
       ) : activeTab === 'vacancies' && loadError ? (
-        <div className="p-6 rounded-3xl border border-rose-500/40 bg-rose-500/10 text-center space-y-3">
-          <AlertTriangle className="w-9 h-9 text-rose-400 mx-auto" />
-          <h3 className="text-base font-bold text-rose-200">Falha ao carregar vagas desta instituição</h3>
-          <p className="text-xs text-rose-300 max-w-xl mx-auto font-mono break-words">{loadError}</p>
+        <div className={`p-6 rounded-2xl border text-center space-y-3 ${
+          isLight ? 'border-rose-200 bg-rose-50' : 'border-rose-500/40 bg-rose-500/10'
+        }`}>
+          <AlertTriangle className="w-9 h-9 text-rose-500 mx-auto" />
+          <h3 className={`text-base font-bold ${isLight ? 'text-rose-900' : 'text-rose-200'}`}>Falha ao carregar vagas desta instituição</h3>
+          <p className={`text-xs max-w-xl mx-auto font-mono break-words ${isLight ? 'text-rose-700' : 'text-rose-300'}`}>{loadError}</p>
           <button
             type="button"
             onClick={() => void loadRecruitmentData()}
@@ -620,25 +648,27 @@ export const RecruitmentManagerView: React.FC = () => {
         </div>
       ) : activeTab === 'vacancies' ? (
         filteredVacancies.length === 0 ? (
-          <div className={`p-12 rounded-3xl border text-center space-y-3 ${
+          <div className={`p-12 rounded-2xl border text-center space-y-3 ${
             isLight ? 'bg-white border-slate-200' : 'bg-slate-900/60 border-slate-800'
           }`}>
-            <Briefcase className="w-10 h-10 text-slate-500 mx-auto" />
+            <Briefcase className="w-10 h-10 text-slate-400 mx-auto" />
             <h3 className="text-base font-bold">Nenhuma vaga de emprego registada</h3>
-            <p className="text-xs text-slate-400 max-w-md mx-auto">
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
               Crie a primeira vaga de recrutamento da sua instituição para receber currículos e candidaturas organizadas.
             </p>
             {canManageVacancies ? (
               <button
                 type="button"
                 onClick={openNewVacancyModal}
-                className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
+                className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-600 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
               >
                 <Plus className="w-4 h-4" />
                 Criar Primeira Vaga
               </button>
             ) : (
-              <span className="inline-block px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[11px] font-semibold">
+              <span className={`inline-block px-3 py-1.5 rounded-xl border text-[11px] font-semibold ${
+                isLight ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+              }`}>
                 Sem permissão explícita (vagas.manage) para criar vagas
               </span>
             )}
@@ -650,22 +680,24 @@ export const RecruitmentManagerView: React.FC = () => {
               return (
                 <div
                   key={vacancy.id}
-                  className={`p-5 rounded-3xl border flex flex-col justify-between gap-4 ${
-                    isLight ? 'bg-white border-slate-200 shadow-sm' : 'bg-slate-900/80 border-slate-800'
+                  className={`p-5 rounded-2xl border flex flex-col justify-between gap-4 ${
+                    isLight ? 'bg-white border-slate-200 shadow-xs' : 'bg-slate-900/80 border-slate-800'
                   }`}
                 >
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border ${VACANCY_STATUS_BADGES[vacancy.status]}`}>
+                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase border ${VACANCY_STATUS_BADGES[vacancy.status]}`}>
                           {vacancy.status}
                         </span>
                         <h3 className="text-base font-bold mt-2">{vacancy.title}</h3>
                         {vacancy.department && (
-                          <p className="text-xs text-sky-400 font-semibold">{vacancy.department}</p>
+                          <p className="text-xs text-blue-700 dark:text-sky-400 font-semibold">{vacancy.department}</p>
                         )}
                       </div>
-                      <span className="text-[11px] font-mono px-2 py-1 rounded-lg bg-slate-800 text-slate-300 shrink-0">
+                      <span className={`text-[11px] font-mono px-2 py-1 rounded-lg border shrink-0 tabular-nums ${
+                        isLight ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-slate-800 border-slate-700 text-slate-300'
+                      }`}>
                         {vacancy.vacanciesCount ?? 1} vaga{(vacancy.vacanciesCount ?? 1) > 1 ? 's' : ''}
                       </span>
                     </div>
@@ -674,30 +706,36 @@ export const RecruitmentManagerView: React.FC = () => {
                       {vacancy.description}
                     </p>
 
-                    <div className="flex flex-wrap gap-3 text-[11px] text-slate-400">
+                    <div className={`flex flex-wrap gap-3 text-[11px] ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                       <span className="flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5 text-sky-400" />
+                        <MapPin className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
                         {vacancy.location}
                       </span>
                       <span className="flex items-center gap-1">
-                        <Briefcase className="w-3.5 h-3.5 text-emerald-400" />
+                        <Briefcase className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                         {vacancy.contractType}
                       </span>
                       <span className="flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5 text-amber-400" />
+                        <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                         Prazo: {vacancy.deadline}
                       </span>
                     </div>
                   </div>
 
-                  <div className="pt-3 border-t border-slate-800/60 flex flex-wrap items-center justify-between gap-2">
+                  <div className={`pt-3 border-t flex flex-wrap items-center justify-between gap-2 ${
+                    isLight ? 'border-slate-200' : 'border-slate-800/60'
+                  }`}>
                     <button
                       type="button"
                       onClick={() => {
                         setVacancyFilterId(vacancy.id);
                         setActiveTab('applications');
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                        isLight
+                          ? 'bg-sky-50 hover:bg-sky-100 text-sky-800 border-sky-200'
+                          : 'bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border-sky-500/30'
+                      }`}
                     >
                       <Users className="w-3.5 h-3.5" />
                       Candidatos ({candCount})
@@ -708,7 +746,11 @@ export const RecruitmentManagerView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => openEditVacancyModal(vacancy)}
-                          className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                          className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1 cursor-pointer ${
+                            isLight
+                              ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-800'
+                              : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+                          }`}
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                           Editar
@@ -718,7 +760,11 @@ export const RecruitmentManagerView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleToggleVacancyStatus(vacancy, 'publicada')}
-                            className="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                            className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                              isLight
+                                ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                                : 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border-emerald-500/30'
+                            }`}
                           >
                             <Send className="w-3.5 h-3.5" />
                             Publicar
@@ -727,7 +773,11 @@ export const RecruitmentManagerView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleToggleVacancyStatus(vacancy, 'encerrada')}
-                            className="px-3 py-1.5 rounded-xl bg-rose-600/15 hover:bg-rose-600/25 text-rose-300 border border-rose-500/30 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                            className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                              isLight
+                                ? 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-200'
+                                : 'bg-rose-600/15 hover:bg-rose-600/25 text-rose-300 border-rose-500/30'
+                            }`}
                           >
                             <Archive className="w-3.5 h-3.5" />
                             Encerrar
@@ -742,18 +792,22 @@ export const RecruitmentManagerView: React.FC = () => {
           </div>
         )
       ) : !canReviewApplications ? (
-        <div className="p-8 rounded-3xl border border-amber-500/30 bg-amber-500/10 text-center space-y-2">
-          <Lock className="w-8 h-8 text-amber-400 mx-auto" />
-          <h3 className="text-base font-bold text-amber-200">Sem permissão para rever candidaturas</h3>
-          <p className="text-xs text-amber-300">
+        <div className={`p-8 rounded-2xl border text-center space-y-2 ${
+          isLight ? 'border-amber-200 bg-amber-50' : 'border-amber-500/30 bg-amber-500/10'
+        }`}>
+          <Lock className="w-8 h-8 text-amber-500 mx-auto" />
+          <h3 className={`text-base font-bold ${isLight ? 'text-amber-900' : 'text-amber-200'}`}>Sem permissão para rever candidaturas</h3>
+          <p className={`text-xs ${isLight ? 'text-amber-800' : 'text-amber-300'}`}>
             Requer permissão explícita (vagas.review_applications ou vagas.manage) atribuída ao perfil na instituição.
           </p>
         </div>
       ) : applicationsLoadError ? (
-        <div className="p-6 rounded-3xl border border-rose-500/40 bg-rose-500/10 text-center space-y-3">
-          <AlertTriangle className="w-9 h-9 text-rose-400 mx-auto" />
-          <h3 className="text-base font-bold text-rose-200">Falha ao carregar candidaturas desta instituição</h3>
-          <p className="text-xs text-rose-300 max-w-xl mx-auto font-mono break-words">{applicationsLoadError}</p>
+        <div className={`p-6 rounded-2xl border text-center space-y-3 ${
+          isLight ? 'border-rose-200 bg-rose-50' : 'border-rose-500/40 bg-rose-500/10'
+        }`}>
+          <AlertTriangle className="w-9 h-9 text-rose-500 mx-auto" />
+          <h3 className={`text-base font-bold ${isLight ? 'text-rose-900' : 'text-rose-200'}`}>Falha ao carregar candidaturas desta instituição</h3>
+          <p className={`text-xs max-w-xl mx-auto font-mono break-words ${isLight ? 'text-rose-700' : 'text-rose-300'}`}>{applicationsLoadError}</p>
           <button
             type="button"
             onClick={() => void loadRecruitmentData()}
@@ -822,13 +876,15 @@ export const RecruitmentManagerView: React.FC = () => {
 
       {/* Modal Criar / Editar Vaga */}
       {vacancyModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs">
-          <div className={`w-full max-w-2xl rounded-3xl border shadow-2xl max-h-[90vh] flex flex-col overflow-hidden ${
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+          <div className={`w-full max-w-2xl rounded-2xl border shadow-2xl max-h-[90vh] flex flex-col overflow-hidden ${
             isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-slate-900 border-slate-700 text-white'
           }`}>
-            <div className="p-5 border-b border-slate-800/70 flex items-center justify-between">
+            <div className={`p-5 border-b flex items-center justify-between ${
+              isLight ? 'border-slate-200' : 'border-slate-800/70'
+            }`}>
               <div className="flex items-center gap-2">
-                <Briefcase className="w-5 h-5 text-sky-400" />
+                <Briefcase className="w-5 h-5 text-blue-600 dark:text-sky-400" />
                 <h3 className="text-base font-bold">
                   {editingVacancy ? 'Editar Vaga de Emprego' : 'Nova Vaga de Emprego'}
                 </h3>
@@ -836,13 +892,24 @@ export const RecruitmentManagerView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setVacancyModalOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 cursor-pointer"
+                className={`p-1.5 rounded-lg cursor-pointer ${
+                  isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-slate-800 text-slate-400'
+                }`}
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveVacancy} className="p-5 overflow-y-auto space-y-4 text-xs">
+            <form onSubmit={handleSaveVacancy} noValidate className="p-5 overflow-y-auto space-y-4 text-xs">
+              {modalError && (
+                <div className={`p-3 rounded-xl border font-semibold flex items-start gap-2 ${
+                  isLight ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-rose-500/40 bg-rose-500/10 text-rose-300'
+                }`}>
+                  <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                  <span>{modalError}</span>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold mb-1">Título da Vaga *</label>
@@ -850,9 +917,9 @@ export const RecruitmentManagerView: React.FC = () => {
                     type="text"
                     required
                     value={formTitle}
-                    onChange={(e) => setFormTitle(e.target.value)}
+                    onChange={(e) => { setFormTitle(e.target.value); setModalError(null); }}
                     placeholder="Ex: Formador de Informática / Contabilista"
-                    className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300' : 'bg-slate-950 border-slate-700'}`}
+                    className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-slate-950 border-slate-700 text-white'}`}
                   />
                 </div>
                 <div>
@@ -862,7 +929,7 @@ export const RecruitmentManagerView: React.FC = () => {
                     value={formDepartment}
                     onChange={(e) => setFormDepartment(e.target.value)}
                     placeholder="Ex: Direcção Pedagógica / Administração"
-                    className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300' : 'bg-slate-950 border-slate-700'}`}
+                    className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-slate-950 border-slate-700 text-white'}`}
                   />
                 </div>
               </div>
@@ -874,9 +941,9 @@ export const RecruitmentManagerView: React.FC = () => {
                     type="text"
                     required
                     value={formLocation}
-                    onChange={(e) => setFormLocation(e.target.value)}
+                    onChange={(e) => { setFormLocation(e.target.value); setModalError(null); }}
                     placeholder="Nacala-Porto"
-                    className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300' : 'bg-slate-950 border-slate-700'}`}
+                    className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-slate-950 border-slate-700 text-white'}`}
                   />
                 </div>
                 <div>
@@ -884,7 +951,7 @@ export const RecruitmentManagerView: React.FC = () => {
                   <select
                     value={formContractType}
                     onChange={(e) => setFormContractType(e.target.value as JobContractType)}
-                    className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300' : 'bg-slate-950 border-slate-700'}`}
+                    className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-slate-950 border-slate-700 text-white'}`}
                   >
                     {CONTRACT_TYPES.map(t => (
                       <option key={t} value={t}>{t}</option>
@@ -897,8 +964,8 @@ export const RecruitmentManagerView: React.FC = () => {
                     type="date"
                     required
                     value={formDeadline}
-                    onChange={(e) => setFormDeadline(e.target.value)}
-                    className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300' : 'bg-slate-950 border-slate-700'}`}
+                    onChange={(e) => { setFormDeadline(e.target.value); setModalError(null); }}
+                    className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-slate-950 border-slate-700 text-white'}`}
                   />
                 </div>
               </div>
@@ -912,8 +979,8 @@ export const RecruitmentManagerView: React.FC = () => {
                     max={50}
                     required
                     value={formVacanciesCount}
-                    onChange={(e) => setFormVacanciesCount(Number(e.target.value))}
-                    className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300' : 'bg-slate-950 border-slate-700'}`}
+                    onChange={(e) => setFormVacanciesCount(Math.max(1, Number(e.target.value) || 1))}
+                    className={`w-full px-3 py-2 rounded-xl border tabular-nums ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-slate-950 border-slate-700 text-white'}`}
                   />
                 </div>
                 <div>
@@ -923,7 +990,7 @@ export const RecruitmentManagerView: React.FC = () => {
                     value={formSalaryRange}
                     onChange={(e) => setFormSalaryRange(e.target.value)}
                     placeholder="Opcional (Ex: A combinar)"
-                    className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300' : 'bg-slate-950 border-slate-700'}`}
+                    className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-slate-950 border-slate-700 text-white'}`}
                   />
                 </div>
                 <div>
@@ -931,7 +998,7 @@ export const RecruitmentManagerView: React.FC = () => {
                   <select
                     value={formStatus}
                     onChange={(e) => setFormStatus(e.target.value as JobVacancyStatus)}
-                    className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300' : 'bg-slate-950 border-slate-700'}`}
+                    className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-slate-950 border-slate-700 text-white'}`}
                   >
                     <option value="publicada">Publicada (Visível ao público)</option>
                     <option value="rascunho">Rascunho (Apenas interno)</option>
@@ -941,14 +1008,23 @@ export const RecruitmentManagerView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-semibold mb-1">Descrição da Função e Responsabilidades *</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block font-semibold">Descrição da Função e Responsabilidades *</label>
+                  <span className={`text-[10px] tabular-nums ${
+                    formDescription.trim().length >= 15
+                      ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                      : isLight ? 'text-slate-500' : 'text-slate-400'
+                  }`}>
+                    {formDescription.trim().length}/15 caracteres mín.
+                  </span>
+                </div>
                 <textarea
                   rows={3}
                   required
                   value={formDescription}
-                  onChange={(e) => setFormDescription(e.target.value)}
+                  onChange={(e) => { setFormDescription(e.target.value); setModalError(null); }}
                   placeholder="Descreva as responsabilidades principais, objectivos do cargo e contexto..."
-                  className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300' : 'bg-slate-950 border-slate-700'}`}
+                  className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-slate-950 border-slate-700 text-white'}`}
                 />
               </div>
 
@@ -959,7 +1035,7 @@ export const RecruitmentManagerView: React.FC = () => {
                   value={formRequirementsText}
                   onChange={(e) => setFormRequirementsText(e.target.value)}
                   placeholder={'Licenciatura ou nível médio técnico\nExperiência mínima de 2 anos\nDomínio de ferramentas digitais'}
-                  className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300' : 'bg-slate-950 border-slate-700'}`}
+                  className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-slate-950 border-slate-700 text-white'}`}
                 />
               </div>
 
@@ -971,7 +1047,7 @@ export const RecruitmentManagerView: React.FC = () => {
                     value={formQualifications}
                     onChange={(e) => setFormQualifications(e.target.value)}
                     placeholder="Ex: Licenciatura em Educação / Engenharia"
-                    className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300' : 'bg-slate-950 border-slate-700'}`}
+                    className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-slate-950 border-slate-700 text-white'}`}
                   />
                 </div>
                 <div>
@@ -981,7 +1057,7 @@ export const RecruitmentManagerView: React.FC = () => {
                     value={formExperienceRequired}
                     onChange={(e) => setFormExperienceRequired(e.target.value)}
                     placeholder="Ex: 2 anos em funções similares"
-                    className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300' : 'bg-slate-950 border-slate-700'}`}
+                    className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-slate-950 border-slate-700 text-white'}`}
                   />
                 </div>
               </div>
@@ -992,22 +1068,26 @@ export const RecruitmentManagerView: React.FC = () => {
                   type="text"
                   value={formRequiredAttachmentsText}
                   onChange={(e) => setFormRequiredAttachmentsText(e.target.value)}
-                  className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300' : 'bg-slate-950 border-slate-700'}`}
+                  className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-slate-950 border-slate-700 text-white'}`}
                 />
               </div>
 
-              <div className="pt-3 border-t border-slate-800/70 flex justify-end gap-2">
+              <div className={`pt-3 border-t flex justify-end gap-2 ${
+                isLight ? 'border-slate-200' : 'border-slate-800/70'
+              }`}>
                 <button
                   type="button"
                   onClick={() => setVacancyModalOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold cursor-pointer"
+                  className={`px-4 py-2 rounded-xl font-semibold cursor-pointer ${
+                    isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                  }`}
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingVacancy}
-                  className="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-5 py-2 rounded-xl bg-blue-700 hover:bg-blue-600 text-white font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   {isSavingVacancy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>{editingVacancy ? 'Guardar Alterações' : 'Publicar / Guardar Vaga'}</span>
@@ -1020,25 +1100,29 @@ export const RecruitmentManagerView: React.FC = () => {
 
       {/* Modal Análise de Candidatura & Histórico */}
       {selectedApplication && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs">
-          <div className={`w-full max-w-3xl rounded-3xl border shadow-2xl max-h-[92vh] flex flex-col overflow-hidden ${
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+          <div className={`w-full max-w-3xl rounded-2xl border shadow-2xl max-h-[92vh] flex flex-col overflow-hidden ${
             isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-slate-900 border-slate-700 text-white'
           }`}>
-            <div className="p-5 border-b border-slate-800/70 flex items-center justify-between">
+            <div className={`p-5 border-b flex items-center justify-between ${
+              isLight ? 'border-slate-200' : 'border-slate-800/70'
+            }`}>
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-sky-400">{selectedApplication.applicationCode}</span>
-                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${APPLICATION_STATUS_BADGES[selectedApplication.status]}`}>
+                  <span className="font-mono text-xs font-bold text-blue-700 dark:text-sky-400">{selectedApplication.applicationCode}</span>
+                  <span className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold border ${APPLICATION_STATUS_BADGES[selectedApplication.status]}`}>
                     {selectedApplication.status}
                   </span>
                 </div>
                 <h3 className="text-lg font-bold mt-1">{selectedApplication.fullName}</h3>
-                <p className="text-xs text-slate-400">Vaga: {selectedApplication.vacancyTitle}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Vaga: {selectedApplication.vacancyTitle}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedApplication(null)}
-                className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 cursor-pointer"
+                className={`p-1.5 rounded-lg cursor-pointer ${
+                  isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-slate-800 text-slate-400'
+                }`}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1109,7 +1193,11 @@ export const RecruitmentManagerView: React.FC = () => {
                         <a
                           href={att.dataUrl}
                           download={att.fileName}
-                          className="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 font-bold flex items-center gap-1 shrink-0"
+                          className={`px-3 py-1.5 rounded-lg border font-bold flex items-center gap-1 shrink-0 ${
+                            isLight
+                              ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                              : 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border-emerald-500/30'
+                          }`}
                         >
                           <Download className="w-3.5 h-3.5" />
                           Descarregar
@@ -1125,14 +1213,14 @@ export const RecruitmentManagerView: React.FC = () => {
                 <form onSubmit={handleSaveApplicationReview} className={`p-4 rounded-2xl border space-y-3 ${
                   isLight ? 'bg-slate-50 border-slate-200' : 'bg-slate-950 border-slate-800'
                 }`}>
-                  <h4 className="font-bold text-xs uppercase text-sky-400">Actualizar Parecer de Recrutamento</h4>
+                  <h4 className="font-bold text-xs uppercase text-blue-700 dark:text-sky-400">Actualizar Parecer de Recrutamento</h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block font-semibold mb-1">Novo Estado</label>
                       <select
                         value={reviewNextStatus}
                         onChange={(e) => setReviewNextStatus(e.target.value as JobApplicationStatus)}
-                        className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-white border-slate-300' : 'bg-slate-900 border-slate-700'}`}
+                        className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-slate-900 border-slate-700 text-white'}`}
                       >
                         {JOB_APPLICATION_STATUS_ORDER.map(st => (
                           <option key={st} value={st}>{st}</option>
@@ -1146,7 +1234,7 @@ export const RecruitmentManagerView: React.FC = () => {
                         value={reviewPublicSummary}
                         onChange={(e) => setReviewPublicSummary(e.target.value)}
                         placeholder="Ex: Convocado para entrevista presencial"
-                        className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-white border-slate-300' : 'bg-slate-900 border-slate-700'}`}
+                        className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-slate-900 border-slate-700 text-white'}`}
                       />
                     </div>
                   </div>
@@ -1157,14 +1245,14 @@ export const RecruitmentManagerView: React.FC = () => {
                       value={reviewInternalNotes}
                       onChange={(e) => setReviewInternalNotes(e.target.value)}
                       placeholder="Registe parecer técnico, avaliação de entrevista ou observações internas..."
-                      className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-white border-slate-300' : 'bg-slate-900 border-slate-700'}`}
+                      className={`w-full px-3 py-2 rounded-xl border ${isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-slate-900 border-slate-700 text-white'}`}
                     />
                   </div>
                   <div className="flex justify-end">
                     <button
                       type="submit"
                       disabled={isUpdatingApp}
-                      className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-600 text-white font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       {isUpdatingApp ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
                       Guardar Parecer &amp; Estado
@@ -1172,24 +1260,28 @@ export const RecruitmentManagerView: React.FC = () => {
                   </div>
                 </form>
               ) : (
-                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-semibold">
+                <div className={`p-3 rounded-xl border text-xs font-semibold ${
+                  isLight ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                }`}>
                   Sem permissão para alterar o estado desta candidatura.
                 </div>
               )}
 
               {/* Histórico / Auditoria */}
               <div>
-                <h4 className="font-bold text-xs uppercase text-slate-400 mb-2 flex items-center gap-1.5">
-                  <History className="w-3.5 h-3.5 text-sky-400" />
+                <h4 className="font-bold text-xs uppercase text-slate-500 dark:text-slate-400 mb-2 flex items-center gap-1.5">
+                  <History className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
                   Histórico de Auditoria
                 </h4>
                 <div className="space-y-2">
                   {(selectedApplication.statusHistory || []).slice().reverse().map(entry => (
-                    <div key={entry.id} className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 flex items-start justify-between gap-3">
+                    <div key={entry.id} className={`p-2.5 rounded-xl border flex items-start justify-between gap-3 ${
+                      isLight ? 'bg-slate-50 border-slate-200' : 'bg-slate-950/60 border-slate-800/80'
+                    }`}>
                       <div>
-                        <span className="font-bold text-sky-300">{entry.toStatus}</span>
+                        <span className="font-bold text-blue-700 dark:text-sky-300">{entry.toStatus}</span>
                         {entry.fromStatus && <span className="text-slate-500"> (de {entry.fromStatus})</span>}
-                        {entry.note && <p className="text-slate-300 mt-0.5">{entry.note}</p>}
+                        {entry.note && <p className={`mt-0.5 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>{entry.note}</p>}
                         <span className="text-[10px] text-slate-500">Por {entry.actorName} ({entry.actorRole})</span>
                       </div>
                       <span className="text-[10px] text-slate-500 font-mono shrink-0">

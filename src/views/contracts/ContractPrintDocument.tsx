@@ -1,6 +1,7 @@
 import React from 'react';
 import { GeneratedContract, Institution } from '../../types';
 import { ShieldCheck, CheckCircle2, QrCode } from 'lucide-react';
+import { RealQRCode } from '../../components/common/RealQRCode';
 
 interface ContractPrintDocumentProps {
   contract: GeneratedContract;
@@ -261,7 +262,12 @@ export const ContractPrintDocument: React.FC<ContractPrintDocumentProps> = ({
         {/* Rodapé Legal com Código de Validação */}
         <div className="mt-12 pt-4 border-t border-slate-200 font-sans flex flex-col sm:flex-row items-center justify-between gap-4 text-[10px] text-slate-500">
           <div className="flex items-center gap-2">
-            <QrCode className="w-8 h-8 text-slate-700" />
+            <div className="p-1 bg-white border border-slate-200 rounded">
+              <RealQRCode
+                value={`${typeof window !== 'undefined' ? window.location.origin : ''}/verify/${encodeURIComponent(`SIGAR-LEG-${contract.id.toUpperCase()}`)}`}
+                size={48}
+              />
+            </div>
             <div>
               <div className="font-mono font-bold text-slate-800">HASH: SIGAR-LEG-{contract.id.toUpperCase()}</div>
               <div>Documento digital autêntico registado na base central de Moçambique.</div>

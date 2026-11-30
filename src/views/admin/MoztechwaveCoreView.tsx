@@ -50,7 +50,8 @@ import {
   BarChart3,
   Calendar,
   DollarSign,
-  Trash2
+  Trash2,
+  Copy
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Institution, UserRole, CertificateData, SaasAdminExpense, ROLE_DEFINITIONS, toCanonicalRole } from '../../types';
@@ -62,6 +63,8 @@ import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../../services/firebase';
 import { InstitutionLogoBadge } from '../../components/common/InstitutionLogoBadge';
 import { UserInvitationsPanel } from '../../components/auth/UserInvitationsPanel';
+import { getPublicRegistrationUrl, normalizeSlug } from '../../services/publicInstitutionService';
+import { openExternalLink } from '../../utils/openExternalLink';
 
 export type CoreTab = 
   | 'dashboard' 
@@ -103,6 +106,7 @@ export const MoztechwaveCoreView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<CoreTab>('dashboard');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedInstId, setSelectedInstId] = useState<string | null>(null);
+  const [copiedPortalInstId, setCopiedPortalInstId] = useState<string | null>(null);
 
   // 90.2 Inst modals
   const [showCreateInstModal, setShowCreateInstModal] = useState(false);
@@ -1059,6 +1063,8 @@ export const MoztechwaveCoreView: React.FC = () => {
                 <tbody className="divide-y divide-slate-800/60">
                   {filteredInstitutions.map(inst => {
                     const isSuspended = inst.status === 'Suspensa';
+                    const portalSlug = normalizeSlug(inst.slug || inst.code || inst.name || inst.id);
+                    const portalUrl = getPublicRegistrationUrl({ ...inst, slug: portalSlug });
                     return (
                       <tr key={inst.id} className="hover:bg-slate-850/40 transition-colors">
                         <td className="py-3.5 px-4">
@@ -1073,6 +1079,37 @@ export const MoztechwaveCoreView: React.FC = () => {
                               </div>
                               <div className="text-[11px] text-slate-400">
                                 Resp: {inst.representativeName || inst.directorName || 'Não definido'} {inst.email ? `(${inst.email})` : ''}
+                              </div>
+                              <div className="flex items-center gap-2 pt-0.5 flex-wrap">
+                                <a
+                                  href={`/i/${portalSlug}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[10px] font-mono text-sky-400 hover:text-sky-300 hover:underline"
+                                  title="Abrir Portal Público de Inscrições"
+                                >
+                                  <Globe className="w-3 h-3" />
+                                  <span>/i/{portalSlug}</span>
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                                      void navigator.clipboard.writeText(portalUrl);
+                                      setCopiedPortalInstId(inst.id);
+                                      setTimeout(() => setCopiedPortalInstId(prev => (prev === inst.id ? null : prev)), 2000);
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-300 cursor-pointer"
+                                  title="Copiar link do portal de inscrições"
+                                >
+                                  {copiedPortalInstId === inst.id ? (
+                                    <Check className="w-2.5 h-2.5 text-emerald-400" />
+                                  ) : (
+                                    <Copy className="w-2.5 h-2.5" />
+                                  )}
+                                  <span>{copiedPortalInstId === inst.id ? 'Copiado' : 'Copiar link'}</span>
+                                </button>
                               </div>
                             </div>
                           </div>
@@ -2581,7 +2618,7 @@ export const MoztechwaveCoreView: React.FC = () => {
                   const msg = encodeURIComponent(
                     `Olá ${createdProfileInfo.name}, o seu acesso ao SIGAR PRO para o ${createdProfileInfo.instName} (${createdProfileInfo.role}) foi ativado com sucesso!\n\nO seu Código de Acesso Oficial é: *${createdProfileInfo.code}*\n\nAceda ao sistema, selecione a aba 'Código de Acesso' e informe este código para entrar no seu painel.`
                   );
-                  window.open(`https://wa.me/?text=${msg}`, '_blank');
+                  openExternalLink(`https://wa.me/?text=${msg}`);
                 }}
                 className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition cursor-pointer flex items-center justify-center gap-2"
               >

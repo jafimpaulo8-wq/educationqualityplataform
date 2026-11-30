@@ -46,15 +46,16 @@ import {
   readFileAsValidatedAttachment,
   submitPublicJobApplication
 } from '../../services/jobRecruitmentService';
+import { PORTAL_BACKDROPS } from '../../assets/institutionalMedia';
 
 const STATUS_BADGE: Record<JobApplicationStatus, string> = {
-  RECEBIDA: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
-  'EM ANÁLISE': 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
-  'PRÉ-SELECCIONADA': 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-  ENTREVISTA: 'bg-purple-500/15 text-purple-300 border-purple-500/30',
-  APROVADA: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  REJEITADA: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
-  RETIRADA: 'bg-slate-700/60 text-slate-300 border-slate-600'
+  RECEBIDA: 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30',
+  'EM ANÁLISE': 'bg-indigo-50 text-indigo-800 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30',
+  'PRÉ-SELECCIONADA': 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30',
+  ENTREVISTA: 'bg-purple-50 text-purple-800 border-purple-200 dark:bg-purple-500/15 dark:text-purple-300 dark:border-purple-500/30',
+  APROVADA: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30',
+  REJEITADA: 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30',
+  RETIRADA: 'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-700/60 dark:text-slate-300 dark:border-slate-600'
 };
 
 export const PublicJobsView: React.FC = () => {
@@ -286,10 +287,14 @@ export const PublicJobsView: React.FC = () => {
       <div className={`min-h-screen flex items-center justify-center p-6 text-center ${
         isLight ? 'bg-slate-50 text-slate-900' : 'bg-slate-950 text-slate-100'
       }`}>
-        <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-8 space-y-4">
-          <AlertTriangle className="w-10 h-10 text-rose-400 mx-auto" />
-          <h2 className="text-xl font-bold text-white">Portal de Vagas Não Encontrado</h2>
-          <p className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/20 rounded-xl p-3">
+        <div className={`max-w-md w-full rounded-3xl p-8 space-y-4 border shadow-lg ${
+          isLight ? 'bg-white border-slate-200' : 'bg-slate-900 border-slate-800'
+        }`}>
+          <AlertTriangle className="w-10 h-10 text-rose-500 mx-auto" />
+          <h2 className={`text-xl font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>Portal de Vagas Não Encontrado</h2>
+          <p className={`text-xs rounded-xl p-3 border ${
+            isLight ? 'text-rose-700 bg-rose-50 border-rose-200' : 'text-rose-300 bg-rose-500/10 border-rose-500/20'
+          }`}>
             Instituição não encontrada ou endereço inválido para o slug "{urlSlug}".
           </p>
           <div className="flex justify-center gap-2">
@@ -303,7 +308,9 @@ export const PublicJobsView: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate('public_portal')}
-              className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer"
+              className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
+                isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+              }`}
             >
               Portal Principal
             </button>
@@ -392,6 +399,33 @@ export const PublicJobsView: React.FC = () => {
       </header>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+        {/* Institutional Careers Photographic Banner */}
+        <section className="relative overflow-hidden rounded-3xl border border-slate-200 dark:border-slate-800 bg-slate-950 text-white shadow-lg">
+          <img
+            src={PORTAL_BACKDROPS.careersBanner}
+            alt={scopedInstitution ? `Carreiras — ${scopedInstitution.name}` : 'Portal de Carreiras e Recrutamento Institucional'}
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover object-center"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-r from-slate-950/92 via-slate-950/80 to-slate-950/55"
+          />
+          <div className="relative z-10 p-6 sm:p-10 max-w-2xl space-y-2.5">
+            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-sky-300">
+              {scopedInstitution ? scopedInstitution.name : 'Rede de Instituições SIGAR PRO'} · Recrutamento Oficial
+            </p>
+            <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+              {scopedInstitution
+                ? `Oportunidades de Carreira na ${scopedInstitution.name}`
+                : 'Portal de Vagas de Emprego e Estágios Profissionais'}
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+              Consulte editais abertos para docência, gestão académica, administração e estágios curriculares com acompanhamento transparente por token.
+            </p>
+          </div>
+        </section>
+
         {activeTab === 'vagas' ? (
           <>
             {/* Search & Filters */}
@@ -455,10 +489,16 @@ export const PublicJobsView: React.FC = () => {
                 <p className="text-xs text-slate-400">A carregar oportunidades publicadas...</p>
               </div>
             ) : loadError ? (
-              <div className="p-8 rounded-3xl border border-rose-500/40 bg-rose-500/10 text-center space-y-3">
-                <AlertTriangle className="w-10 h-10 text-rose-400 mx-auto" />
-                <h2 className="text-lg font-bold text-rose-200">Não foi possível carregar as vagas publicadas</h2>
-                <p className="text-xs text-rose-300 max-w-xl mx-auto font-mono break-words">{loadError}</p>
+              <div className={`p-8 rounded-3xl border text-center space-y-3 ${
+                isLight ? 'border-rose-200 bg-rose-50' : 'border-rose-500/40 bg-rose-500/10'
+              }`}>
+                <AlertTriangle className="w-10 h-10 text-rose-500 mx-auto" />
+                <h2 className={`text-lg font-bold ${isLight ? 'text-rose-900' : 'text-rose-200'}`}>
+                  Não foi possível carregar as vagas publicadas
+                </h2>
+                <p className={`text-xs max-w-xl mx-auto font-mono break-words ${isLight ? 'text-rose-700' : 'text-rose-300'}`}>
+                  {loadError}
+                </p>
                 <button
                   type="button"
                   onClick={() => void loadPublicVacancies()}
@@ -500,11 +540,17 @@ export const PublicJobsView: React.FC = () => {
                             )}
                           </div>
                           <div className="min-w-0">
-                            <span className="text-[11px] font-bold text-sky-400 truncate block">{vacancy.institutionName}</span>
-                            <h3 className="text-base font-bold leading-snug">{vacancy.title}</h3>
+                            <span className={`text-[11px] font-bold truncate block ${isLight ? 'text-sky-700' : 'text-sky-400'}`}>
+                              {vacancy.institutionName}
+                            </span>
+                            <h3 className={`text-base font-bold leading-snug ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                              {vacancy.title}
+                            </h3>
                           </div>
                         </div>
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shrink-0">
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                          isLight ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                        }`}>
                           Aberta
                         </span>
                       </div>
@@ -513,23 +559,23 @@ export const PublicJobsView: React.FC = () => {
                         {vacancy.description}
                       </p>
 
-                      <div className="flex flex-wrap gap-3 text-[11px] text-slate-400">
+                      <div className={`flex flex-wrap gap-3 text-[11px] ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                         <span className="flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5 text-sky-400" />
+                          <MapPin className="w-3.5 h-3.5 text-sky-500" />
                           {vacancy.location}
                         </span>
                         <span className="flex items-center gap-1">
-                          <Briefcase className="w-3.5 h-3.5 text-emerald-400" />
+                          <Briefcase className="w-3.5 h-3.5 text-emerald-500" />
                           {vacancy.contractType}
                         </span>
                         <span className="flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5 text-amber-400" />
+                          <Clock className="w-3.5 h-3.5 text-amber-500" />
                           Até {vacancy.deadline}
                         </span>
                       </div>
                     </div>
 
-                    <div className="pt-3 border-t border-slate-800/60 flex items-center gap-2">
+                    <div className={`pt-3 border-t flex items-center gap-2 ${isLight ? 'border-slate-200' : 'border-slate-800/60'}`}>
                       <button
                         type="button"
                         onClick={() => setDetailVacancy(vacancy)}
@@ -597,11 +643,13 @@ export const PublicJobsView: React.FC = () => {
                 <div className={`p-5 rounded-2xl border space-y-4 ${
                   isLight ? 'bg-slate-50 border-slate-200' : 'bg-slate-950 border-slate-800'
                 }`}>
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/70 pb-3">
+                  <div className={`flex flex-wrap items-center justify-between gap-2 border-b pb-3 ${
+                    isLight ? 'border-slate-200' : 'border-slate-800/70'
+                  }`}>
                     <div>
-                      <span className="font-mono text-xs text-sky-400 font-bold">{trackingResult.applicationCode}</span>
+                      <span className={`font-mono text-xs font-bold ${isLight ? 'text-sky-700' : 'text-sky-400'}`}>{trackingResult.applicationCode}</span>
                       <h3 className="font-bold text-base mt-0.5">{trackingResult.vacancyTitle}</h3>
-                      <p className="text-xs text-slate-400">
+                      <p className={`text-xs ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                         {trackingResult.institutionName} • Candidato: <strong>{trackingResult.maskedCandidateName}</strong>
                       </p>
                     </div>
@@ -611,12 +659,16 @@ export const PublicJobsView: React.FC = () => {
                   </div>
 
                   <div className="space-y-2">
-                    <h4 className="text-xs font-bold uppercase text-slate-400">Linha Temporal da Candidatura</h4>
+                    <h4 className={`text-xs font-bold uppercase ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+                      Linha Temporal da Candidatura
+                    </h4>
                     {(trackingResult.publicHistory || []).map((item, idx) => (
-                      <div key={idx} className="p-3 rounded-xl bg-slate-900/70 border border-slate-800 flex items-start justify-between gap-3 text-xs">
+                      <div key={idx} className={`p-3 rounded-xl border flex items-start justify-between gap-3 text-xs ${
+                        isLight ? 'bg-white border-slate-200' : 'bg-slate-900/70 border-slate-800'
+                      }`}>
                         <div>
-                          <span className="font-bold text-emerald-400">{item.status}</span>
-                          {item.summary && <p className="text-slate-300 mt-0.5">{item.summary}</p>}
+                          <span className={`font-bold ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>{item.status}</span>
+                          {item.summary && <p className={`mt-0.5 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>{item.summary}</p>}
                         </div>
                         <span className="text-[10px] text-slate-500 font-mono shrink-0">
                           {new Date(item.timestamp).toLocaleString('pt-MZ')}
@@ -626,7 +678,9 @@ export const PublicJobsView: React.FC = () => {
                   </div>
                 </div>
               ) : (
-                <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs font-semibold">
+                <div className={`p-4 rounded-xl border text-xs font-semibold ${
+                  isLight ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-rose-500/10 border-rose-500/20 text-rose-300'
+                }`}>
                   Nenhuma candidatura encontrada para o token fornecido. Confirme se copiou o token completo.
                 </div>
               )
@@ -641,15 +695,15 @@ export const PublicJobsView: React.FC = () => {
           <div className={`w-full max-w-2xl rounded-3xl border shadow-2xl max-h-[90vh] flex flex-col overflow-hidden ${
             isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-slate-900 border-slate-700 text-white'
           }`}>
-            <div className="p-5 border-b border-slate-800/70 flex items-center justify-between">
+            <div className={`p-5 border-b flex items-center justify-between ${isLight ? 'border-slate-200' : 'border-slate-800/70'}`}>
               <div>
-                <span className="text-[11px] font-bold text-sky-400">{detailVacancy.institutionName}</span>
+                <span className={`text-[11px] font-bold ${isLight ? 'text-sky-700' : 'text-sky-400'}`}>{detailVacancy.institutionName}</span>
                 <h3 className="text-lg font-bold">{detailVacancy.title}</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setDetailVacancy(null)}
-                className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 cursor-pointer"
+                className={`p-1.5 rounded-lg cursor-pointer ${isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-slate-800 text-slate-400'}`}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -657,23 +711,23 @@ export const PublicJobsView: React.FC = () => {
 
             <div className="p-5 overflow-y-auto space-y-4 text-xs">
               <div className="flex flex-wrap gap-2">
-                <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300">{detailVacancy.location}</span>
-                <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300">{detailVacancy.contractType}</span>
-                <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300">Prazo: {detailVacancy.deadline}</span>
+                <span className={`px-2.5 py-1 rounded-lg ${isLight ? 'bg-slate-100 text-slate-700' : 'bg-slate-800 text-slate-300'}`}>{detailVacancy.location}</span>
+                <span className={`px-2.5 py-1 rounded-lg ${isLight ? 'bg-slate-100 text-slate-700' : 'bg-slate-800 text-slate-300'}`}>{detailVacancy.contractType}</span>
+                <span className={`px-2.5 py-1 rounded-lg ${isLight ? 'bg-slate-100 text-slate-700' : 'bg-slate-800 text-slate-300'}`}>Prazo: {detailVacancy.deadline}</span>
                 {detailVacancy.salaryRange && (
-                  <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300">{detailVacancy.salaryRange}</span>
+                  <span className={`px-2.5 py-1 rounded-lg ${isLight ? 'bg-emerald-50 text-emerald-800' : 'bg-emerald-500/15 text-emerald-300'}`}>{detailVacancy.salaryRange}</span>
                 )}
               </div>
 
               <div>
                 <h4 className="font-bold text-sm mb-1">Descrição da Função</h4>
-                <p className="text-slate-300 leading-relaxed whitespace-pre-line">{detailVacancy.description}</p>
+                <p className={`leading-relaxed whitespace-pre-line ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>{detailVacancy.description}</p>
               </div>
 
               {detailVacancy.requirements && detailVacancy.requirements.length > 0 && (
                 <div>
                   <h4 className="font-bold text-sm mb-1">Requisitos</h4>
-                  <ul className="list-disc pl-5 space-y-1 text-slate-300">
+                  <ul className={`list-disc pl-5 space-y-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                     {detailVacancy.requirements.map((req, idx) => (
                       <li key={idx}>{req}</li>
                     ))}
@@ -684,21 +738,23 @@ export const PublicJobsView: React.FC = () => {
               {detailVacancy.qualifications && (
                 <div>
                   <h4 className="font-bold text-sm mb-1">Habilitações</h4>
-                  <p className="text-slate-300">{detailVacancy.qualifications}</p>
+                  <p className={isLight ? 'text-slate-700' : 'text-slate-300'}>{detailVacancy.qualifications}</p>
                 </div>
               )}
 
               <div>
                 <h4 className="font-bold text-sm mb-1">Anexos Exigidos</h4>
-                <p className="text-slate-400">{(detailVacancy.requiredAttachments || ['Currículo (CV)']).join(', ')}</p>
+                <p className={isLight ? 'text-slate-600' : 'text-slate-400'}>{(detailVacancy.requiredAttachments || ['Currículo (CV)']).join(', ')}</p>
               </div>
             </div>
 
-            <div className="p-4 border-t border-slate-800/70 flex justify-end gap-2">
+            <div className={`p-4 border-t flex justify-end gap-2 ${isLight ? 'border-slate-200 bg-slate-50' : 'border-slate-800/70'}`}>
               <button
                 type="button"
                 onClick={() => setDetailVacancy(null)}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold cursor-pointer"
+                className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
+                  isLight ? 'bg-white border border-slate-300 hover:bg-slate-100 text-slate-700' : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                }`}
               >
                 Fechar
               </button>
@@ -721,15 +777,15 @@ export const PublicJobsView: React.FC = () => {
           <div className={`w-full max-w-2xl rounded-3xl border shadow-2xl max-h-[92vh] flex flex-col overflow-hidden ${
             isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-slate-900 border-slate-700 text-white'
           }`}>
-            <div className="p-5 border-b border-slate-800/70 flex items-center justify-between">
+            <div className={`p-5 border-b flex items-center justify-between ${isLight ? 'border-slate-200' : 'border-slate-800/70'}`}>
               <div>
-                <span className="text-[11px] font-bold text-sky-400">{applyVacancy.institutionName}</span>
+                <span className={`text-[11px] font-bold ${isLight ? 'text-sky-700' : 'text-sky-400'}`}>{applyVacancy.institutionName}</span>
                 <h3 className="text-lg font-bold">Candidatura: {applyVacancy.title}</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setApplyVacancy(null)}
-                className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 cursor-pointer"
+                className={`p-1.5 rounded-lg cursor-pointer ${isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-slate-800 text-slate-400'}`}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -737,22 +793,26 @@ export const PublicJobsView: React.FC = () => {
 
             {submissionResult ? (
               <div className="p-6 sm:p-8 space-y-5 text-center overflow-y-auto">
-                <div className="w-16 h-16 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center mx-auto">
+                <div className={`w-16 h-16 rounded-full border flex items-center justify-center mx-auto ${
+                  isLight ? 'bg-emerald-50 border-emerald-200 text-emerald-600' : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
+                }`}>
                   <CheckCircle2 className="w-9 h-9" />
                 </div>
                 <div className="space-y-1">
                   <h4 className="text-xl font-bold">Candidatura Enviada com Sucesso!</h4>
-                  <p className="text-xs text-slate-400">
-                    Código de Registo: <strong className="font-mono text-emerald-400">{submissionResult.application.applicationCode}</strong>
+                  <p className={`text-xs ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+                    Código de Registo: <strong className={`font-mono ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>{submissionResult.application.applicationCode}</strong>
                   </p>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 text-left space-y-2">
-                  <span className="text-[10px] font-bold uppercase text-sky-400 block">
+                <div className={`p-4 rounded-2xl border text-left space-y-2 ${
+                  isLight ? 'bg-slate-50 border-slate-200' : 'bg-slate-950 border-slate-800'
+                }`}>
+                  <span className={`text-[10px] font-bold uppercase block ${isLight ? 'text-sky-700' : 'text-sky-400'}`}>
                     Token Seguro de Acompanhamento (Guarde este token!)
                   </span>
                   <div className="flex items-center gap-2">
-                    <code className="flex-1 text-xs font-mono text-emerald-300 break-all select-all">
+                    <code className={`flex-1 text-xs font-mono break-all select-all ${isLight ? 'text-emerald-700' : 'text-emerald-300'}`}>
                       {submissionResult.trackingToken}
                     </code>
                     <button
@@ -764,9 +824,11 @@ export const PublicJobsView: React.FC = () => {
                           setTimeout(() => setCopiedToken(false), 2500);
                         }
                       }}
-                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0 ${
+                        isLight ? 'bg-white border border-slate-300 hover:bg-slate-100 text-slate-700' : 'bg-slate-800 hover:bg-slate-700'
+                      }`}
                     >
-                      {copiedToken ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copiedToken ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
                       {copiedToken ? 'Copiado' : 'Copiar'}
                     </button>
                   </div>
@@ -789,7 +851,9 @@ export const PublicJobsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setApplyVacancy(null)}
-                    className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer"
+                    className={`px-4 py-2.5 rounded-xl text-xs font-semibold cursor-pointer ${
+                      isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                    }`}
                   >
                     Fechar
                   </button>
@@ -904,8 +968,12 @@ export const PublicJobsView: React.FC = () => {
                   </div>
 
                   <div className={`p-3 rounded-2xl border space-y-2 ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-slate-950 border-slate-800'}`}>
-                    <span className="font-bold block">Certificado / Anexo Extra <span className="text-[10px] text-slate-400">(Opcional)</span></span>
-                    <label className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-dashed border-slate-600 text-slate-300 font-semibold cursor-pointer hover:bg-slate-800">
+                    <span className="font-bold block">Certificado / Anexo Extra <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>(Opcional)</span></span>
+                    <label className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-dashed font-semibold cursor-pointer ${
+                      isLight
+                        ? 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                        : 'border-slate-600 text-slate-300 hover:bg-slate-800'
+                    }`}>
                       <Upload className="w-4 h-4" />
                       <span>{extraAttachment ? extraAttachment.fileName : 'Anexar Certificado'}</span>
                       <input
@@ -916,9 +984,9 @@ export const PublicJobsView: React.FC = () => {
                       />
                     </label>
                     {extraAttachment && (
-                      <div className="flex items-center justify-between text-[11px] text-emerald-400">
+                      <div className={`flex items-center justify-between text-[11px] ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>
                         <span>{Math.round(extraAttachment.sizeBytes / 1024)} KB</span>
-                        <button type="button" onClick={() => setExtraAttachment(null)} className="text-rose-400 cursor-pointer">
+                        <button type="button" onClick={() => setExtraAttachment(null)} className="text-rose-500 cursor-pointer">
                           Remover
                         </button>
                       </div>
@@ -926,11 +994,13 @@ export const PublicJobsView: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-slate-800/70 flex justify-end gap-2">
+                <div className={`pt-3 border-t flex justify-end gap-2 ${isLight ? 'border-slate-200' : 'border-slate-800/70'}`}>
                   <button
                     type="button"
                     onClick={() => setApplyVacancy(null)}
-                    className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold cursor-pointer"
+                    className={`px-4 py-2 rounded-xl font-semibold cursor-pointer ${
+                      isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                    }`}
                   >
                     Cancelar
                   </button>

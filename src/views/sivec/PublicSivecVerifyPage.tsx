@@ -31,8 +31,8 @@ import { getSivecRegistry, findSivecCertificate, maskPrivateDocument } from './s
 import { QrCodeScannerModal } from './components/QrCodeScannerModal';
 import { normalizeSivecStatus } from './components/SivecRegistryTab';
 import { useApp } from '../../context/AppContext';
-import { getStudentsByInstitution } from '../../services/firestoreService';
-import { Student, Institution } from '../../types';
+import { getStudentsByInstitution, getCertificateByCode } from '../../services/firestoreService';
+import { Student, Institution, CertificateData } from '../../types';
 
 interface PublicSivecVerifyPageProps {
   initialId?: string;
@@ -147,9 +147,70 @@ export const PublicSivecVerifyPage: React.FC<PublicSivecVerifyPageProps> = ({
     }
   };
 
+  const mapCertificateToEntry = (cert: CertificateData): SivecRegistryEntry => {
+    const inst = allInstitutions.find(i => i.id === cert.institutionId);
+    const verCode = cert.verificationCode || cert.id;
+    return {
+      id: cert.id,
+      sivecCode: verCode,
+      uniqueCertificateId: cert.id,
+      certificateNumber: cert.id,
+      certificateTitle: cert.courseName ? `Certificado — ${cert.courseName}` : 'Certificado Oficial',
+      credentialType:
+        cert.certificateType === 'diploma_tecnico'
+          ? 'diploma'
+          : cert.certificateType === 'declaracao_com_notas'
+            ? 'declaracao_notas'
+            : 'certificado',
+      bookNumber: cert.bookNumber || 'Livro 01',
+      sheetNumber: cert.sheetNumber || 'Folha 01',
+      entryNumber: cert.entryNumber || verCode,
+      studentId: cert.studentId || cert.studentCode || 'N/A',
+      studentName: cert.studentName,
+      studentEmail: '',
+      studentDocument: cert.bi || cert.documentNumber || 'Documento Verificado',
+      courseName: cert.courseName,
+      academicLevel: cert.certificateType || 'Formação Profissional',
+      finalGrade: cert.grade || cert.finalAverage || 'Aprovado',
+      durationHours: Number(cert.workloadHours || cert.durationHours) || 0,
+      institutionName: cert.institutionName || inst?.name || 'Instituição Credenciada SIGAR',
+      institutionNuit: inst?.nuit || 'N/A',
+      institutionCampus: inst?.city || 'Campus Central',
+      issueDate: cert.issueDate || new Date().toISOString().slice(0, 10),
+      completionDate: cert.issueDate,
+      timestampUtc: cert.issueDate ? `${cert.issueDate}T00:00:00.000Z` : new Date().toISOString(),
+      sha256Hash: cert.securityHash || cert.authHash || `SHA256-${verCode}`,
+      status: cert.status === 'Revogado' ? 'REVOGADO' : 'ATIVO',
+      issuerName: cert.directorName || inst?.representativeName || 'Direção Geral',
+      issuerRole: 'Direção Geral / Secretaria',
+      issuerDepartment: 'Secretaria Académica SIGAR',
+      signatures: [],
+      history: [],
+      verificationCount: 1,
+      accreditation: {
+        hasAnepAccreditation: Boolean(inst?.licenseNumber),
+        anepRegisterNumber: inst?.licenseNumber || undefined,
+        legalDisclaimer: 'Registo verificado no repositório SIVEC / SIGAR PRO.'
+      }
+    };
+  };
+
   useEffect(() => {
     if (initialUrlInfo.card) {
       void resolvePublicStudentCard(initialUrlInfo.card, initialUrlInfo.inst);
+      return;
+    }
+    if (initialUrlInfo.query) {
+      const localFound = findSivecCertificate(initialUrlInfo.query, registry);
+      if (!localFound) {
+        void getCertificateByCode(initialUrlInfo.query).then(cert => {
+          if (cert) {
+            setCurrentEntry(mapCertificateToEntry(cert));
+            setCardQuery('');
+            setHasSearched(true);
+          }
+        });
+      }
     }
   }, [students.length, allInstitutions.length]);
 
@@ -166,8 +227,8 @@ export const PublicSivecVerifyPage: React.FC<PublicSivecVerifyPageProps> = ({
     return () => window.removeEventListener('sivec_registry_updated', handleStorageUpdate);
   }, []);
 
-  // Executar busca por ID / Código / QR URL de Carteirinha
-  const executeSearch = (targetQuery: string) => {
+  // Executar busca por ID / Código / QR URL de Carteirinha (Local + Firestore)
+  const executeSearch = async (targetQuery: string) => {
     const raw = targetQuery.trim();
     if (!raw) return;
 
@@ -196,11 +257,11 @@ export const PublicSivecVerifyPage: React.FC<PublicSivecVerifyPageProps> = ({
     }
 
     setSearchQuery(raw);
-    const found = findSivecCertificate(raw, registry);
-    if (found) {
+    const foundLocal = findSivecCertificate(raw, registry);
+    if (foundLocal) {
       setCardQuery('');
       setVerifiedCardStudent(null);
-      setCurrentEntry(found);
+      setCurrentEntry(foundLocal);
       setHasSearched(true);
       if (typeof window !== 'undefined') {
         const cleanPath = `/verify/${encodeURIComponent(raw)}`;
@@ -209,6 +270,26 @@ export const PublicSivecVerifyPage: React.FC<PublicSivecVerifyPageProps> = ({
         }
       }
       return;
+    }
+
+    // Consultar Firestore (certificates & sivecCertificates)
+    try {
+      const remoteCert = await getCertificateByCode(raw);
+      if (remoteCert) {
+        setCardQuery('');
+        setVerifiedCardStudent(null);
+        setCurrentEntry(mapCertificateToEntry(remoteCert));
+        setHasSearched(true);
+        if (typeof window !== 'undefined') {
+          const cleanPath = `/verify/${encodeURIComponent(raw)}`;
+          if (window.location.pathname !== cleanPath) {
+            window.history.pushState(null, '', cleanPath);
+          }
+        }
+        return;
+      }
+    } catch {
+      // Continuar para pesquisa de carteirinha discente
     }
 
     // Tentar verificar como código de carteirinha discente

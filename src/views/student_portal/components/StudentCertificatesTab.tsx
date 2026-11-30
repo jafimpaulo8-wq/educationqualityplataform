@@ -156,19 +156,26 @@ export const StudentCertificatesTab: React.FC<StudentCertificatesTabProps> = ({
                 <Award className="w-3.5 h-3.5 text-emerald-400" />
                 <span>Ver Certificado</span>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (typeof window !== 'undefined') {
-                    window.open(`/verify/${cert.code}`, '_blank');
-                  }
-                }}
-                className="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0"
+              <a
+                href={`/emitir-certificado?studentId=${encodeURIComponent(currentStudent.id)}&inst=${encodeURIComponent(activeInstitution?.id || currentStudent.institutionId || '')}&code=${encodeURIComponent(cert.code)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition shrink-0"
+                title="Abrir Certificado em Novo Separador"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Abrir</span>
+              </a>
+              <a
+                href={`/verify/${encodeURIComponent(cert.code)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition shrink-0"
                 title="Verificar autenticidade no SIVEC"
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
                 <span>Verificar</span>
-              </button>
+              </a>
             </div>
           </div>
         ))}

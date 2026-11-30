@@ -32,6 +32,7 @@ import {
   SivecStepKey,
   SIGAR_FIREBASE_INTEGRATION_INFO
 } from '../../services/sivecWorkflowService';
+import { RealQRCode } from '../../components/common/RealQRCode';
 
 export const SivecWorkflowView: React.FC = () => {
   const { activeInstitution } = useApp();
@@ -556,7 +557,10 @@ export const SivecWorkflowView: React.FC = () => {
 
                   <div className="shrink-0 flex items-center gap-3">
                     <div className="w-16 h-16 bg-white p-1 rounded-xl flex items-center justify-center">
-                      <QrCode className="w-14 h-14 text-slate-950" />
+                      <RealQRCode
+                        value={searchResult.publicUrl || `${typeof window !== 'undefined' ? window.location.origin : ''}/verify/${encodeURIComponent(searchResult.id || searchIdInput)}`}
+                        size={54}
+                      />
                     </div>
                     <div className="text-left text-[10px] text-slate-400">
                       <strong>6. QR Code Ativo</strong><br />

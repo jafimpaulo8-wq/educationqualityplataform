@@ -13,14 +13,23 @@ import { httpsCallable } from 'firebase/functions';
 import { db, functions, handleFirestoreError, OperationType } from './firebase';
 import {
   CanonicalRole,
+  Course,
+  Institution,
   Permission,
   ROLE_DEFINITIONS,
   UserInvitation,
   UserRole,
   toCanonicalRole
 } from '../types';
-import { generateSecureInvitationToken } from './publicInstitutionService';
-import { sanitizeFirestoreData } from '../utils/registrationConfigUtils';
+import {
+  generateSecureInvitationToken,
+  normalizeSlug,
+  syncPublicInstitutionMetadata
+} from './publicInstitutionService';
+import {
+  createEmptyOnlineRegistrationConfig,
+  sanitizeFirestoreData
+} from '../utils/registrationConfigUtils';
 
 export const USER_INVITATIONS_COLLECTION = 'userInvitations';
 export const LEGACY_STUDENT_INVITATIONS_COLLECTION = 'studentInvitations';
@@ -631,3 +640,282 @@ export async function consumeUserInvitationAndProvisionUser(params: {
     }
   }
 }
+
+function isCallableUnavailableError(err: unknown): boolean {
+  const code = String((err as any)?.code || '').toLowerCase();
+  const msg = String((err as any)?.message || '').toLowerCase();
+  return (
+    code.includes('not-found') ||
+    code.includes('unavailable') ||
+    code.includes('internal') ||
+    code.includes('deadline-exceeded') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('networkerror') ||
+    msg.includes('cors') ||
+    msg.includes('not-found') ||
+    msg.includes('unavailable')
+  );
+}
+
+/**
+ * Consome o convite via Cloud Function e, caso a Function não esteja publicada/acessível
+ * no ambiente atual, executa atomicamente a provisão direta via Firestore Batch (permitida pelas Rules).
+ */
+export async function consumeUserInvitationWithFallback(params: {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+  invite: UserInvitation;
+  sourceCollection: typeof USER_INVITATIONS_COLLECTION | typeof LEGACY_STUDENT_INVITATIONS_COLLECTION;
+}): Promise<ServerInviteActivationResult> {
+  const { uid, email, emailVerified, invite, sourceCollection } = params;
+  try {
+    return await consumeUserInvitationViaServer(invite.token, { emailVerified });
+  } catch (err) {
+    if (!isCallableUnavailableError(err)) {
+      throw err;
+    }
+    console.warn('[InviteAuth] Cloud Function indisponível — a usar activação atómica directa no Firestore:', err);
+    await consumeUserInvitationAndProvisionUser({
+      uid,
+      email,
+      emailVerified,
+      invite,
+      sourceCollection
+    });
+    const targetRole = toCanonicalRole(String(invite.role));
+    const safePermissions =
+      Array.isArray(invite.permissions) && invite.permissions.length > 0
+        ? invite.permissions
+        : ROLE_DEFINITIONS[targetRole]?.permissions || [];
+    return {
+      ok: true,
+      uid,
+      institutionId: invite.institutionId,
+      role: targetRole,
+      permissions: safePermissions,
+      branchId: invite.branchId || 'todas',
+      fullName: invite.fullName,
+      email: invite.email.toLowerCase(),
+      customClaimsApplied: false
+    };
+  }
+}
+
+export interface SelfServiceInstitutionInput {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+  institutionData: Omit<Institution, 'id' | 'code' | 'createdAt'> & { id?: string; code?: string };
+  initialCourse?: Omit<Course, 'id' | 'institutionId'> | null;
+}
+
+/**
+ * Auto-cadastro institucional para utilizadores autenticados com e-mail verificado (ex.: Google Sign-In)
+ * sem perfil SIGAR associado. Tenta via Cloud Function e cai com segurança para Batch atómico + Sync Público.
+ */
+export async function provisionSelfServiceInstitution(
+  input: SelfServiceInstitutionInput
+): Promise<{ institution: Institution; slug: string; course?: Course }> {
+  const { uid, email, emailVerified, institutionData, initialCourse } = input;
+  if (!uid || !emailVerified || !email.trim()) {
+    throw new Error('Autenticação com e-mail verificado obrigatória para cadastrar a instituição.');
+  }
+
+  const nowIso = new Date().toISOString();
+  const instId =
+    institutionData.id && /^[a-zA-Z0-9_-]{3,128}$/.test(institutionData.id)
+      ? institutionData.id
+      : `inst-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const typePrefix =
+    institutionData.type === 'centro_formacao'
+      ? 'CF'
+      : institutionData.type === 'empresa'
+      ? 'EMP'
+      : 'INST';
+  const code =
+    institutionData.code ||
+    `MTW-${typePrefix}-${String(Math.floor(1000 + (Date.now() % 9000)))}`;
+  const rawSlug = normalizeSlug(
+    institutionData.slug || institutionData.sigla || institutionData.shortName || institutionData.name || code
+  );
+  const slug = rawSlug && rawSlug !== '_index' ? rawSlug : `inst-${Date.now().toString(36)}`;
+  const branchId = `branch-${Date.now().toString(36)}-main`;
+
+  const institutionObj: Institution = {
+    ...institutionData,
+    id: instId,
+    code,
+    slug,
+    ownerUid: uid,
+    ownerEmail: email.trim().toLowerCase(),
+    createdAt: nowIso.split('T')[0],
+    status: 'Ativa',
+    publicPortalPublished: institutionData.publicPortalPublished ?? true,
+    branches: (
+      institutionData.branches && institutionData.branches.length > 0
+        ? institutionData.branches
+        : [
+            {
+              id: branchId,
+              institutionId: instId,
+              name: 'Sede Principal',
+              code: 'SEDE-01',
+              phone: institutionData.phone || '',
+              email: institutionData.email || email,
+              address: institutionData.address || '',
+              city: institutionData.city || '',
+              province: institutionData.province || 'Maputo Cidade',
+              directorName: institutionData.representativeName || 'Diretor Geral',
+              isMainBranch: true,
+              createdAt: nowIso
+            }
+          ]
+    ).map((b) => ({ ...b, institutionId: instId })),
+    prefixes: institutionData.prefixes || {
+      studentPrefix: `${code}-AL`,
+      candidatePrefix: `${code}-CAND`,
+      certificatePrefix: `${code}-CERT`,
+      receiptPrefix: `${code}-REC`,
+      contractPrefix: `${code}-CTR`,
+      invoicePrefix: `${code}-FT`,
+      studentNextSeq: 101,
+      candidateNextSeq: 1,
+      certificateNextSeq: 1,
+      receiptNextSeq: 1,
+      contractNextSeq: 1,
+      zeroPadding: 4
+    }
+  };
+
+  if (!institutionObj.onlineRegistrationConfig) {
+    institutionObj.onlineRegistrationConfig = {
+      ...createEmptyOnlineRegistrationConfig(institutionObj),
+      isOpen: true
+    };
+  }
+
+  let preparedCourse: Course | undefined;
+  if (initialCourse && initialCourse.name?.trim()) {
+    const crsId = `crs-${Date.now().toString(36)}`;
+    preparedCourse = {
+      ...initialCourse,
+      id: crsId,
+      institutionId: instId,
+      createdAt: nowIso
+    } as Course;
+    const existingCoursesCfg = Array.isArray(institutionObj.onlineRegistrationConfig.coursesConfig)
+      ? institutionObj.onlineRegistrationConfig.coursesConfig
+      : [];
+    if (!existingCoursesCfg.some((c) => c.courseId === crsId)) {
+      institutionObj.onlineRegistrationConfig.coursesConfig = [
+        ...existingCoursesCfg,
+        {
+          courseId: crsId,
+          courseName: preparedCourse.name,
+          category: preparedCourse.category || 'Geral',
+          active: preparedCourse.status !== 'Suspenso',
+          price: preparedCourse.registrationFee ?? 1500,
+          monthlyFee: preparedCourse.monthlyFee ?? preparedCourse.feeMonthly ?? 0,
+          duration: preparedCourse.duration || '6 Meses',
+          requirements: preparedCourse.requirements || [],
+          vacancies: preparedCourse.totalVacancies ?? 40,
+          filledVacancies: preparedCourse.filledVacancies ?? 0,
+          regimes:
+            preparedCourse.modality === 'Online EAD'
+              ? ['Online EAD']
+              : preparedCourse.modality === 'Híbrido'
+              ? ['Híbrido', 'Laboral']
+              : ['Laboral', 'Pós-Laboral'],
+          shifts: ['Manhã', 'Tarde', 'Noite']
+        }
+      ];
+    }
+  }
+
+  // 1. Tenta via Cloud Function atómica primeiro
+  try {
+    const callable = httpsCallable<
+      { institution: Record<string, any>; email: string; initialCourse?: Record<string, any> | null },
+      { ok: boolean; institution: Institution; slug: string }
+    >(functions, 'registerSelfServiceInstitutionCallable');
+    const res = await callable({
+      institution: sanitizeFirestoreData(institutionObj) as Record<string, any>,
+      email: email.trim().toLowerCase(),
+      initialCourse: preparedCourse ? (sanitizeFirestoreData(preparedCourse) as Record<string, any>) : null
+    });
+    if (res.data?.ok) {
+      return {
+        institution: res.data.institution || institutionObj,
+        slug: res.data.slug || slug,
+        ...(preparedCourse ? { course: preparedCourse } : {})
+      };
+    }
+  } catch (err) {
+    if (!isCallableUnavailableError(err)) {
+      throw err;
+    }
+    console.warn('[SelfServiceOnboarding] Cloud Function indisponível — usando provisionamento atómico directo:', err);
+  }
+
+  // 2. Fallback atómico Firestore Rules-compliant (institutions/{id} + users/{uid} juntos)
+  const batch = writeBatch(db);
+  const instRef = doc(db, 'institutions', instId);
+  const userRef = doc(db, 'users', uid);
+
+  const cleanInstPayload = sanitizeFirestoreData({
+    ...institutionObj,
+    updatedAt: nowIso
+  });
+
+  const ownerName =
+    institutionObj.representativeName?.trim() || email.split('@')[0] || 'Administrador';
+  const cleanUserPayload = sanitizeFirestoreData({
+    id: uid,
+    uid,
+    email: email.trim().toLowerCase(),
+    name: ownerName,
+    displayName: ownerName,
+    role: 'ADMIN_INSTITUICAO',
+    roles: ['ADMIN_INSTITUICAO'],
+    institutionId: instId,
+    institutionIds: [instId],
+    ownedInstitutions: [instId],
+    branchId: 'todas',
+    isSuperAdmin: false,
+    emailVerified: true,
+    estado: 'ativo',
+    status: 'Ativo',
+    preferences: { onboardingCompleted: true },
+    createdAt: nowIso,
+    updatedAt: nowIso
+  });
+
+  batch.set(instRef, cleanInstPayload);
+  batch.set(userRef, cleanUserPayload);
+  await batch.commit();
+
+  // Passo 2 (com users/{uid} já criado): gravar curso inicial e publicar portal público
+  if (preparedCourse) {
+    try {
+      await setDoc(doc(db, 'courses', preparedCourse.id), sanitizeFirestoreData(preparedCourse), {
+        merge: true
+      });
+    } catch (crsErr) {
+      console.warn('[SelfServiceOnboarding] Aviso ao gravar curso inicial:', crsErr);
+    }
+  }
+
+  try {
+    await syncPublicInstitutionMetadata(institutionObj);
+  } catch (pubErr) {
+    console.warn('[SelfServiceOnboarding] Aviso na sincronização do portal público:', pubErr);
+  }
+
+  return {
+    institution: institutionObj,
+    slug,
+    ...(preparedCourse ? { course: preparedCourse } : {})
+  };
+}
+

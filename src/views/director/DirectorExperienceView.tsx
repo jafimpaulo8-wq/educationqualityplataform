@@ -671,12 +671,23 @@ export const DirectorExperienceView: React.FC = () => {
               </h3>
               <p className="text-xs text-slate-400">Assinatura do Diretor e inserção do selo criptográfico do centro.</p>
             </div>
-            <button
-              onClick={() => navigate('fluxo_conclusao')}
-              className="text-xs font-bold text-indigo-400 hover:underline cursor-pointer"
-            >
-              Módulo 71 Conclusão →
-            </button>
+            <div className="flex items-center gap-3">
+              <a
+                href={`/emitir-certificado?inst=${encodeURIComponent(activeInstitution?.id || '')}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1.5 transition"
+              >
+                <Award className="w-3.5 h-3.5" />
+                <span>Emitir Certificado</span>
+              </a>
+              <button
+                onClick={() => navigate('fluxo_conclusao')}
+                className="text-xs font-bold text-indigo-400 hover:underline cursor-pointer"
+              >
+                Módulo 71 Conclusão →
+              </button>
+            </div>
           </div>
 
           <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2 text-xs">

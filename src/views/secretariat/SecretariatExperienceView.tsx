@@ -34,7 +34,7 @@ export const SecretariatExperienceView: React.FC = () => {
     classes,
     courses,
     teachers,
-    candidates: appCandidates,
+    applications: appCandidates,
     firebaseUser,
     navigate
   } = useApp();
@@ -725,13 +725,24 @@ export const SecretariatExperienceView: React.FC = () => {
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">Verificação de notas, estágios e taxas para outorga.</p>
             </div>
-            <button
-              type="button"
-              onClick={() => navigate('studio')}
-              className="text-xs font-semibold text-blue-700 dark:text-blue-400 hover:underline cursor-pointer"
-            >
-              Abrir Document Studio →
-            </button>
+            <div className="flex items-center gap-3">
+              <a
+                href={`/emitir-certificado?inst=${encodeURIComponent(activeInstitution?.id || '')}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 transition"
+              >
+                <Award className="w-3.5 h-3.5" />
+                <span>Emitir Certificado</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => navigate('studio')}
+                className="text-xs font-semibold text-blue-700 dark:text-blue-400 hover:underline cursor-pointer"
+              >
+                Abrir Document Studio →
+              </button>
+            </div>
           </div>
           <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs space-y-1 text-slate-600 dark:text-slate-300">
             <div>· Média curricular aprovada em todas as disciplinas.</div>

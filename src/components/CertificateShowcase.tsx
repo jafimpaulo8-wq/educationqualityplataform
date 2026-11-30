@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { CERTIFICATES_DATA, COURSES_DATA } from '../data/mockData';
 import { CertificateData } from '../types';
+import { RealQRCode } from './common/RealQRCode';
 
 export const CertificateShowcase: React.FC = () => {
   const [selectedCertIndex, setSelectedCertIndex] = useState(0);
@@ -318,8 +319,11 @@ export const CertificateShowcase: React.FC = () => {
                     className="flex flex-col items-center justify-center p-1.5 bg-white border border-slate-300 rounded-lg shadow-sm cursor-pointer hover:border-sky-500 transition-colors"
                     title="Clique para validar autenticidade SIVERC"
                   >
-                    <QrCode className="w-12 h-12 text-slate-900" />
-                    <span className="text-[8px] font-bold text-sky-700 mt-0.5">SIVERC SCAN</span>
+                    <RealQRCode
+                      value={`${typeof window !== 'undefined' ? window.location.origin : ''}/verify/${encodeURIComponent(activeCert.verificationCode || activeCert.code || activeCert.id)}`}
+                      size={52}
+                    />
+                    <span className="text-[8px] font-bold text-sky-700 mt-0.5">SIVEC SCAN</span>
                   </div>
                 </div>
               </div>

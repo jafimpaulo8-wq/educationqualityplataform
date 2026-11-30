@@ -22,7 +22,8 @@ import {
   MessageCircle,
   Baby,
   GraduationCap,
-  School
+  School,
+  RefreshCw
 } from 'lucide-react';
 import { 
   Institution, 
@@ -32,6 +33,7 @@ import {
   FieldRequirementStatus,
   OnlineRegistrationRequiredFields
 } from '../../types';
+import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { soundManager } from '../../utils/audio';
 import {
@@ -39,6 +41,7 @@ import {
   normalizeSlug,
   PublicInstitutionSyncResult
 } from '../../services/publicInstitutionService';
+import { RealQRCode } from '../common/RealQRCode';
 import {
   createEmptyOnlineRegistrationConfig,
   normalizeFieldRequirement
@@ -57,6 +60,7 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
   institution,
   onSave
 }) => {
+  const { courses: registeredCourses } = useApp();
   const { success, error: toastError, warning: toastWarning, info } = useToast();
 
   const initialConfig = institution.onlineRegistrationConfig || createEmptyOnlineRegistrationConfig(institution);
@@ -284,12 +288,66 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
     }
   };
 
-  const handleShareWhatsapp = () => {
-    const text = encodeURIComponent(
-      `Prezados encarregados e candidatos, estão abertas as inscrições na *${institution.name}*!\n\nAceda ao nosso portal oficial seguro para consultar vagas, requisitos e submeter a sua candidatura online:\n${publicUrl}`
+  const institutionRegisteredCourses = (registeredCourses || []).filter(
+    (c) => c.institutionId === institution.id && c.status !== 'Arquivado'
+  );
+
+  const handleSyncRegisteredCourses = () => {
+    if (institutionRegisteredCourses.length === 0) {
+      info('Sem cursos cadastrados', 'Cadastre primeiro os cursos no módulo "Cursos" para sincronizá-los aqui.');
+      return;
+    }
+
+    const existingMap = new Map<string, OnlineCourseConfig>();
+    courses.forEach((item) => existingMap.set(item.courseId, item));
+
+    const merged: OnlineCourseConfig[] = [...courses];
+    let added = 0;
+    let updated = 0;
+
+    institutionRegisteredCourses.forEach((rc) => {
+      const targetVacancies = Math.max(1, Number(rc.totalVacancies || 25));
+      const idx = merged.findIndex(
+        (m) => m.courseId === rc.id || m.courseName.trim().toLowerCase() === rc.name.trim().toLowerCase()
+      );
+      const nextPayload: OnlineCourseConfig = {
+        courseId: idx >= 0 ? merged[idx].courseId : rc.id,
+        courseName: rc.name,
+        category: rc.category || (institution.type === 'centro_infantil' ? 'Educação Infantil' : 'Formação'),
+        active: rc.status !== 'Suspenso' && rc.status !== 'Arquivado',
+        price: Math.max(0, Number(rc.registrationFee ?? rc.enrollmentFee ?? 0)),
+        monthlyFee: Math.max(0, Number(rc.monthlyFee ?? rc.feeMonthly ?? 0)),
+        duration: rc.duration || '6 Meses',
+        requirements: rc.requirements && rc.requirements.length > 0 ? rc.requirements : ['Inscrição formalizada', 'Documentos entregues'],
+        vacancies: targetVacancies,
+        filledVacancies: idx >= 0 ? (merged[idx].filledVacancies || 0) : Math.max(0, Number(rc.filledVacancies || 0)),
+        regimes: idx >= 0 && merged[idx].regimes?.length ? merged[idx].regimes : ['Laboral'],
+        shifts: idx >= 0 && merged[idx].shifts?.length
+          ? merged[idx].shifts
+          : institution.type === 'centro_infantil'
+          ? ['Manhã', 'Tarde', 'Integral']
+          : ['Manhã', 'Tarde', 'Noite']
+      };
+      if (idx >= 0) {
+        merged[idx] = nextPayload;
+        updated += 1;
+      } else {
+        merged.push(nextPayload);
+        added += 1;
+      }
+    });
+
+    setCourses(merged);
+    soundManager.playSuccess();
+    success(
+      'Cursos e Vagas Sincronizados',
+      `${added} curso(s) importado(s) e ${updated} atualizado(s). Clique em "Salvar Alterações" para publicar no portal.`
     );
-    window.open(`https://wa.me/?text=${text}`, '_blank');
   };
+
+  const whatsappShareUrl = `https://wa.me/?text=${encodeURIComponent(
+    `Prezados encarregados e candidatos, estão abertas as inscrições na *${institution.name}*!\n\nAceda ao nosso portal oficial seguro para consultar vagas, requisitos e submeter a sua candidatura online:\n${publicUrl}`
+  )}`;
 
   const handleAddCourse = (e: React.FormEvent) => {
     e.preventDefault();
@@ -313,6 +371,7 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
     setCourses([...courses, newC]);
     setNewCourseName('');
     setNewCourseDuration('');
+    setNewCourseVacancies(25);
     soundManager.playClick();
   };
 
@@ -454,22 +513,22 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
   return (
     <div className="space-y-6">
       {/* Top Banner & Quick Link Info */}
-      <div className="p-5 rounded-2xl border border-emerald-500/30 bg-gradient-to-r from-emerald-950/40 via-slate-900/60 to-blue-950/40 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-xl">
+      <div className="p-5 rounded-2xl border border-emerald-200 dark:border-emerald-500/30 bg-white dark:bg-slate-900 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 uppercase tracking-wider">
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 uppercase tracking-wider">
               Portal Público Isolado
             </span>
-            <span className="text-xs font-semibold text-slate-300">
+            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
               {institution.name}
             </span>
           </div>
-          <h2 className="text-lg font-bold text-white flex items-center gap-2">
-            <Globe className="w-5 h-5 text-emerald-400" />
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <Globe className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
             Configuração das Inscrições Online
           </h2>
-          <p className="text-xs text-slate-400">
-            Cada instituição configura e gere exclusivamente o seu portal público, sem partilha de cursos, preços ou identidades.
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            Configure cursos, vagas disponíveis, documentos e prazos do portal público da instituição.
           </p>
         </div>
 
@@ -477,9 +536,9 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
           <button
             type="button"
             onClick={handleCopyLink}
-            className="px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-900/80 hover:bg-slate-800 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            {copiedLink ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-slate-400" />}
+            {copiedLink ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />}
             {copiedLink ? 'Copiado!' : 'Copiar Link'}
           </button>
 
@@ -487,20 +546,20 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
             href={publicUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-md"
+            className="px-3.5 py-1.5 rounded-xl bg-blue-700 hover:bg-blue-600 text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm"
           >
             <ExternalLink className="w-3.5 h-3.5" />
-            Testar Portal
+            Abrir Portal
           </a>
 
           <button
             type="button"
             onClick={handleSaveAll}
             disabled={saving}
-            className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-md cursor-pointer disabled:opacity-50"
+            className="px-4 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm cursor-pointer disabled:opacity-50"
           >
             <Save className="w-3.5 h-3.5" />
-            {saving ? 'A salvar...' : 'Salvar Alterações'}
+            {saving ? 'A salvar...' : 'Salvar e Publicar'}
           </button>
         </div>
       </div>
@@ -514,11 +573,11 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
             onClick={() => setActiveSection(sec.id)}
             className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2.5 ${
               activeSection === sec.id
-                ? 'bg-slate-800/90 border-blue-500 text-white ring-2 ring-blue-500/20 shadow-md'
-                : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+                ? 'bg-blue-50 dark:bg-slate-800 border-blue-600 text-slate-900 dark:text-white ring-2 ring-blue-500/20 shadow-sm'
+                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800/60'
             }`}
           >
-            <span className="p-1.5 rounded-lg bg-slate-950 border border-slate-800">
+            <span className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
               {sec.icon}
             </span>
             <span className="text-xs font-semibold truncate">{sec.title}</span>
@@ -527,35 +586,35 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
       </div>
 
       {/* SECTION CONTENT */}
-      <div className="p-6 rounded-2xl border border-slate-800 bg-slate-900/40 space-y-6">
+      <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-6 shadow-sm">
         
         {/* 1. PÁGINA PÚBLICA */}
         {activeSection === 1 && (
           <div className="space-y-5 animate-in fade-in duration-150">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
               <div>
-                <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                  <Globe className="w-4 h-4 text-emerald-400" />
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Globe className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                   1. Configuração da Página Pública
                 </h3>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
                   Parâmetros de abertura, datas e títulos visíveis no portal do candidato.
                 </p>
               </div>
 
               {/* Status Switch */}
               <div className="flex items-center gap-2.5">
-                <span className={`text-xs font-bold ${isOpen ? 'text-emerald-400' : 'text-slate-400'}`}>
+                <span className={`text-xs font-bold ${isOpen ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'}`}>
                   {isOpen ? 'Inscrições Abertas' : 'Inscrições Fechadas'}
                 </span>
                 <button
                   type="button"
                   onClick={() => setIsOpen(!isOpen)}
                   className={`w-12 h-6 rounded-full transition-colors relative cursor-pointer p-0.5 ${
-                    isOpen ? 'bg-emerald-600' : 'bg-slate-700'
+                    isOpen ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
                   }`}
                 >
-                  <span className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                  <span className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
                     isOpen ? 'translate-x-6' : 'translate-x-0'
                   }`} />
                 </button>
@@ -564,7 +623,7 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="md:col-span-2">
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Título Principal da Página
                 </label>
                 <input
@@ -572,25 +631,25 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="Ex: Inscrições Abertas — Ano Letivo 2026"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden font-medium"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-600 focus:outline-hidden font-medium"
                 />
               </div>
 
               <div className="md:col-span-2">
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Descrição & Apresentação Institucional
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Descrição &amp; Apresentação Institucional
                 </label>
                 <textarea
                   rows={3}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Breve texto institucional com diferenciais, horários e orientações gerais..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-600 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Ano Letivo
                 </label>
                 <input
@@ -598,12 +657,12 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                   value={academicYear}
                   onChange={(e) => setAcademicYear(e.target.value)}
                   placeholder="Ex: 2026 ou 2026/2027"
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden font-mono"
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-600 focus:outline-hidden font-mono"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Período / Semestre
                 </label>
                 <input
@@ -611,31 +670,31 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                   value={semester}
                   onChange={(e) => setSemester(e.target.value)}
                   placeholder="Ex: Ano Completo, 1º Semestre"
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-600 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Data de Início
                 </label>
                 <input
                   type="date"
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-600 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Data Limite de Candidaturas
                 </label>
                 <input
                   type="date"
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-600 focus:outline-hidden"
                 />
               </div>
             </div>
@@ -645,43 +704,43 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
         {/* 2. CAMPOS DO FORMULÁRIO */}
         {activeSection === 2 && (
           <div className="space-y-5 animate-in fade-in duration-150">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
               <div>
-                <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                  <Sliders className="w-4 h-4 text-sky-400" />
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Sliders className="w-4 h-4 text-blue-600 dark:text-sky-400" />
                   2. Configuração Dinâmica dos Campos do Formulário
                 </h3>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
                   Cada campo pode ser configurado como Obrigatório, Opcional ou Oculto conforme a tipologia institucional.
                 </p>
               </div>
 
               {/* Botões de Presets por Tipo */}
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[10px] text-slate-400 mr-1">Calibrar por tipo:</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 mr-1">Calibrar por tipo:</span>
                 <button
                   type="button"
                   onClick={applyChildCenterPreset}
-                  className="px-2.5 py-1 rounded-lg border border-emerald-500/40 bg-emerald-950/40 text-emerald-300 hover:bg-emerald-900/50 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg border border-emerald-200 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
                   title="Centro Infantil (criança, encarregado, sem dados de saúde na inscrição pública)"
                 >
-                  <Baby className="w-3 h-3 text-emerald-400" />
+                  <Baby className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                   Centro Infantil
                 </button>
                 <button
                   type="button"
                   onClick={applySchoolPreset}
-                  className="px-2.5 py-1 rounded-lg border border-sky-500/40 bg-sky-950/40 text-sky-300 hover:bg-sky-900/50 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg border border-sky-200 dark:border-sky-500/40 bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
                 >
-                  <School className="w-3 h-3 text-sky-400" />
+                  <School className="w-3 h-3 text-sky-600 dark:text-sky-400" />
                   Escola Geral
                 </button>
                 <button
                   type="button"
                   onClick={applyVocationalPreset}
-                  className="px-2.5 py-1 rounded-lg border border-blue-500/40 bg-blue-950/40 text-blue-300 hover:bg-blue-900/50 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg border border-blue-200 dark:border-blue-500/40 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
                 >
-                  <GraduationCap className="w-3 h-3 text-blue-400" />
+                  <GraduationCap className="w-3 h-3 text-blue-600 dark:text-blue-400" />
                   Técnico / Superior
                 </button>
               </div>
@@ -708,10 +767,10 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                 const statusStr = currentVal === true ? 'obrigatorio' : currentVal === false ? 'oculto' : currentVal;
 
                 return (
-                  <div key={field.key} className="p-3.5 rounded-xl border border-slate-800 bg-slate-950/60 flex items-center justify-between gap-3">
+                  <div key={field.key} className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-white truncate">{field.label}</p>
-                      <p className="text-[11px] text-slate-400 truncate">{field.desc}</p>
+                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{field.label}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{field.desc}</p>
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
@@ -721,7 +780,7 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                         className={`px-2 py-1 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
                           statusStr === 'obrigatorio'
                             ? 'bg-emerald-600 text-white shadow-xs'
-                            : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                            : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                         }`}
                       >
                         Obrigatório
@@ -732,7 +791,7 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                         className={`px-2 py-1 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
                           statusStr === 'opcional'
                             ? 'bg-sky-600 text-white shadow-xs'
-                            : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                            : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                         }`}
                       >
                         Opcional
@@ -742,8 +801,8 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                         onClick={() => setFieldRequirements({ ...fieldRequirements, [field.key]: 'oculto' })}
                         className={`px-2 py-1 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
                           statusStr === 'oculto'
-                            ? 'bg-slate-700 text-slate-300 shadow-xs'
-                            : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                            ? 'bg-slate-700 text-white shadow-xs'
+                            : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                         }`}
                       >
                         Oculto
@@ -755,29 +814,29 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
             </div>
 
             {/* Perguntas Adicionais Personalizadas */}
-            <div className="pt-4 border-t border-slate-800 space-y-4">
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-4">
               <div>
-                <h4 className="text-xs font-bold text-white flex items-center gap-2">
-                  <HelpCircle className="w-4 h-4 text-sky-400" />
+                <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <HelpCircle className="w-4 h-4 text-blue-600 dark:text-sky-400" />
                   Perguntas Adicionais da Instituição
                 </h4>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-slate-600 dark:text-slate-400">
                   Configure questões específicas do processo de admissão (obrigatórias, opcionais ou ocultas).
                 </p>
               </div>
 
               <div className="space-y-2">
                 {customQuestions.map(q => (
-                  <div key={q.id} className="p-3 rounded-xl border border-slate-800 bg-slate-950/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <div key={q.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                     <div className="min-w-0 flex-1">
-                      <p className={`font-semibold truncate ${q.active === false ? 'text-slate-500 line-through' : 'text-white'}`}>
+                      <p className={`font-semibold truncate ${q.active === false ? 'text-slate-400 dark:text-slate-500 line-through' : 'text-slate-900 dark:text-white'}`}>
                         {q.question}
                       </p>
-                      <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-0.5">
-                        <span className="font-mono text-sky-400 uppercase">{q.type}</span>
-                        <span>•</span>
+                      <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        <span className="font-mono text-blue-600 dark:text-sky-400 uppercase">{q.type}</span>
+                        <span>·</span>
                         <span>{q.required ? 'Obrigatória' : 'Opcional'}</span>
-                        {q.options && q.options.length > 0 && <span>• Opções: {q.options.join(', ')}</span>}
+                        {q.options && q.options.length > 0 && <span>· Opções: {q.options.join(', ')}</span>}
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -785,7 +844,7 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                         type="button"
                         onClick={() => setCustomQuestions(prev => prev.map(item => item.id === q.id ? { ...item, required: !item.required } : item))}
                         className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer ${
-                          q.required ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300'
+                          q.required ? 'bg-emerald-600 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                         }`}
                       >
                         {q.required ? 'Obrigatória' : 'Opcional'}
@@ -793,14 +852,14 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                       <button
                         type="button"
                         onClick={() => setCustomQuestions(prev => prev.map(item => item.id === q.id ? { ...item, active: item.active === false } : item))}
-                        className="px-2 py-1 rounded-md text-[10px] font-semibold bg-slate-900 border border-slate-700 text-slate-300 hover:text-white cursor-pointer"
+                        className="px-2 py-1 rounded-md text-[10px] font-semibold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                       >
                         {q.active === false ? 'Ativar' : 'Ocultar'}
                       </button>
                       <button
                         type="button"
                         onClick={() => setCustomQuestions(prev => prev.filter(item => item.id !== q.id))}
-                        className="p-1 rounded-md text-slate-500 hover:text-rose-400 cursor-pointer"
+                        className="p-1 rounded-md text-slate-500 hover:text-rose-500 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -809,19 +868,19 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                 ))}
               </div>
 
-              <form onSubmit={handleAddCustomQuestion} className="p-3.5 rounded-xl border border-dashed border-slate-800 bg-slate-950/30 space-y-2.5">
+              <form onSubmit={handleAddCustomQuestion} className="p-3.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/40 space-y-2.5">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <input
                     type="text"
                     value={newQuestionText}
                     onChange={e => setNewQuestionText(e.target.value)}
                     placeholder="Nova pergunta personalizada..."
-                    className="sm:col-span-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white text-xs"
+                    className="sm:col-span-2 px-3 py-2 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white text-xs"
                   />
                   <select
                     value={newQuestionType}
                     onChange={e => setNewQuestionType(e.target.value as any)}
-                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white text-xs"
+                    className="px-3 py-2 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white text-xs"
                   >
                     <option value="text">Texto livre</option>
                     <option value="boolean">Sim / Não</option>
@@ -834,11 +893,11 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                     value={newQuestionOptions}
                     onChange={e => setNewQuestionOptions(e.target.value)}
                     placeholder="Opções separadas por vírgula..."
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white text-xs"
+                    className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white text-xs"
                   />
                 )}
                 <div className="flex items-center justify-between">
-                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                  <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={newQuestionRequired}
@@ -848,7 +907,7 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                   </label>
                   <button
                     type="submit"
-                    className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-600 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Adicionar Pergunta
@@ -862,139 +921,215 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
         {/* 3. CURSOS, SALAS & PREÇOS */}
         {activeSection === 3 && (
           <div className="space-y-5 animate-in fade-in duration-150">
-            <div className="border-b border-slate-800 pb-3">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <BookOpen className="w-4 h-4 text-blue-400" />
-                3. Oferta Formativa: Salas, Cursos, Preços e Vagas
-              </h3>
-              <p className="text-xs text-slate-400">
-                Apenas os cursos ou salas desta instituição aparecerão para os seus candidatos.
-              </p>
+            <div className="border-b border-slate-200 dark:border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <BookOpen className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  3. Oferta Formativa: Salas, Cursos, Preços e Vagas
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  Defina as vagas disponíveis e taxas para cada curso ou importe diretamente dos cursos cadastrados ({institutionRegisteredCourses.length} cadastrado(s)).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleSyncRegisteredCourses}
+                className="px-3.5 py-2 rounded-xl bg-blue-700 hover:bg-blue-600 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Sincronizar dos Cursos Cadastrados</span>
+              </button>
             </div>
 
             {/* Lista Existente */}
             <div className="space-y-3">
-              {courses.map((course) => (
-                <div key={course.courseId} className="p-4 rounded-xl border border-slate-800 bg-slate-950/70 space-y-3">
-                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-bold text-xs text-white">{course.courseName}</span>
-                      <span className="px-2 py-0.5 rounded-md bg-blue-950 text-blue-300 border border-blue-800 text-[10px]">
-                        {course.category}
-                      </span>
-                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                        course.active !== false ? 'bg-emerald-950 text-emerald-300' : 'bg-rose-950 text-rose-300'
-                      }`}>
-                        {course.active !== false ? 'Ativo' : 'Inativo'}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setCourses(courses.map(c => c.courseId === course.courseId ? { ...c, active: c.active === false } : c))}
-                        className="px-3 py-1.5 rounded-lg border border-slate-800 bg-slate-900 text-slate-300 hover:text-white text-xs cursor-pointer"
-                      >
-                        {course.active !== false ? 'Desativar' : 'Ativar'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveCourse(course.courseId)}
-                        className="p-1.5 rounded-lg border border-rose-900/40 bg-rose-950/30 text-rose-400 hover:text-rose-200 cursor-pointer"
-                        title="Remover Curso"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                    <div>
-                      <span className="text-slate-400 block mb-0.5">Taxa Inscrição (MT)</span>
-                      <input
-                        type="number"
-                        min={0}
-                        value={course.price ?? 0}
-                        onChange={e => handleUpdateCourse(course.courseId, 'price', Math.max(0, Number(e.target.value)))}
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white font-mono text-xs"
-                      />
-                    </div>
-                    <div>
-                      <span className="text-slate-400 block mb-0.5">Mensalidade (MT)</span>
-                      <input
-                        type="number"
-                        min={0}
-                        value={course.monthlyFee ?? 0}
-                        onChange={e => handleUpdateCourse(course.courseId, 'monthlyFee', Math.max(0, Number(e.target.value)))}
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white font-mono text-xs"
-                      />
-                    </div>
-                    <div>
-                      <span className="text-slate-400 block mb-0.5">Duração / Faixa</span>
-                      <input
-                        type="text"
-                        value={course.duration || ''}
-                        onChange={e => handleUpdateCourse(course.courseId, 'duration', e.target.value)}
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white text-xs"
-                      />
-                    </div>
-                    <div>
-                      <span className="text-slate-400 block mb-0.5">Vagas</span>
-                      <input
-                        type="number"
-                        min={1}
-                        value={course.vacancies ?? 20}
-                        onChange={e => handleUpdateCourse(course.courseId, 'vacancies', Math.max(1, Number(e.target.value)))}
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white font-mono text-xs"
-                      />
-                    </div>
-                  </div>
+              {courses.length === 0 ? (
+                <div className="p-6 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-center space-y-2">
+                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Nenhuma oferta configurada no portal público.
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Adicione uma oferta abaixo ou clique em &quot;Sincronizar dos Cursos Cadastrados&quot; para publicar os cursos da instituição com as respetivas vagas.
+                  </p>
                 </div>
-              ))}
+              ) : (
+                courses.map((course) => {
+                  const totalV = Math.max(1, Number(course.vacancies ?? 20));
+                  const filledV = Math.max(0, Number(course.filledVacancies ?? 0));
+                  const remainingV = Math.max(0, totalV - filledV);
+                  return (
+                    <div key={course.courseId} className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 space-y-3">
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-xs text-slate-900 dark:text-white">{course.courseName}</span>
+                          <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-semibold">
+                            {course.category}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                            course.active !== false
+                              ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                              : 'bg-rose-50 dark:bg-rose-950 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                          }`}>
+                            {course.active !== false ? 'Ativo' : 'Inativo'}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                            {remainingV} de {totalV} vagas livres
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setCourses(courses.map(c => c.courseId === course.courseId ? { ...c, active: c.active === false } : c))}
+                            className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold cursor-pointer"
+                          >
+                            {course.active !== false ? 'Desativar' : 'Ativar'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCourse(course.courseId)}
+                            className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-900/40 bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 hover:bg-rose-100 cursor-pointer"
+                            title="Remover Curso"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]">
+                        <div>
+                          <span className="text-slate-600 dark:text-slate-400 font-semibold block mb-0.5">Taxa Inscrição (MT)</span>
+                          <input
+                            type="number"
+                            min={0}
+                            value={course.price ?? 0}
+                            onChange={e => handleUpdateCourse(course.courseId, 'price', Math.max(0, Number(e.target.value)))}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono text-xs"
+                          />
+                        </div>
+                        <div>
+                          <span className="text-slate-600 dark:text-slate-400 font-semibold block mb-0.5">Mensalidade (MT)</span>
+                          <input
+                            type="number"
+                            min={0}
+                            value={course.monthlyFee ?? 0}
+                            onChange={e => handleUpdateCourse(course.courseId, 'monthlyFee', Math.max(0, Number(e.target.value)))}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono text-xs"
+                          />
+                        </div>
+                        <div>
+                          <span className="text-slate-600 dark:text-slate-400 font-semibold block mb-0.5">Duração / Faixa</span>
+                          <input
+                            type="text"
+                            value={course.duration || ''}
+                            onChange={e => handleUpdateCourse(course.courseId, 'duration', e.target.value)}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs"
+                          />
+                        </div>
+                        <div>
+                          <span className="text-slate-600 dark:text-slate-400 font-semibold block mb-0.5">Vagas Totais</span>
+                          <input
+                            type="number"
+                            min={1}
+                            value={course.vacancies ?? 20}
+                            onChange={e => handleUpdateCourse(course.courseId, 'vacancies', Math.max(1, Number(e.target.value)))}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono text-xs"
+                          />
+                        </div>
+                        <div>
+                          <span className="text-slate-600 dark:text-slate-400 font-semibold block mb-0.5">Vagas Ocupadas</span>
+                          <input
+                            type="number"
+                            min={0}
+                            value={course.filledVacancies ?? 0}
+                            onChange={e => handleUpdateCourse(course.courseId, 'filledVacancies', Math.max(0, Number(e.target.value)))}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono text-xs"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
 
             {/* Adicionar Curso / Sala */}
-            <form onSubmit={handleAddCourse} className="p-4 rounded-xl border border-dashed border-slate-800 bg-slate-950/30 space-y-3">
-              <span className="text-xs font-bold text-slate-300 block">Adicionar Nova Oferta (Sala ou Curso)</span>
-              <div className="grid grid-cols-1 sm:grid-cols-6 gap-2">
-                <input
-                  type="text"
-                  required
-                  placeholder={institution.type === 'centro_infantil' ? 'Ex: Jardim 2 (4 Anos)' : 'Ex: Contabilidade & Gestão'}
-                  value={newCourseName}
-                  onChange={(e) => setNewCourseName(e.target.value)}
-                  className="sm:col-span-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
-                />
-                <input
-                  type="number"
-                  min={0}
-                  placeholder="Taxa Inscrição (MT)"
-                  value={newCoursePrice}
-                  onChange={(e) => setNewCoursePrice(Number(e.target.value))}
-                  className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
-                />
-                <input
-                  type="number"
-                  min={0}
-                  placeholder="Mensalidade (MT)"
-                  value={newCourseMonthly}
-                  onChange={(e) => setNewCourseMonthly(Number(e.target.value))}
-                  className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
-                />
-                <input
-                  type="text"
-                  placeholder="Duração (ex: 6 Meses)"
-                  value={newCourseDuration}
-                  onChange={(e) => setNewCourseDuration(e.target.value)}
-                  className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
-                />
+            <form onSubmit={handleAddCourse} className="p-4 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/40 space-y-3">
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">Adicionar Nova Oferta (Sala ou Curso)</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end">
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">Nome do Curso / Sala *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder={institution.type === 'centro_infantil' ? 'Ex: Jardim 2 (4 Anos)' : 'Ex: Contabilidade & Gestão'}
+                    value={newCourseName}
+                    onChange={(e) => setNewCourseName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">Taxa Inscrição (MT)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    placeholder="0"
+                    value={newCoursePrice}
+                    onChange={(e) => setNewCoursePrice(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">Mensalidade (MT)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    placeholder="0"
+                    value={newCourseMonthly}
+                    onChange={(e) => setNewCourseMonthly(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">Vagas *</label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={newCourseVacancies}
+                    onChange={(e) => setNewCourseVacancies(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden font-mono"
+                  />
+                </div>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-all"
+                  className="px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-600 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-all h-[34px]"
                 >
                   <Plus className="w-4 h-4" />
                   Adicionar
                 </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">Categoria</label>
+                  <input
+                    type="text"
+                    value={newCourseCategory}
+                    onChange={(e) => setNewCourseCategory(e.target.value)}
+                    placeholder="Ex: Técnico / Informática"
+                    className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">Duração / Faixa Etária</label>
+                  <input
+                    type="text"
+                    placeholder="Ex: 6 Meses"
+                    value={newCourseDuration}
+                    onChange={(e) => setNewCourseDuration(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                  />
+                </div>
               </div>
             </form>
           </div>
@@ -1003,12 +1138,12 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
         {/* 4. DOCUMENTOS EXIGIDOS */}
         {activeSection === 4 && (
           <div className="space-y-5 animate-in fade-in duration-150">
-            <div className="border-b border-slate-800 pb-3">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <FileText className="w-4 h-4 text-amber-400" />
+            <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <FileText className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                 4. Documentos Exigidos aos Candidatos
               </h3>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 Defina os documentos desta instituição e se cada anexo é Obrigatório ou Opcional no portal público.
               </p>
             </div>
@@ -1017,9 +1152,9 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
               {documents.map((docItem, idx) => {
                 const reqLevel = normalizeFieldRequirement(documentRequirements[docItem], 'obrigatorio');
                 return (
-                  <div key={idx} className="p-3 rounded-xl border border-slate-800 bg-slate-950/60 flex items-center justify-between gap-3">
-                    <span className="text-xs font-medium text-slate-200 flex items-center gap-2 min-w-0 truncate">
-                      <FileText className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <div key={idx} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-between gap-3">
+                    <span className="text-xs font-medium text-slate-800 dark:text-slate-200 flex items-center gap-2 min-w-0 truncate">
+                      <FileText className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
                       <span className="truncate">{docItem}</span>
                     </span>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -1027,7 +1162,7 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                         type="button"
                         onClick={() => setDocumentRequirements(prev => ({ ...prev, [docItem]: 'obrigatorio' }))}
                         className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer ${
-                          reqLevel === 'obrigatorio' ? 'bg-emerald-600 text-white' : 'bg-slate-900 text-slate-400'
+                          reqLevel === 'obrigatorio' ? 'bg-emerald-600 text-white' : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
                         }`}
                       >
                         Obrigatório
@@ -1036,7 +1171,7 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                         type="button"
                         onClick={() => setDocumentRequirements(prev => ({ ...prev, [docItem]: 'opcional' }))}
                         className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer ${
-                          reqLevel === 'opcional' ? 'bg-sky-600 text-white' : 'bg-slate-900 text-slate-400'
+                          reqLevel === 'opcional' ? 'bg-sky-600 text-white' : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
                         }`}
                       >
                         Opcional
@@ -1044,7 +1179,7 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                       <button
                         type="button"
                         onClick={() => handleRemoveDocument(docItem)}
-                        className="p-1 rounded-md text-slate-500 hover:text-rose-400 transition-colors cursor-pointer"
+                        className="p-1 rounded-md text-slate-500 hover:text-rose-500 transition-colors cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -1060,7 +1195,7 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                 value={newDocText}
                 onChange={(e) => setNewDocText(e.target.value)}
                 placeholder="Ex: Boletim de Vacinas Atualizado, Atestado Médico..."
-                className="flex-1 px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:border-blue-500 focus:outline-hidden"
+                className="flex-1 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-blue-600 focus:outline-hidden"
               />
               <button
                 type="submit"
@@ -1076,19 +1211,19 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
         {/* 5. MÉTODOS DE PAGAMENTO */}
         {activeSection === 5 && (
           <div className="space-y-5 animate-in fade-in duration-150">
-            <div className="border-b border-slate-800 pb-3">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <DollarSign className="w-4 h-4 text-purple-400" />
+            <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <DollarSign className="w-4 h-4 text-purple-600 dark:text-purple-400" />
                 5. Métodos de Pagamento e Dados Bancários
               </h3>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 Canais oficiais para liquidação da taxa de inscrição pelo candidato.
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Número Oficial M-Pesa
                 </label>
                 <input
@@ -1096,12 +1231,12 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                   value={mpesaNumber}
                   onChange={(e) => setMpesaNumber(e.target.value)}
                   placeholder="Ex: 84 900 1200 ou 853 181 189"
-                  className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:border-purple-500 focus:outline-hidden font-mono"
+                  className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-purple-600 focus:outline-hidden font-mono"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Número Oficial E-Mola
                 </label>
                 <input
@@ -1109,12 +1244,12 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                   value={emolaNumber}
                   onChange={(e) => setEmolaNumber(e.target.value)}
                   placeholder="Ex: 86 900 1200 ou 86 123 4567"
-                  className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:border-purple-500 focus:outline-hidden font-mono"
+                  className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-purple-600 focus:outline-hidden font-mono"
                 />
               </div>
 
               <div className="md:col-span-2">
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Dados Bancários (Banco, Conta, NIB e Instruções)
                 </label>
                 <textarea
@@ -1122,7 +1257,7 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                   value={bankInfo}
                   onChange={(e) => setBankInfo(e.target.value)}
                   placeholder="Ex: Millennium BIM: 109283741 | NIB: 000100000010928374102 | Titular: ..."
-                  className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:border-purple-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-purple-600 focus:outline-hidden"
                 />
               </div>
             </div>
@@ -1132,38 +1267,38 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
         {/* 6. TERMOS & PRIVACIDADE */}
         {activeSection === 6 && (
           <div className="space-y-5 animate-in fade-in duration-150">
-            <div className="border-b border-slate-800 pb-3">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-rose-400" />
-                6. Termos & Condições e Política de Privacidade
+            <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+                6. Termos &amp; Condições e Política de Privacidade
               </h3>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 Regulamento aceito formalmente pelo candidato no momento da submissão digital.
               </p>
             </div>
 
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Termos e Condições da Instituição
                 </label>
                 <textarea
                   rows={4}
                   value={termsText}
                   onChange={(e) => setTermsText(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:border-rose-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-rose-600 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Política de Privacidade & Protecção de Dados
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Política de Privacidade &amp; Protecção de Dados
                 </label>
                 <textarea
                   rows={4}
                   value={privacyText}
                   onChange={(e) => setPrivacyText(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:border-rose-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-rose-600 focus:outline-hidden"
                 />
               </div>
             </div>
@@ -1173,55 +1308,55 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
         {/* 7. CONTACTOS & AVISOS */}
         {activeSection === 7 && (
           <div className="space-y-5 animate-in fade-in duration-150">
-            <div className="border-b border-slate-800 pb-3">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Phone className="w-4 h-4 text-teal-400" />
-                7. Contactos de Atendimento & Avisos
+            <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Phone className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                7. Contactos de Atendimento &amp; Avisos
               </h3>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 Canais de suporte exibidos na tela de confirmação e consulta de candidatura.
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Telefone de Atendimento</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Telefone de Atendimento</label>
                 <input
                   type="text"
                   value={contactPhone}
                   onChange={(e) => setContactPhone(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono"
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-mono"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">WhatsApp Institucional</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">WhatsApp Institucional</label>
                 <input
                   type="text"
                   value={contactWhatsapp}
                   onChange={(e) => setContactWhatsapp(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono"
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-mono"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">E-mail da Secretaria</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">E-mail da Secretaria</label>
                 <input
                   type="email"
                   value={contactEmail}
                   onChange={(e) => setContactEmail(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs"
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white text-xs"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 Mensagem Personalizada de Sucesso (Exibida pós-candidatura)
               </label>
               <textarea
                 rows={3}
                 value={confirmationTemplate}
                 onChange={(e) => setConfirmationTemplate(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:border-teal-500 focus:outline-hidden"
+                className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:border-teal-600 focus:outline-hidden"
               />
             </div>
           </div>
@@ -1230,19 +1365,19 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
         {/* 8. LINK, QR CODE & DIVULGAÇÃO */}
         {activeSection === 8 && (
           <div className="space-y-5 animate-in fade-in duration-150">
-            <div className="border-b border-slate-800 pb-3">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Share2 className="w-4 h-4 text-indigo-400" />
+            <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Share2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                 8. Link Oficial, QR Code e Divulgação
               </h3>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 Endereço único de acesso garantindo isolamento total de identidade institucional.
               </p>
             </div>
 
             {/* Slug Editor */}
-            <div className="p-4 rounded-xl border border-slate-800 bg-slate-950/70 space-y-3">
-              <label className="block text-xs font-semibold text-slate-300">
+            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 space-y-3">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Identificador de URL Oficial (Slug da Instituição)
               </label>
               <div className="flex items-center gap-2">
@@ -1252,19 +1387,19 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                   value={slug}
                   onChange={(e) => setSlug(normalizeSlug(e.target.value))}
                   placeholder="ex: nome-da-instituicao"
-                  className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs font-mono font-bold focus:border-indigo-500 focus:outline-hidden"
+                  className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-mono font-bold focus:border-indigo-500 focus:outline-hidden"
                 />
               </div>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-slate-600 dark:text-slate-400">
                 Este slug identifica inequivocamente a sua instituição no SIGAR PRO (também compatível com{' '}
-                <code className="text-slate-300">#instituicoes/{slug}/inscricoes</code> e <code className="text-slate-300">/i/{slug}</code>).
+                <code className="text-slate-800 dark:text-slate-300">#instituicoes/{slug}/inscricoes</code> e <code className="text-slate-800 dark:text-slate-300">/i/{slug}</code>).
               </p>
             </div>
 
             {/* Box Link & Ações */}
-            <div className="p-4 rounded-xl border border-indigo-500/30 bg-indigo-950/20 space-y-3">
-              <span className="text-xs font-bold text-indigo-300 block">Endereço Público Completo:</span>
-              <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs font-mono text-emerald-400 select-all break-all">
+            <div className="p-4 rounded-xl border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50/70 dark:bg-indigo-950/20 space-y-3">
+              <span className="text-xs font-bold text-indigo-900 dark:text-indigo-300 block">Endereço Público Completo:</span>
+              <div className="p-3 rounded-lg bg-white dark:bg-slate-950 border border-indigo-200 dark:border-slate-800 text-xs font-mono text-emerald-700 dark:text-emerald-400 select-all break-all">
                 {publicUrl}
               </div>
 
@@ -1272,50 +1407,51 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
                 <button
                   type="button"
                   onClick={handleCopyLink}
-                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-md"
+                  className="px-4 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-600 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm"
                 >
                   {copiedLink ? <CheckCircle2 className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
                   {copiedLink ? 'Copiado para Área de Transferência!' : 'Copiar Link Oficial'}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleShareWhatsapp}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-md"
+                <a
+                  href={whatsappShareUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
                 >
                   <MessageCircle className="w-4 h-4" />
                   Divulgar no WhatsApp
-                </button>
+                </a>
 
                 <a
                   href={publicUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="px-4 py-2 rounded-xl border border-slate-700 bg-slate-900 text-slate-200 hover:text-white text-xs font-semibold flex items-center gap-1.5"
+                  className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold flex items-center gap-1.5"
                 >
-                  <Eye className="w-4 h-4 text-sky-400" />
+                  <Eye className="w-4 h-4 text-blue-600 dark:text-sky-400" />
                   Abrir como Candidato
                 </a>
               </div>
             </div>
 
             {/* QR Code Simulado com Dados Reais */}
-            <div className="p-4 rounded-xl border border-slate-800 bg-slate-950/60 flex items-center gap-4">
-              <div className="w-20 h-20 bg-white p-1 rounded-xl flex items-center justify-center shrink-0 shadow-md">
-                <QrCode className="w-16 h-16 text-slate-950" />
+            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 flex items-center gap-4">
+              <div className="w-20 h-20 bg-white p-1 rounded-xl border border-slate-200 flex items-center justify-center shrink-0 shadow-sm">
+                <RealQRCode value={publicUrl} size={68} />
               </div>
               <div className="space-y-1">
-                <p className="text-xs font-bold text-white flex items-center gap-1.5">
-                  <QrCode className="w-4 h-4 text-indigo-400" />
+                <p className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <QrCode className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                   QR Code Oficial para Cartazes e Panfletos
                 </p>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-slate-600 dark:text-slate-400">
                   Os candidatos podem escanear diretamente com a câmara do telemóvel para abrir a ficha de inscrição da {institution.name}.
                 </p>
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="text-xs text-indigo-400 hover:underline font-semibold cursor-pointer"
+                  className="text-xs text-indigo-700 dark:text-indigo-400 hover:underline font-semibold cursor-pointer"
                 >
                   Imprimir QR Code em Alta Resolução
                 </button>

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { SivecPassData } from '../types';
 import { INITIAL_SIVEC_PASSES, SIVEC_LEGAL_MANDATE } from '../mockSivecData';
+import { RealQRCode } from '../../../components/common/RealQRCode';
 
 interface SivecPassTabProps {
   passes?: SivecPassData[];
@@ -173,8 +174,11 @@ export const SivecPassTab: React.FC<SivecPassTabProps> = ({ passes = INITIAL_SIV
 
             {/* QR CODE DINÂMICO COM PIN ANTI-FRAUDE */}
             <div className="p-4 rounded-2xl bg-white text-slate-950 text-center space-y-2 shadow-inner">
-              <div className="w-36 h-36 mx-auto bg-slate-100 rounded-xl p-2 flex items-center justify-center border border-slate-200">
-                <QrCode className="w-full h-full text-slate-900" />
+              <div className="w-36 h-36 mx-auto bg-white rounded-xl p-1.5 flex items-center justify-center border border-slate-200">
+                <RealQRCode
+                  value={`${typeof window !== 'undefined' ? window.location.origin : ''}/verify/${encodeURIComponent(selectedPass.sivecCode)}?pin=${encodeURIComponent(dynamicPin)}`}
+                  size={128}
+                />
               </div>
 
               <div className="flex items-center justify-between text-xs font-mono px-2 pt-1">

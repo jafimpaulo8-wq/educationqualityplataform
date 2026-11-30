@@ -33,6 +33,7 @@ import {
   PaymentServiceOption,
   PaymentStepKey
 } from '../../services/paymentWorkflowService';
+import { RealQRCode } from '../../components/common/RealQRCode';
 
 export const PaymentWorkflowView: React.FC = () => {
   const { activeInstitution } = useApp();
@@ -792,7 +793,10 @@ export const PaymentWorkflowView: React.FC = () => {
               <div className="flex items-center justify-between pt-4 border-t-2 border-slate-300 text-xs">
                 <div className="flex items-center gap-3">
                   <div className="w-16 h-16 bg-white p-1 rounded-xl border border-slate-300 flex items-center justify-center">
-                    <QrCode className="w-14 h-14 text-slate-900" />
+                    <RealQRCode
+                      value={`${typeof window !== 'undefined' ? window.location.origin : ''}/verify/${encodeURIComponent(currentOrder.transactionReference || currentOrder.id)}`}
+                      size={54}
+                    />
                   </div>
                   <div className="space-y-0.5">
                     <div className="font-bold text-slate-900">Selo de Autenticidade Digital</div>

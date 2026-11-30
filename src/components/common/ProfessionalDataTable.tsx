@@ -37,7 +37,9 @@ export interface QuickAction<T> {
   label: string;
   icon?: React.ReactNode;
   variant?: 'default' | 'primary' | 'warning' | 'danger';
-  onClick: (row: T) => void;
+  onClick?: (row: T) => void;
+  href?: (row: T) => string;
+  target?: string;
   show?: (row: T) => boolean;
 }
 
@@ -474,10 +476,25 @@ export function ProfessionalDataTable<T extends Record<string, any>>({
                         <div className="flex items-center justify-end gap-1">
                           {quickActions.map(act => {
                             if (act.show && !act.show(row)) return null;
+                            if (act.href) {
+                              const resolvedHref = act.href(row);
+                              return (
+                                <a
+                                  key={act.id}
+                                  href={resolvedHref}
+                                  target={act.target || '_blank'}
+                                  rel="noopener noreferrer"
+                                  title={act.label}
+                                  className="p-1.5 rounded-lg bg-[#111c35] hover:bg-blue-600 text-slate-300 hover:text-white transition-colors inline-flex items-center justify-center"
+                                >
+                                  {act.icon || <Eye className="w-3.5 h-3.5" />}
+                                </a>
+                              );
+                            }
                             return (
                               <button
                                 key={act.id}
-                                onClick={() => act.onClick(row)}
+                                onClick={() => act.onClick && act.onClick(row)}
                                 title={act.label}
                                 className="p-1.5 rounded-lg bg-[#111c35] hover:bg-blue-600 text-slate-300 hover:text-white transition-colors"
                               >

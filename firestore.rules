@@ -542,6 +542,25 @@ service cloud.firestore {
         );
     }
 
+    function isSelfServiceInstitutionOwnerCreate(userId, d) {
+      return isSignedIn() &&
+        isSelf(userId) &&
+        ('email_verified' in request.auth.token) &&
+        request.auth.token.email_verified == true &&
+        isNonSuperAdminPayload(d) &&
+        ('role' in d) &&
+        d.role == 'ADMIN_INSTITUICAO' &&
+        ('institutionId' in d) &&
+        isValidId(d.institutionId) &&
+        !exists(/databases/$(database)/documents/users/$(userId)) &&
+        existsAfter(/databases/$(database)/documents/institutions/$(d.institutionId)) &&
+        ('ownerUid' in getAfter(/databases/$(database)/documents/institutions/$(d.institutionId)).data) &&
+        getAfter(/databases/$(database)/documents/institutions/$(d.institutionId)).data.ownerUid == request.auth.uid &&
+        (!('institutionIds' in d) || (d.institutionIds is list && d.institutionIds.hasOnly([d.institutionId]))) &&
+        (!('ownedInstitutions' in d) || (d.ownedInstitutions is list && d.ownedInstitutions.hasOnly([d.institutionId]))) &&
+        (!('roles' in d) || (d.roles is list && d.roles.hasOnly(['ADMIN_INSTITUICAO'])));
+    }
+
     // -------------------------------------------------------------------------
     // FASE A: Utilizadores (/users/{userId}) — sem leitura pública nem auto-promoção
     // -------------------------------------------------------------------------
@@ -565,6 +584,7 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(userId) && (
         isSuperAdmin() ||
         isValidUserInviteActivation(userId, request.resource.data) ||
+        isSelfServiceInstitutionOwnerCreate(userId, request.resource.data) ||
         (
           userId != request.auth.uid &&
           ('institutionId' in request.resource.data) &&
@@ -615,7 +635,20 @@ service cloud.firestore {
         resource != null &&
         (isFinanceiro(institutionId) || isSecretaria(institutionId))
       );
-      allow create: if isSuperAdmin() && isValidId(institutionId);
+      allow create: if isValidId(institutionId) && (
+        isSuperAdmin() || (
+          isSignedIn() &&
+          ('email_verified' in request.auth.token) &&
+          request.auth.token.email_verified == true &&
+          ('ownerUid' in request.resource.data) &&
+          request.resource.data.ownerUid == request.auth.uid &&
+          isNonSuperAdminPayload(request.resource.data) &&
+          !exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.institutionId == institutionId &&
+          getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'ADMIN_INSTITUICAO'
+        )
+      );
       allow update: if isSignedIn() && isValidId(institutionId) && (
         isSuperAdmin() || (
           resource != null &&

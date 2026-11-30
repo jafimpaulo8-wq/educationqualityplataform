@@ -25,6 +25,7 @@ import { Institution } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { InstitutionLogoBadge } from '../../components/common/InstitutionLogoBadge';
 import { resolveInstitutionIdentity } from '../../utils/institutionIdentity';
+import { RealQRCode } from '../../components/common/RealQRCode';
 
 export type ReceiptFormat = 'normal' | 'termico' | 'digital';
 
@@ -284,7 +285,10 @@ ${isReprint ? `(2ª VIA - Reimpressão #${payment.reprintCount})` : '(1ª VIA - 
               {showQrCode && (
                 <div className="py-3 flex flex-col items-center justify-center border-b border-dashed border-black">
                   <div className="p-1 bg-white border border-black inline-block">
-                    <QrCode className="w-16 h-16 text-black" />
+                    <RealQRCode
+                      value={`${typeof window !== 'undefined' ? window.location.origin : ''}/verify/${encodeURIComponent(receiptNumber || payment.transactionCode || payment.id)}`}
+                      size={72}
+                    />
                   </div>
                   <span className="text-[8px] mt-1 font-mono">AUTENTICIDADE FISCAL SIVERC</span>
                   <span className="text-[7px]">SIVERC-{payment.transactionCode.slice(0, 6)}</span>
@@ -467,9 +471,11 @@ ${isReprint ? `(2ª VIA - Reimpressão #${payment.reprintCount})` : '(1ª VIA - 
               <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4">
                 {showQrCode ? (
                   <div className="flex items-center gap-3">
-                    <div className="w-14 h-14 bg-slate-900 text-white p-1 rounded-lg flex flex-col items-center justify-center">
-                      <QrCode className="w-9 h-9 text-emerald-400" />
-                      <span className="text-[6px] font-mono">SIVERC-OK</span>
+                    <div className="w-14 h-14 bg-white p-1 rounded-lg border border-slate-300 flex items-center justify-center">
+                      <RealQRCode
+                        value={`${typeof window !== 'undefined' ? window.location.origin : ''}/verify/${encodeURIComponent(receiptNumber || payment.transactionCode || payment.id)}`}
+                        size={46}
+                      />
                     </div>
                     <div className="text-[9px] text-slate-500">
                       <p className="font-bold text-slate-800">Autenticidade Fiscal Verificável</p>

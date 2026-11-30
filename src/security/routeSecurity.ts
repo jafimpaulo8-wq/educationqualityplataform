@@ -290,6 +290,11 @@ export const ROUTE_POLICIES: Partial<Record<AppRoute, RouteSecurityPolicy>> = {
     title: 'Emissão de Certificados SIVEC',
     category: 'Secretaria'
   },
+  emitir_certificado: {
+    allowedRoles: ['SUPER_ADMIN', 'ADMIN_INSTITUICAO', 'DIRETOR', 'SECRETARIA', 'PROFESSOR', 'FORMADOR', 'ALUNO'],
+    title: 'Emissão & Visualização de Certificado SIVEC',
+    category: 'Secretaria'
+  },
   carteirinhas: {
     allowedRoles: ['SUPER_ADMIN', 'ADMIN_INSTITUICAO', 'DIRETOR', 'SECRETARIA'],
     title: 'Emissão de Carteirinhas',

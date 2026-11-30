@@ -16,6 +16,7 @@ import { soundManager } from '../utils/audio';
 import { useApp } from '../context/AppContext';
 import { InstitutionLogoBadge } from './common/InstitutionLogoBadge';
 import { resolveInstitutionIdentity } from '../utils/institutionIdentity';
+import { RealQRCode } from './common/RealQRCode';
 
 interface DigitalGatePassProps {
   applications: RegistrationApplication[];
@@ -145,8 +146,11 @@ export const DigitalGatePass: React.FC<DigitalGatePassProps> = ({ applications }
                   </span>
                 </div>
 
-                <div className="p-1.5 bg-white rounded-lg shadow-md">
-                  <QrCode className="w-10 h-10 text-slate-950" />
+                <div className="p-1 bg-white rounded-lg shadow-md">
+                  <RealQRCode
+                    value={`${typeof window !== 'undefined' ? window.location.origin : ''}/verify?card=${encodeURIComponent(activeStudent.code)}&inst=${encodeURIComponent(activeInstitution?.id || '')}`}
+                    size={48}
+                  />
                 </div>
               </div>
             </div>

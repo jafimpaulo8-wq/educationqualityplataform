@@ -255,9 +255,10 @@ export const StudentsListView: React.FC = () => {
     },
     {
       id: 'certificado',
-      label: 'Emitir Certificado SIVEC',
+      label: 'Emitir Certificado (Novo Separador)',
       icon: <Award className="w-3.5 h-3.5 text-sky-400" />,
-      onClick: (s) => navigate('sivec_studio', { studentId: s.id })
+      href: (s) => `/emitir-certificado?studentId=${encodeURIComponent(s.id)}&inst=${encodeURIComponent(s.institutionId || activeInstitution.id)}`,
+      target: '_blank'
     },
     {
       id: 'toggle_status',

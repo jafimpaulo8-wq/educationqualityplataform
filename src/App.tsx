@@ -102,6 +102,8 @@ import { AppearanceModal } from './components/theme/AppearanceModal';
 import { LanguageProvider } from './i18n/LanguageContext';
 import { PublicPortalLanding } from './components/public/PublicPortalLanding';
 import { SigarOnboardingTour } from './components/onboarding/SigarOnboardingTour';
+import { InstitutionOnboardingQuestionnaire } from './components/onboarding/InstitutionOnboardingQuestionnaire';
+import { CertificateIssueTabView } from './views/academic/CertificateIssueTabView';
 import { AccessDeniedView } from './components/security/AccessDeniedView';
 import { isRouteAllowed } from './security/routeSecurity';
 import { isPublicJobsPath, isPublicRegistrationPath } from './services/publicInstitutionService';
@@ -131,6 +133,7 @@ const MainAppContent: React.FC = () => {
     activeInstitution,
     setActiveInstitution,
     logout,
+    refreshAuthSession,
     themeMode
   } = useApp();
 
@@ -238,6 +241,18 @@ const MainAppContent: React.FC = () => {
     );
   }
 
+  // Emissão Oficial de Certificado em Novo Separador (/emitir-certificado?studentId=...&inst=...)
+  const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const isCertificateTabUrl =
+    pathname.startsWith('/emitir-certificado') ||
+    hash.includes('emitir-certificado') ||
+    searchParams?.get('route') === 'emitir_certificado' ||
+    currentRoute === 'emitir_certificado';
+
+  if (isCertificateTabUrl) {
+    return <CertificateIssueTabView />;
+  }
+
   // Portal Público de Vagas de Emprego (/vagas, /empregos, /i/:slug/vagas) — verificado ANTES de inscricao_publica
   const isPublicJobs =
     isPublicJobsPath(pathname, hash) ||
@@ -315,44 +330,52 @@ const MainAppContent: React.FC = () => {
 
   // Back-office Management & Enterprise Modules
   const renderActiveView = () => {
-    // If authenticated user does not have a SIGAR profile assigned yet
+    // If authenticated user does not have a SIGAR profile assigned yet, present full institution onboarding questionnaire
     if (firebaseUser && hasSigarProfile === false) {
       return (
-        <div className="min-h-[70vh] flex items-center justify-center p-6 text-center select-none">
-          <div className="w-full max-w-md bg-slate-900/90 border border-amber-500/30 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-4 backdrop-blur-xl">
-            <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mx-auto">
-              <Lock className="w-8 h-8 text-amber-400" />
+        <div className="min-h-screen bg-[#0B1120] text-slate-100 py-8 px-4 sm:px-6 overflow-y-auto">
+          <div className="max-w-5xl mx-auto mb-4 flex flex-wrap items-center justify-between gap-3 bg-slate-900/90 border border-slate-800 rounded-2xl px-4 py-3">
+            <div className="text-xs text-slate-300">
+              Sessão Google / Firebase autenticada: <strong className="text-sky-400">{firebaseUser.email}</strong>
             </div>
-            <h2 className="text-xl font-bold text-white">Conta Sem Perfil SIGAR</h2>
-            <p className="text-xs text-slate-300 leading-relaxed">
-              A sua conta (<strong className="text-amber-400">{firebaseUser.email}</strong>) foi autenticada, mas ainda não possui um perfil SIGAR associado no Firestore da instituição.
-            </p>
-            <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-400 text-left font-mono space-y-1">
-              <div>UID: <span className="text-slate-300">{firebaseUser.uid}</span></div>
-              <div>Estado: <span className="text-amber-400">Sem Instituição Associada</span></div>
-            </div>
-            <p className="text-xs text-slate-400">
-              Contacte a direção ou secretaria da sua instituição para registrar as suas permissões e vínculo institucional autorizados.
-            </p>
-            <div className="pt-2 space-y-2">
-              <div className="flex gap-2.5">
-                <button
-                  onClick={() => navigate('public_portal')}
-                  className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold cursor-pointer transition-all flex items-center justify-center gap-1.5"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Portal Público</span>
-                </button>
-                <button
-                  onClick={logout}
-                  className="px-4 py-2.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/30 text-rose-300 text-xs font-semibold cursor-pointer transition-all flex items-center justify-center gap-1.5"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Sair</span>
-                </button>
-              </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('ativar_conta')}
+                className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer transition-all"
+              >
+                Tenho um link de convite
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('public_portal')}
+                className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer transition-all flex items-center gap-1"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Portal Público</span>
+              </button>
+              <button
+                type="button"
+                onClick={logout}
+                className="px-3 py-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/30 text-rose-300 text-xs font-semibold cursor-pointer transition-all flex items-center gap-1"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sair</span>
+              </button>
             </div>
           </div>
+          <InstitutionOnboardingQuestionnaire
+            mode="self_service"
+            userEmail={firebaseUser.email || ''}
+            userName={firebaseUser.displayName || ''}
+            userUid={firebaseUser.uid}
+            emailVerified={firebaseUser.emailVerified}
+            onCompleted={async () => {
+              await refreshAuthSession();
+              navigate('centro_dashboard');
+            }}
+            onCancel={logout}
+          />
         </div>
       );
     }
@@ -422,6 +445,8 @@ const MainAppContent: React.FC = () => {
         return <AssessmentsAndGradesView />;
       case 'boletim':
         return <BoletimView />;
+      case 'emitir_certificado':
+        return <CertificateIssueTabView />;
       case 'estagios':
         return <InternshipsView />;
       case 'contratos':

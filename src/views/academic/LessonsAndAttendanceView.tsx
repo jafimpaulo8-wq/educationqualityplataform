@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { AttendanceStatus, ClassLesson, LessonMaterial, LessonAttendanceAuditLog } from '../../types';
 import { soundManager } from '../../utils/audio';
+import { openExternalLink } from '../../utils/openExternalLink';
 
 export const LessonsAndAttendanceView: React.FC = () => {
   const { 
@@ -383,7 +384,7 @@ export const LessonsAndAttendanceView: React.FC = () => {
       `Prezado(a) ${student.fullName}, comunicamos que foi registrado ${statusText} na disciplina de "${currentLesson?.disciplineName || 'Aula'}" na turma "${currentClass?.name}". Data: ${currentLesson?.date}. Dúvidas, contate a secretaria do ${activeInstitution?.name}.`
     );
     const phone = student.phone?.replace(/\D/g, '') || '840000000';
-    window.open(`https://wa.me/258${phone}?text=${message}`, '_blank');
+    openExternalLink(`https://wa.me/258${phone}?text=${message}`);
   };
 
   // Print Attendance Sheet

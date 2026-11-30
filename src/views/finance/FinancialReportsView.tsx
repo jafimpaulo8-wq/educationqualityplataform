@@ -26,8 +26,10 @@ import {
   ChevronDown
 } from 'lucide-react';
 import { exportToCsv } from '../../utils/csvExport';
+import { PaymentStatementView } from '../../components/finance/PaymentStatementView';
 
 export type ReportType = 
+  | 'extrato_pagamento'
   | 'recebido_aluno'
   | 'pendente_aluno'
   | 'inadimplentes'
@@ -51,6 +53,7 @@ interface ReportOption {
 
 const REPORT_OPTIONS: ReportOption[] = [
   // Alunos & Cobrança
+  { id: 'extrato_pagamento', label: 'Extrato de Pagamento (Conta Corrente)', category: 'Alunos & Cobrança', description: 'Extrato cronológico com faturas, recibos liquidados, saldo corrente e validação QR' },
   { id: 'recebido_aluno', label: 'Total Recebido por Aluno', category: 'Alunos & Cobrança', description: 'Valores já quitados por cada estudante (propinas, matrículas e serviços)' },
   { id: 'pendente_aluno', label: 'Total Pendente por Aluno', category: 'Alunos & Cobrança', description: 'Soma das obrigações a vencer e em aberto por estudante' },
   { id: 'inadimplentes', label: 'Inadimplentes (Em Atraso)', category: 'Alunos & Cobrança', description: 'Relação de alunos com pagamentos vencidos, dias de atraso e contato' },
@@ -1143,6 +1146,13 @@ export const FinancialReportsView: React.FC = () => {
                   ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {/* 0. RELATÓRIO: Extrato de Pagamento */}
+        {selectedReport === 'extrato_pagamento' && (
+          <div className="p-4">
+            <PaymentStatementView variant="light" />
           </div>
         )}
 
