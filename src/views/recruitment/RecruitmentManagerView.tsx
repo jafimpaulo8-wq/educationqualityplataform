@@ -23,7 +23,8 @@ import {
   Loader2,
   X,
   Lock,
-  RefreshCw
+  RefreshCw,
+  Sparkles
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
@@ -50,6 +51,7 @@ import {
   validateJobVacancyInput
 } from '../../services/jobRecruitmentService';
 import { getPublicJobsUrl } from '../../services/publicInstitutionService';
+import { seedMoztechwaveCoursesAndVacancies } from '../../services/moztechwaveBootstrap';
 
 const CONTRACT_TYPES: JobContractType[] = [
   'Tempo Inteiro',
@@ -77,6 +79,7 @@ const APPLICATION_STATUS_BADGES: Record<JobApplicationStatus, string> = {
 export const RecruitmentManagerView: React.FC = () => {
   const {
     activeInstitution,
+    setActiveInstitution,
     activeRole,
     firebaseUser,
     userProfile,
@@ -96,6 +99,7 @@ export const RecruitmentManagerView: React.FC = () => {
   const [vacancyFilterId, setVacancyFilterId] = useState<string>('todas');
   const [statusFilter, setStatusFilter] = useState<string>('todos');
   const [copiedLink, setCopiedLink] = useState(false);
+  const [isSeedingVacancies, setIsSeedingVacancies] = useState(false);
 
   // Modal Criar/Editar Vaga
   const [vacancyModalOpen, setVacancyModalOpen] = useState(false);
@@ -501,14 +505,65 @@ export const RecruitmentManagerView: React.FC = () => {
           </button>
 
           {canManageVacancies ? (
-            <button
-              type="button"
-              onClick={openNewVacancyModal}
-              className="px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer transition-all"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Nova Vaga de Emprego</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {activeInstitution.id === 'inst-1' && (
+                <button
+                  type="button"
+                  disabled={isSeedingVacancies}
+                  onClick={async () => {
+                    if (isSeedingVacancies || !firebaseUser?.uid) return;
+                    setIsSeedingVacancies(true);
+                    try {
+                      const res = await seedMoztechwaveCoursesAndVacancies(actor, {
+                        force: true,
+                        currentInstitution: activeInstitution
+                      });
+                      const updatedList = await listInstitutionJobVacancies(activeInstitution.id);
+                      setVacancies(updatedList);
+                      setActiveInstitution(res.institution);
+                      if (res.vacanciesSeeded > 0) {
+                        toastSuccess(
+                          'Vagas de Teste Publicadas',
+                          `${res.vacanciesSeeded} vaga(s) de emprego e ${res.coursesSeeded} curso(s) publicados em /i/moztechwave/vagas.`
+                        );
+                        soundManager.playSuccess();
+                      } else {
+                        toastError(
+                          'Sem Vagas Publicadas',
+                          res.warnings[0] || 'Verifique as permissões desta conta.'
+                        );
+                      }
+                    } catch (err: any) {
+                      toastError('Erro ao Publicar Vagas', formatRecruitmentErrorMessage(err, 'Falha ao publicar vagas de teste.'));
+                    } finally {
+                      setIsSeedingVacancies(false);
+                    }
+                  }}
+                  className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-60 ${
+                    isLight
+                      ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
+                      : 'bg-amber-500/15 border-amber-500/30 text-amber-300 hover:bg-amber-500/25'
+                  }`}
+                  title="Publicar 4 vagas de emprego de teste em /i/moztechwave/vagas"
+                >
+                  {isSeedingVacancies ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isSeedingVacancies ? 'A publicar...' : 'Publicar Vagas de Teste (Moztechwave)'}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={openNewVacancyModal}
+                className="px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer transition-all"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Nova Vaga de Emprego</span>
+              </button>
+            </div>
           ) : (
             <span className={`px-3 py-2 rounded-xl border text-[11px] font-semibold ${
               isLight ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-amber-500/10 border-amber-500/30 text-amber-300'

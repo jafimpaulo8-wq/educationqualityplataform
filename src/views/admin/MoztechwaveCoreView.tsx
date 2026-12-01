@@ -51,7 +51,8 @@ import {
   Calendar,
   DollarSign,
   Trash2,
-  Copy
+  Copy,
+  Loader2
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Institution, UserRole, CertificateData, SaasAdminExpense, ROLE_DEFINITIONS, toCanonicalRole } from '../../types';
@@ -65,6 +66,7 @@ import { InstitutionLogoBadge } from '../../components/common/InstitutionLogoBad
 import { UserInvitationsPanel } from '../../components/auth/UserInvitationsPanel';
 import { getPublicRegistrationUrl, normalizeSlug } from '../../services/publicInstitutionService';
 import { openExternalLink } from '../../utils/openExternalLink';
+import { seedMoztechwaveCoursesAndVacancies } from '../../services/moztechwaveBootstrap';
 
 export type CoreTab = 
   | 'dashboard' 
@@ -95,6 +97,7 @@ export const MoztechwaveCoreView: React.FC = () => {
     allAuditLogs, 
     navigate, 
     firebaseUser, 
+    userProfile,
     activeRole,
     addNotification,
     saasExpenses,
@@ -107,6 +110,55 @@ export const MoztechwaveCoreView: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedInstId, setSelectedInstId] = useState<string | null>(null);
   const [copiedPortalInstId, setCopiedPortalInstId] = useState<string | null>(null);
+  const [isSeedingMoztechwave, setIsSeedingMoztechwave] = useState(false);
+
+  const handleSeedMoztechwave = async () => {
+    if (isSeedingMoztechwave || !firebaseUser?.uid) return;
+    setIsSeedingMoztechwave(true);
+    try {
+      const targetInst = allInstitutions.find(i => i.id === 'inst-1') || null;
+      const result = await seedMoztechwaveCoursesAndVacancies(
+        {
+          uid: firebaseUser.uid,
+          name: userProfile?.name || firebaseUser.displayName || firebaseUser.email || 'Super Admin',
+          role: String(activeRole || userProfile?.role || 'SUPER_ADMIN'),
+          institutionId: (userProfile as any)?.institutionId,
+          institutionIds: Array.isArray((userProfile as any)?.institutionIds) ? (userProfile as any).institutionIds : undefined,
+          ownedInstitutions: Array.isArray((userProfile as any)?.ownedInstitutions) ? (userProfile as any).ownedInstitutions : undefined,
+          permissions: Array.isArray((userProfile as any)?.permissions) ? (userProfile as any).permissions : [],
+          email: firebaseUser.email || undefined,
+          emailVerified: firebaseUser.emailVerified === true,
+          isSuperAdmin:
+            firebaseUser.emailVerified === true &&
+            firebaseUser.email?.toLowerCase() === 'moztechwavenacala8@gmail.com'
+        },
+        { force: true, currentInstitution: targetInst }
+      );
+      if (result.ok) {
+        setActiveInstitution(result.institution);
+        addNotification({
+          title: 'Moztechwave Publicada (/i/moztechwave)',
+          message: `${result.coursesSeeded} curso(s) com vagas de inscrição e ${result.vacanciesSeeded} vaga(s) de emprego publicados para /i/moztechwave.`,
+          type: 'system'
+        });
+        soundManager.playSuccess();
+      } else {
+        addNotification({
+          title: 'Aviso ao Publicar Moztechwave',
+          message: result.warnings[0] || result.portalError || 'Verifique as permissões administrativas.',
+          type: 'warning'
+        });
+      }
+    } catch (err: any) {
+      addNotification({
+        title: 'Erro ao Publicar Moztechwave',
+        message: err?.message || 'Falha inesperada ao semear cursos e vagas de teste.',
+        type: 'warning'
+      });
+    } finally {
+      setIsSeedingMoztechwave(false);
+    }
+  };
 
   // 90.2 Inst modals
   const [showCreateInstModal, setShowCreateInstModal] = useState(false);
@@ -1037,12 +1089,29 @@ export const MoztechwaveCoreView: React.FC = () => {
               />
             </div>
 
-            <button
-              onClick={() => setShowCreateInstModal(true)}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-slate-950 font-bold text-xs tracking-wide uppercase transition-all shadow-md active:scale-95"
-            >
-              <Plus className="w-4 h-4" /> Criar Instituição
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleSeedMoztechwave}
+                disabled={isSeedingMoztechwave}
+                className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 font-bold text-xs tracking-wide transition-all disabled:opacity-60 cursor-pointer"
+                title="Publicar 6 cursos com vagas abertas e 4 vagas de emprego de teste em /i/moztechwave"
+              >
+                {isSeedingMoztechwave ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Sparkles className="w-4 h-4" />
+                )}
+                <span>{isSeedingMoztechwave ? 'A publicar /i/moztechwave...' : 'Publicar Cursos & Vagas (/i/moztechwave)'}</span>
+              </button>
+
+              <button
+                onClick={() => setShowCreateInstModal(true)}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-slate-950 font-bold text-xs tracking-wide uppercase transition-all shadow-md active:scale-95"
+              >
+                <Plus className="w-4 h-4" /> Criar Instituição
+              </button>
+            </div>
           </div>
 
           {/* Institutions Table */}

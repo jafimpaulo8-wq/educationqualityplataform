@@ -34,9 +34,11 @@ import {
   FileSpreadsheet,
   ExternalLink,
   Copy,
-  Check
+  Check,
+  Loader2
 } from 'lucide-react';
 import { getPublicRegistrationUrl, normalizeSlug } from '../../services/publicInstitutionService';
+import { seedMoztechwaveCoursesAndVacancies } from '../../services/moztechwaveBootstrap';
 import { CourseModal } from './CourseModal';
 import { CourseCurriculumDrawer } from './CourseCurriculumDrawer';
 import { RecordDetailsModal, DetailField } from '../../components/common/RecordDetailsModal';
@@ -47,7 +49,11 @@ import { EmptyState } from '../../components/common/EmptyState';
 export const CoursesManagementView: React.FC = () => {
   const { 
     courses, 
-    activeInstitution, 
+    activeInstitution,
+    setActiveInstitution,
+    firebaseUser,
+    userProfile,
+    activeRole,
     addCourse, 
     updateCourse, 
     deleteCourse,
@@ -73,11 +79,50 @@ export const CoursesManagementView: React.FC = () => {
   const [historyCourse, setHistoryCourse] = useState<Course | null>(null);
   const [courseToDelete, setCourseToDelete] = useState<Course | null>(null);
   const [copiedPortalLink, setCopiedPortalLink] = useState(false);
+  const [isSeedingMoztechwave, setIsSeedingMoztechwave] = useState(false);
 
   const portalSlug = normalizeSlug(
     activeInstitution.slug || activeInstitution.code || activeInstitution.name || activeInstitution.id
   );
   const publicPortalUrl = getPublicRegistrationUrl({ ...activeInstitution, slug: portalSlug });
+  const isMoztechwaveInstitution = activeInstitution.id === 'inst-1' || portalSlug === 'moztechwave';
+
+  const handlePublishMoztechwaveTestData = async () => {
+    if (isSeedingMoztechwave || !firebaseUser?.uid) return;
+    setIsSeedingMoztechwave(true);
+    try {
+      const result = await seedMoztechwaveCoursesAndVacancies(
+        {
+          uid: firebaseUser.uid,
+          name: userProfile?.name || firebaseUser.displayName || firebaseUser.email || 'Secretaria / Admin',
+          role: String(activeRole || userProfile?.role || 'SECRETARIA'),
+          institutionId: (userProfile as any)?.institutionId,
+          institutionIds: Array.isArray((userProfile as any)?.institutionIds) ? (userProfile as any).institutionIds : undefined,
+          ownedInstitutions: Array.isArray((userProfile as any)?.ownedInstitutions) ? (userProfile as any).ownedInstitutions : undefined,
+          permissions: Array.isArray((userProfile as any)?.permissions) ? (userProfile as any).permissions : [],
+          email: firebaseUser.email || undefined,
+          emailVerified: firebaseUser.emailVerified === true,
+          isSuperAdmin:
+            firebaseUser.emailVerified === true &&
+            firebaseUser.email?.toLowerCase() === 'moztechwavenacala8@gmail.com'
+        },
+        { force: true, currentInstitution: activeInstitution }
+      );
+      if (result.ok) {
+        setActiveInstitution(result.institution);
+        success(
+          'Catálogo Moztechwave Publicado',
+          `${result.coursesSeeded} curso(s) e ${result.vacanciesSeeded} vaga(s) publicados para /i/${portalSlug}.`
+        );
+      } else {
+        toastError('Publicação Incompleta', result.warnings[0] || result.portalError || 'Erro ao publicar.');
+      }
+    } catch (err: any) {
+      toastError('Erro ao Publicar', err?.message || 'Não foi possível publicar os cursos de teste.');
+    } finally {
+      setIsSeedingMoztechwave(false);
+    }
+  };
 
   // Category counts and filter items
   const categoryFilters = [
@@ -263,6 +308,23 @@ export const CoursesManagementView: React.FC = () => {
               {copiedPortalLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
             </button>
           </div>
+
+          {isMoztechwaveInstitution && (
+            <button
+              type="button"
+              onClick={handlePublishMoztechwaveTestData}
+              disabled={isSeedingMoztechwave}
+              className="flex items-center gap-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30 px-3.5 py-2.5 text-xs font-semibold shadow-2xs transition cursor-pointer disabled:opacity-60"
+              title="Publicar 6 cursos com vagas abertas e vagas de emprego de teste em /i/moztechwave"
+            >
+              {isSeedingMoztechwave ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              <span>{isSeedingMoztechwave ? 'A publicar...' : 'Publicar Cursos & Vagas de Teste'}</span>
+            </button>
+          )}
 
           <button
             id="btn-export-courses"

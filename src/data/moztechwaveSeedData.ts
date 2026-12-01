@@ -39,7 +39,7 @@ export const MOZTECHWAVE_ONLINE_COURSES: OnlineCourseConfig[] = [
     ],
     vacancies: 25,
     filledVacancies: 8,
-    regimes: ['Laboral', 'Intensivo Fim-de-Semana'],
+    regimes: ['Laboral', 'Pós-Laboral'],
     shifts: ['Manhã (08:00 - 12:00)', 'Tarde (13:30 - 17:30)'],
     documents: ['BI / Passaporte', 'Carta de Condução', 'Atestado Médico']
   },
@@ -57,7 +57,7 @@ export const MOZTECHWAVE_ONLINE_COURSES: OnlineCourseConfig[] = [
     ],
     vacancies: 25,
     filledVacancies: 9,
-    regimes: ['Pós-Laboral', 'Semi-presencial'],
+    regimes: ['Pós-Laboral', 'Híbrido'],
     shifts: ['Tarde (13:30 - 17:30)', 'Noite (18:00 - 21:30)'],
     documents: ['BI / Passaporte', 'Certificado de Habilitações']
   },

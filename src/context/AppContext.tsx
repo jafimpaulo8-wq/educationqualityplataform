@@ -133,6 +133,7 @@ import {
   CEU_AZUL_DIRECTOR
 } from '../data/ceuAzulData';
 import { bootstrapCeuAzul } from '../services/ceuAzulBootstrap';
+import { bootstrapMoztechwaveIfEmpty } from '../services/moztechwaveBootstrap';
 import { generateDigitalSeal, generateVerificationHash, checkUserSignatureAuthorization } from '../utils/signatureSecurity';
 import { resolveInstitutionIdentity } from '../utils/institutionIdentity';
 import { openExternalLink } from '../utils/openExternalLink';
@@ -1744,6 +1745,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               status: 'Ativo'
             });
             setHasSigarProfile(true);
+            bootstrapMoztechwaveIfEmpty({
+              uid: user.uid,
+              name: existing?.name || 'Super Administrador Global',
+              role: 'SUPER_ADMIN',
+              email: user.email || undefined,
+              emailVerified: true,
+              isSuperAdmin: true
+            }).catch(err => console.warn('Moztechwave bootstrap warning:', err));
           } else if (user.email === 'jafimpaulo8@gmail.com') {
             // Fase A: Jafim Paulo é exclusivamente DIRETOR de ceu-azul-nacala (sem SUPER_ADMIN)
             effectiveRole = 'DIRETOR';
@@ -1795,6 +1804,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ...(Array.isArray(existing.institutionIds) ? existing.institutionIds : []),
               ...(Array.isArray(existing.ownedInstitutions) ? existing.ownedInstitutions : [])
             ].filter(Boolean)));
+
+            const canSeedMoztechwave =
+              (isSuper || effectiveInstId === 'inst-1' || allowedInstIds.includes('inst-1')) &&
+              ['SUPER_ADMIN', 'ADMIN_INSTITUICAO', 'DIRETOR', 'CEO', 'SECRETARIA'].includes(
+                toCanonicalRole(effectiveRole)
+              );
+            if (canSeedMoztechwave) {
+              bootstrapMoztechwaveIfEmpty({
+                uid: user.uid,
+                name: existing?.name || user.displayName || user.email || 'Administrador',
+                role: String(effectiveRole),
+                institutionId: effectiveInstId || undefined,
+                institutionIds: allowedInstIds,
+                ownedInstitutions: Array.isArray(existing.ownedInstitutions) ? existing.ownedInstitutions : undefined,
+                permissions: Array.isArray((existing as any)?.permissions) ? (existing as any).permissions : [],
+                email: user.email || undefined,
+                emailVerified: user.emailVerified === true,
+                isSuperAdmin: isSuper
+              }).catch(err => console.warn('Moztechwave bootstrap warning:', err));
+            }
           } else if (isSuper) {
             setHasSigarProfile(true);
             userAuthRoles = ['SUPER_ADMIN'];
