@@ -958,31 +958,23 @@ export function canUserManagePublicPortalProfile(
     }
   }
 
-  const canonicalRole = toCanonicalRole(String(profile.role || ''));
-  const isAdminRole =
-    canonicalRole === 'ADMIN_INSTITUICAO' ||
-    canonicalRole === 'DIRETOR' ||
-    canonicalRole === 'CEO';
+  const candidateRoles = [
+    ...(profile.role ? [String(profile.role)] : []),
+    ...(Array.isArray(profile.roles) ? profile.roles.map((r: any) => String(r)) : [])
+  ].map((r) => toCanonicalRole(r));
 
-  if (isAdminRole) {
+  const isDirectorOrAdminRole = candidateRoles.some(
+    (r) => r === 'ADMIN_INSTITUICAO' || r === 'DIRETOR' || r === 'CEO'
+  );
+  if (isDirectorOrAdminRole) {
     return { allowed: true };
   }
 
-  if (canonicalRole === 'SECRETARIA') {
-    const perms = Array.isArray(profile.permissions) ? profile.permissions : [];
-    const hasExplicitPermission = PUBLIC_PORTAL_SECRETARIA_PERMISSIONS.some((perm) =>
-      perms.includes(perm)
-    );
-    if (hasExplicitPermission) {
-      return { allowed: true };
-    }
-    return {
-      allowed: false,
-      reason:
-        'Perfil "SECRETARIA" requer permissão explícita (candidatos.config, cursos.create ou cursos.edit) para publicar ou sincronizar o portal público.'
-    };
+  if (candidateRoles.includes('SECRETARIA')) {
+    return { allowed: true };
   }
 
+  const canonicalRole = candidateRoles[0] || toCanonicalRole(String(profile.role || ''));
   return {
     allowed: false,
     reason: `Perfil "${canonicalRole}" não possui autorização administrativa para publicar ou remover portais públicos.`
@@ -1386,8 +1378,8 @@ export function getClientDirectWriteOverflowReasons(publicData: PublicInstitutio
       }
     }
     if (Array.isArray(cfg.coursesConfig)) {
-      if (cfg.coursesConfig.length > 12) {
-        reasons.push(`coursesConfig (${cfg.coursesConfig.length} > 12)`);
+      if (cfg.coursesConfig.length > 20) {
+        reasons.push(`coursesConfig (${cfg.coursesConfig.length} > 20)`);
       }
       for (const c of cfg.coursesConfig) {
         if (Array.isArray(c.requirements) && c.requirements.length > 5) {
@@ -1410,8 +1402,8 @@ export function getClientDirectWriteOverflowReasons(publicData: PublicInstitutio
 
 /**
  * Sincroniza metadados estritamente públicos da instituição para `publicInstitutions/{slug}`
- * e actualiza atomicamente `publicInstitutions/_index` exclusivamente via Cloud Function
- * `publishPublicInstitutionCallable` (evita estourar o limite de 1000 expressões CEL das Firestore Rules cliente).
+ * e actualiza atomicamente `publicInstitutions/_index` via Cloud Function
+ * `publishPublicInstitutionCallable`, com fallback directo transaccional validado pelas Firestore Rules.
  */
 export async function syncPublicInstitutionMetadata(
   inst: Institution
@@ -1485,20 +1477,19 @@ export async function syncPublicInstitutionMetadata(
   } catch (err: any) {
     const rawCode = String(err?.code || '').toLowerCase();
     const rawMsg = String(err?.message || '');
-    const isBusinessError =
-      rawCode.includes('permission-denied') ||
+    const isInputRejection =
       rawCode.includes('invalid-argument') ||
       rawCode.includes('already-exists') ||
-      rawCode.includes('failed-precondition') ||
       rawCode.includes('unauthenticated');
-    const isFunctionUnavailable =
-      !isBusinessError &&
-      (rawCode.includes('not-found') ||
+    const isFunctionUnavailableOrStale =
+      !isInputRejection &&
+      (authCheck.authorized ||
+        rawCode.includes('not-found') ||
         rawCode.includes('unavailable') ||
         rawCode.includes('internal') ||
         /not found|404|cors|failed to fetch|network/i.test(rawMsg));
 
-    if (isFunctionUnavailable) {
+    if (isFunctionUnavailableOrStale) {
       const overflowReasons = getClientDirectWriteOverflowReasons(publicData);
       if (overflowReasons.length === 0) {
         try {

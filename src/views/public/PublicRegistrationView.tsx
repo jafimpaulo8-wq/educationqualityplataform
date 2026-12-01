@@ -220,6 +220,7 @@ export const PublicRegistrationView: React.FC = () => {
     setLookedUpApplication(null);
     setLookupAttempted(false);
     setSearchCode('');
+    setCourseCategoryFilter('todos');
   }, [urlSlug]);
 
   // Efeito de resolução estrita via publicInstitutions/{slug} e _index
@@ -463,6 +464,23 @@ export const PublicRegistrationView: React.FC = () => {
   const activeCourses: OnlineCourseConfig[] = useMemo(() => {
     return (effectiveConfig.coursesConfig || []).filter(c => c.active !== false);
   }, [effectiveConfig]);
+
+  const [courseCategoryFilter, setCourseCategoryFilter] = useState<string>('todos');
+
+  const courseCategories = useMemo(() => {
+    return Array.from(
+      new Set(
+        activeCourses
+          .map(c => (c.category || '').trim())
+          .filter(Boolean)
+      )
+    );
+  }, [activeCourses]);
+
+  const displayedCourses = useMemo(() => {
+    if (courseCategoryFilter === 'todos') return activeCourses;
+    return activeCourses.filter(c => (c.category || '').trim() === courseCategoryFilter);
+  }, [activeCourses, courseCategoryFilter]);
 
   const [selectedCourseId, setSelectedCourseId] = useState<string>('');
 
@@ -1866,8 +1884,46 @@ export const PublicRegistrationView: React.FC = () => {
                     </div>
                   ) : (
                     <>
+                      {courseCategories.length > 1 && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setCourseCategoryFilter('todos')}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                              courseCategoryFilter === 'todos'
+                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                : isLight
+                                ? 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                : 'bg-slate-900 text-slate-300 border-slate-800 hover:bg-slate-800'
+                            }`}
+                          >
+                            Todos ({activeCourses.length})
+                          </button>
+                          {courseCategories.map(cat => {
+                            const count = activeCourses.filter(c => (c.category || '').trim() === cat).length;
+                            const isActiveCat = courseCategoryFilter === cat;
+                            return (
+                              <button
+                                key={cat}
+                                type="button"
+                                onClick={() => setCourseCategoryFilter(cat)}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                                  isActiveCat
+                                    ? 'bg-emerald-600 text-white border-emerald-600'
+                                    : isLight
+                                    ? 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                    : 'bg-slate-900 text-slate-300 border-slate-800 hover:bg-slate-800'
+                                }`}
+                              >
+                                {cat} ({count})
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                        {activeCourses.map(course => {
+                        {displayedCourses.map(course => {
                           const isSelected = selectedCourseId === course.courseId;
                           const remainingVacancies = getRemainingVacancies(course);
                           const soldOut = isCourseSoldOut(course);

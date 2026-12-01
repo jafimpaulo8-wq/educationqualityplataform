@@ -77,6 +77,7 @@ export interface RecruitmentActor {
   uid: string;
   name: string;
   role: string;
+  roles?: string[];
   institutionId?: string;
   institutionIds?: string[];
   ownedInstitutions?: string[];
@@ -148,6 +149,14 @@ function actorBelongsToInstitution(actor: RecruitmentActor, targetInstitutionId:
   return false;
 }
 
+function getActorCanonicalRoles(actor: RecruitmentActor): string[] {
+  const raw = [
+    ...(actor.role ? [String(actor.role)] : []),
+    ...(Array.isArray(actor.roles) ? actor.roles.map((r) => String(r)) : [])
+  ];
+  return Array.from(new Set(raw.map((r) => toCanonicalRole(r))));
+}
+
 export function canActorManageJobVacancies(
   actor: RecruitmentActor | undefined,
   targetInstitutionId: string
@@ -159,15 +168,10 @@ export function canActorManageJobVacancies(
   if (!actorBelongsToInstitution(actor, targetInstitutionId)) {
     return false;
   }
-  const canonical = toCanonicalRole(actor.role);
-  if (canonical === 'ADMIN_INSTITUICAO' || canonical === 'DIRETOR' || canonical === 'CEO') {
-    return true;
-  }
-  if (canonical === 'SECRETARIA') {
-    const perms = Array.isArray(actor.permissions) ? actor.permissions : [];
-    return perms.some((p) => ['vagas.manage', 'publish_vacancies', 'manage_recruitment'].includes(p));
-  }
-  return false;
+  const roles = getActorCanonicalRoles(actor);
+  return roles.some((r) =>
+    r === 'ADMIN_INSTITUICAO' || r === 'DIRETOR' || r === 'CEO' || r === 'SECRETARIA'
+  );
 }
 
 export function canActorReviewJobApplications(
@@ -181,17 +185,10 @@ export function canActorReviewJobApplications(
   if (!actorBelongsToInstitution(actor, targetInstitutionId)) {
     return false;
   }
-  const canonical = toCanonicalRole(actor.role);
-  if (canonical === 'ADMIN_INSTITUICAO' || canonical === 'DIRETOR' || canonical === 'CEO') {
-    return true;
-  }
-  if (canonical === 'SECRETARIA') {
-    const perms = Array.isArray(actor.permissions) ? actor.permissions : [];
-    return perms.some((p) =>
-      ['vagas.review_applications', 'vagas.manage', 'review_job_applications', 'manage_recruitment'].includes(p)
-    );
-  }
-  return false;
+  const roles = getActorCanonicalRoles(actor);
+  return roles.some((r) =>
+    r === 'ADMIN_INSTITUICAO' || r === 'DIRETOR' || r === 'CEO' || r === 'SECRETARIA'
+  );
 }
 
 export function validateAttachmentFile(file: {

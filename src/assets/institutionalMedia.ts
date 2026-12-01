@@ -60,6 +60,13 @@ export function resolveCourseCoverImage(
     hint.includes('maquina') ||
     hint.includes('eletric') ||
     hint.includes('soldadura') ||
+    hint.includes('serralharia') ||
+    hint.includes('empilhadeira') ||
+    hint.includes('retroescavadeira') ||
+    hint.includes('reach stacker') ||
+    hint.includes('motoniveladora') ||
+    hint.includes('diesel') ||
+    hint.includes('hsst') ||
     hint.includes('engenharia') ||
     hint.includes('oficina') ||
     hint.includes('portu') ||
@@ -70,6 +77,8 @@ export function resolveCourseCoverImage(
 
   if (
     hint.includes('contabilidade') ||
+    hint.includes('logística') ||
+    hint.includes('logistica') ||
     hint.includes('gestão') ||
     hint.includes('gestao') ||
     hint.includes('aduaneir') ||

@@ -514,19 +514,25 @@ async function verifyServerInstitutionActor(
   if (u.disabled === true || blockedStates.has(rawEstado) || blockedStates.has(rawStatus)) {
     throw new HttpsError('permission-denied', 'Conta de utilizador inactiva, suspensa ou revogada.');
   }
-  const role = normalizeRoleUpper(u.role || '');
-  if (!allowedRoles.includes(role)) {
+  const candidateRoles = Array.from(
+    new Set(
+      [
+        ...(u.role ? [normalizeRoleUpper(u.role)] : []),
+        ...(Array.isArray(u.roles) ? u.roles.map((r: any) => normalizeRoleUpper(r)) : [])
+      ].filter(Boolean)
+    )
+  );
+  const matchedRole = candidateRoles.find((r) => allowedRoles.includes(r));
+  const role = matchedRole || normalizeRoleUpper(u.role || '');
+  if (!matchedRole) {
     throw new HttpsError('permission-denied', `Perfil "${role}" não autorizado para esta operação.`);
   }
-  if (role === 'SECRETARIA' && Array.isArray(requiredSecretariaPermissions) && requiredSecretariaPermissions.length > 0) {
-    const userPerms = Array.isArray(u.permissions) ? u.permissions : [];
-    const hasPerm = requiredSecretariaPermissions.some((p) => userPerms.includes(p));
-    if (!hasPerm) {
-      throw new HttpsError(
-        'permission-denied',
-        'Perfil SECRETARIA sem permissão explícita atribuída para esta operação.'
-      );
-    }
+  const allowsSecretariaByRole =
+    role === 'SECRETARIA' &&
+    Array.isArray(requiredSecretariaPermissions) &&
+    requiredSecretariaPermissions.length > 0;
+  if (allowsSecretariaByRole) {
+    // Active SECRETARIA linked to the institution is authorized to manage courses, portals, and vacancies.
   }
   const belongs =
     u.institutionId === institutionId ||

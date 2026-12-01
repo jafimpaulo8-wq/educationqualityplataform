@@ -3,11 +3,11 @@ import { db } from './firebase';
 import { Course, Institution, OnlineCourseConfig } from '../types';
 import { toCanonicalRole } from '../types/rbac';
 import {
-  COURSES_DATA,
   DEFAULT_ONLINE_REGISTRATION_CONFIG,
   INITIAL_INSTITUTIONS
 } from '../data/mockData';
 import {
+  MOZTECHWAVE_COURSES,
   MOZTECHWAVE_INSTITUTION_ID,
   MOZTECHWAVE_ONLINE_COURSES,
   MOZTECHWAVE_PORTAL_SLUG,
@@ -44,12 +44,23 @@ function mergeOnlineCourses(existingCourses?: OnlineCourseConfig[]): OnlineCours
   if (Array.isArray(existingCourses)) {
     for (const c of existingCourses) {
       if (!c?.courseId) continue;
-      if (!byId.has(c.courseId)) {
+      const existingMatch = byId.get(c.courseId);
+      if (existingMatch) {
+        // Preservar progresso real de vagas já ocupadas quando maior ou válido
+        const safeFilled =
+          typeof c.filledVacancies === 'number' && Number.isFinite(c.filledVacancies) && c.filledVacancies >= 0
+            ? Math.min(c.filledVacancies, existingMatch.vacancies)
+            : existingMatch.filledVacancies;
+        byId.set(c.courseId, {
+          ...existingMatch,
+          filledVacancies: safeFilled
+        });
+      } else if (byId.size < 20) {
         byId.set(c.courseId, c);
       }
     }
   }
-  return Array.from(byId.values());
+  return Array.from(byId.values()).slice(0, 20);
 }
 
 export function buildMoztechwaveInstitutionModel(existingInst?: Institution | null): Institution {
@@ -65,10 +76,13 @@ export function buildMoztechwaveInstitutionModel(existingInst?: Institution | nu
       'inst-1',
       'mtw-cf-0001'
     ])
-  );
+  ).slice(0, 8);
 
   const existingCfg = existingInst?.onlineRegistrationConfig;
   const mergedCoursesCfg = mergeOnlineCourses(existingCfg?.coursesConfig);
+  const safeBranches = Array.isArray(existingInst?.branches) && existingInst.branches.length > 0
+    ? existingInst.branches.slice(0, 6)
+    : (baseMock?.branches || []).slice(0, 6);
 
   return {
     ...baseMock,
@@ -76,6 +90,14 @@ export function buildMoztechwaveInstitutionModel(existingInst?: Institution | nu
     id: MOZTECHWAVE_INSTITUTION_ID,
     slug: MOZTECHWAVE_PORTAL_SLUG,
     slugAliases: mergedAliases,
+    phone: existingInst?.phone || baseMock.phone,
+    phoneAlt: existingInst?.phoneAlt || baseMock.phoneAlt,
+    whatsapp: existingInst?.whatsapp || baseMock.whatsapp,
+    address: existingInst?.address || baseMock.address,
+    city: existingInst?.city || baseMock.city,
+    province: existingInst?.province || baseMock.province,
+    branches: safeBranches,
+    totalCourses: mergedCoursesCfg.length,
     status: 'Ativa',
     publicPortalPublished: true,
     onlineRegistrationConfig: {
@@ -83,9 +105,28 @@ export function buildMoztechwaveInstitutionModel(existingInst?: Institution | nu
       ...(existingCfg || {}),
       institutionId: MOZTECHWAVE_INSTITUTION_ID,
       isOpen: true,
+      title:
+        existingCfg?.title && !existingCfg.title.includes('2º Semestre 2026')
+          ? existingCfg.title
+          : DEFAULT_ONLINE_REGISTRATION_CONFIG.title,
+      description:
+        existingCfg?.description && !existingCfg.description.includes('2º Semestre 2026')
+          ? existingCfg.description
+          : DEFAULT_ONLINE_REGISTRATION_CONFIG.description,
+      academicYear:
+        existingCfg?.academicYear && existingCfg.academicYear >= '2027'
+          ? existingCfg.academicYear
+          : DEFAULT_ONLINE_REGISTRATION_CONFIG.academicYear,
+      semester:
+        existingCfg?.semester && !existingCfg.semester.includes('2º Semestre')
+          ? existingCfg.semester
+          : DEFAULT_ONLINE_REGISTRATION_CONFIG.semester,
+      contactPhone: existingCfg?.contactPhone || DEFAULT_ONLINE_REGISTRATION_CONFIG.contactPhone,
+      contactWhatsapp: existingCfg?.contactWhatsapp || DEFAULT_ONLINE_REGISTRATION_CONFIG.contactWhatsapp,
+      contactEmail: existingCfg?.contactEmail || DEFAULT_ONLINE_REGISTRATION_CONFIG.contactEmail,
       startDate: existingCfg?.startDate || DEFAULT_ONLINE_REGISTRATION_CONFIG.startDate,
       endDate:
-        existingCfg?.endDate && existingCfg.endDate >= '2026-06-01'
+        existingCfg?.endDate && existingCfg.endDate >= '2027-01-01'
           ? existingCfg.endDate
           : DEFAULT_ONLINE_REGISTRATION_CONFIG.endDate,
       coursesConfig: mergedCoursesCfg
@@ -107,22 +148,50 @@ export async function seedMoztechwaveCoursesAndVacancies(
   const includeVacancies = options?.includeVacancies !== false;
   const warnings: string[] = [];
 
-  const canonicalRole = toCanonicalRole(actor.role);
+  const actorRoles = Array.from(
+    new Set(
+      [
+        ...(actor.role ? [String(actor.role)] : []),
+        ...(Array.isArray(actor.roles) ? actor.roles.map((r) => String(r)) : [])
+      ].map((r) => toCanonicalRole(r))
+    )
+  );
   const isSuperAdmin =
-    canonicalRole === 'SUPER_ADMIN' ||
+    actorRoles.includes('SUPER_ADMIN') ||
     actor.isSuperAdmin === true ||
     actor.email?.toLowerCase() === 'moztechwavenacala8@gmail.com';
+  const actorBelongsToMoz =
+    isSuperAdmin ||
+    actor.institutionId === MOZTECHWAVE_INSTITUTION_ID ||
+    (Array.isArray(actor.institutionIds) && actor.institutionIds.includes(MOZTECHWAVE_INSTITUTION_ID)) ||
+    (Array.isArray(actor.ownedInstitutions) && actor.ownedInstitutions.includes(MOZTECHWAVE_INSTITUTION_ID));
+
+  if (!actorBelongsToMoz) {
+    const boundInst = actor.institutionId || 'outra instituição';
+    const msg = `A conta autenticada (${actor.email || actor.uid}) pertence a "${boundInst}" e não pode publicar no portal da Moztechwave (${MOZTECHWAVE_INSTITUTION_ID}).`;
+    return {
+      ok: false,
+      institution: buildMoztechwaveInstitutionModel(options?.currentInstitution),
+      coursesSeeded: 0,
+      vacanciesSeeded: 0,
+      portalPublished: false,
+      portalError: msg,
+      warnings: [msg]
+    };
+  }
+
   const isInstAdmin =
     isSuperAdmin ||
-    canonicalRole === 'ADMIN_INSTITUICAO' ||
-    canonicalRole === 'DIRETOR' ||
-    canonicalRole === 'CEO';
+    actorRoles.some((r) => r === 'ADMIN_INSTITUICAO' || r === 'DIRETOR' || r === 'CEO');
+  const isSecretaria = actorRoles.includes('SECRETARIA');
 
   let existingInst: Institution | null = options?.currentInstitution || null;
   try {
     const snap = await getDoc(doc(db, 'institutions', MOZTECHWAVE_INSTITUTION_ID));
     if (snap.exists()) {
       existingInst = { ...(snap.data() as Institution), id: snap.id };
+    } else {
+      existingInst = null;
     }
   } catch (err) {
     console.warn('[MoztechwaveBootstrap] Leitura de institutions/inst-1 ignorada:', err);
@@ -133,7 +202,7 @@ export async function seedMoztechwaveCoursesAndVacancies(
   // 1. Garantir documento privado institutions/inst-1 com slug e onlineRegistrationConfig atualizados
   try {
     const instRef = doc(db, 'institutions', MOZTECHWAVE_INSTITUTION_ID);
-    if (!existingInst && isSuperAdmin) {
+    if (!existingInst && isInstAdmin) {
       await setDoc(
         instRef,
         sanitizeFirestoreData({
@@ -150,15 +219,17 @@ export async function seedMoztechwaveCoursesAndVacancies(
           slugAliases: instModel.slugAliases,
           status: 'Ativa',
           publicPortalPublished: true,
+          totalCourses: instModel.totalCourses,
           onlineRegistrationConfig: instModel.onlineRegistrationConfig,
           updatedAt: serverTimestamp()
         }),
         { merge: true }
       );
-    } else if (existingInst) {
+    } else if (existingInst && isSecretaria) {
       await setDoc(
         instRef,
         sanitizeFirestoreData({
+          slug: instModel.slug,
           onlineRegistrationConfig: instModel.onlineRegistrationConfig,
           publicPortalPublished: true,
           updatedAt: serverTimestamp()
@@ -170,10 +241,9 @@ export async function seedMoztechwaveCoursesAndVacancies(
     warnings.push(`Instituição privada não atualizada (${err?.message || 'permissão insuficiente'}).`);
   }
 
-  // 2. Cursos & Vagas de Inscrição em /courses/{courseId}
+  // 2. Todos os 15 Cursos & Vagas de Inscrição em /courses/{courseId}
   let coursesSeeded = 0;
   if (includeCourses) {
-    const seedCourses = COURSES_DATA.filter((c) => c.institutionId === MOZTECHWAVE_INSTITUTION_ID);
     let existingCourseIds = new Set<string>();
     try {
       const existingList = await getCoursesByInstitution(MOZTECHWAVE_INSTITUTION_ID);
@@ -182,13 +252,13 @@ export async function seedMoztechwaveCoursesAndVacancies(
       existingCourseIds = new Set<string>();
     }
 
-    for (const baseCourse of seedCourses) {
+    for (const baseCourse of MOZTECHWAVE_COURSES) {
       if (!force && existingCourseIds.has(baseCourse.id)) continue;
       const onlineCfg = MOZTECHWAVE_ONLINE_COURSES.find((o) => o.courseId === baseCourse.id);
       const totalVacancies = onlineCfg?.vacancies ?? baseCourse.totalVacancies ?? 25;
       const filledVacancies =
         onlineCfg?.filledVacancies ??
-        Math.min(baseCourse.filledVacancies ?? 8, Math.max(0, totalVacancies - 5));
+        Math.min(baseCourse.filledVacancies ?? 6, Math.max(0, totalVacancies - 5));
 
       const coursePayload: Course = sanitizeFirestoreData({
         ...baseCourse,
@@ -223,7 +293,13 @@ export async function seedMoztechwaveCoursesAndVacancies(
         const pubCourses = Array.isArray(pubData?.onlineRegistrationConfig?.coursesConfig)
           ? pubData.onlineRegistrationConfig.coursesConfig
           : [];
-        if (pubCourses.length < MOZTECHWAVE_ONLINE_COURSES.length || !pubData?.onlineRegistrationConfig?.isOpen) {
+        const pubCourseIds = new Set(pubCourses.map((c: any) => String(c?.courseId || '')));
+        const missingFlyerCourse = MOZTECHWAVE_ONLINE_COURSES.some((mc) => !pubCourseIds.has(mc.courseId));
+        if (
+          missingFlyerCourse ||
+          pubCourses.length < MOZTECHWAVE_ONLINE_COURSES.length ||
+          !pubData?.onlineRegistrationConfig?.isOpen
+        ) {
           shouldPublishPortal = true;
         } else {
           portalPublished = true;
@@ -273,7 +349,7 @@ export async function seedMoztechwaveCoursesAndVacancies(
   }
 
   return {
-    ok: portalPublished || coursesSeeded > 0 || vacanciesSeeded > 0,
+    ok: portalPublished,
     institution: instModel,
     coursesSeeded,
     vacanciesSeeded,
@@ -300,7 +376,12 @@ export async function bootstrapMoztechwaveIfEmpty(actor: RecruitmentActor): Prom
         const coursesList = Array.isArray(data?.onlineRegistrationConfig?.coursesConfig)
           ? data.onlineRegistrationConfig.coursesConfig
           : [];
-        portalReady = coursesList.length >= MOZTECHWAVE_ONLINE_COURSES.length;
+        const pubIds = new Set(coursesList.map((c: any) => String(c?.courseId || '')));
+        const hasAllFlyerCourses = MOZTECHWAVE_ONLINE_COURSES.every((mc) => pubIds.has(mc.courseId));
+        portalReady =
+          hasAllFlyerCourses &&
+          coursesList.length >= MOZTECHWAVE_ONLINE_COURSES.length &&
+          data?.onlineRegistrationConfig?.isOpen === true;
       }
     } catch {
       portalReady = false;
@@ -319,9 +400,9 @@ export async function bootstrapMoztechwaveIfEmpty(actor: RecruitmentActor): Prom
       return true;
     }
 
-    await seedMoztechwaveCoursesAndVacancies(actor, { force: false });
-    moztechwaveBootstrapped = true;
-    return true;
+    const res = await seedMoztechwaveCoursesAndVacancies(actor, { force: false });
+    moztechwaveBootstrapped = res.portalPublished;
+    return res.portalPublished;
   } catch (err) {
     console.warn('[MoztechwaveBootstrap] Aviso no bootstrap automático:', err);
     return false;

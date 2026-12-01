@@ -129,23 +129,29 @@ export const RecruitmentManagerView: React.FC = () => {
   const [isUpdatingApp, setIsUpdatingApp] = useState(false);
 
   const actor = useMemo(
-    () => ({
-      uid: firebaseUser?.uid || userProfile?.id || '',
-      name: userProfile?.name || firebaseUser?.displayName || firebaseUser?.email || 'Gestor RH',
-      role: String(activeRole || userProfile?.role || 'VISITANTE'),
-      institutionId: (userProfile as any)?.institutionId || undefined,
-      institutionIds: Array.isArray((userProfile as any)?.institutionIds) ? (userProfile as any).institutionIds : undefined,
-      ownedInstitutions: Array.isArray((userProfile as any)?.ownedInstitutions) ? (userProfile as any).ownedInstitutions : undefined,
-      permissions: Array.isArray((userProfile as any)?.permissions) ? (userProfile as any).permissions : [],
-      email: firebaseUser?.email || (userProfile as any)?.email || undefined,
-      emailVerified: firebaseUser?.emailVerified === true,
-      isSuperAdmin:
-        firebaseUser?.emailVerified === true &&
-        (
-          firebaseUser?.email === 'moztechwavenacala8@gmail.com' ||
-          firebaseUser?.uid === '2dRLWqnY1zf1MlR9rZYhAKPvGbV2'
-        )
-    }),
+    () => {
+      const resolvedRole = String(activeRole || userProfile?.role || 'VISITANTE');
+      return {
+        uid: firebaseUser?.uid || userProfile?.id || '',
+        name: userProfile?.name || firebaseUser?.displayName || firebaseUser?.email || 'Gestor RH',
+        role: resolvedRole,
+        roles: Array.isArray((userProfile as any)?.roles)
+          ? (userProfile as any).roles.map((r: any) => String(r))
+          : [resolvedRole],
+        institutionId: (userProfile as any)?.institutionId || undefined,
+        institutionIds: Array.isArray((userProfile as any)?.institutionIds) ? (userProfile as any).institutionIds : undefined,
+        ownedInstitutions: Array.isArray((userProfile as any)?.ownedInstitutions) ? (userProfile as any).ownedInstitutions : undefined,
+        permissions: Array.isArray((userProfile as any)?.permissions) ? (userProfile as any).permissions : [],
+        email: firebaseUser?.email || (userProfile as any)?.email || undefined,
+        emailVerified: firebaseUser?.emailVerified === true,
+        isSuperAdmin:
+          firebaseUser?.emailVerified === true &&
+          (
+            firebaseUser?.email === 'moztechwavenacala8@gmail.com' ||
+            firebaseUser?.uid === '2dRLWqnY1zf1MlR9rZYhAKPvGbV2'
+          )
+      };
+    },
     [firebaseUser, userProfile, activeRole]
   );
 
@@ -239,7 +245,7 @@ export const RecruitmentManagerView: React.FC = () => {
 
   const openNewVacancyModal = () => {
     if (!canManageVacancies) {
-      toastError('Sem permissão', 'O seu perfil não possui permissão explícita (vagas.manage) para criar vagas.');
+      toastError('Sem permissão', 'Apenas Direção ou Secretaria vinculada a esta instituição pode criar e publicar vagas.');
       return;
     }
     const defaultDeadline = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
@@ -263,7 +269,7 @@ export const RecruitmentManagerView: React.FC = () => {
 
   const openEditVacancyModal = (vacancy: JobVacancy) => {
     if (!canManageVacancies) {
-      toastError('Sem permissão', 'O seu perfil não possui permissão explícita (vagas.manage) para editar vagas.');
+      toastError('Sem permissão', 'Apenas Direção ou Secretaria vinculada a esta instituição pode editar vagas.');
       return;
     }
     setEditingVacancy(vacancy);
@@ -568,7 +574,7 @@ export const RecruitmentManagerView: React.FC = () => {
             <span className={`px-3 py-2 rounded-xl border text-[11px] font-semibold ${
               isLight ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
             }`}>
-              Sem permissão explícita (vagas.manage) para publicar vagas
+              Apenas Direção ou Secretaria vinculada a esta instituição pode publicar vagas
             </span>
           )}
         </div>
@@ -724,7 +730,7 @@ export const RecruitmentManagerView: React.FC = () => {
               <span className={`inline-block px-3 py-1.5 rounded-xl border text-[11px] font-semibold ${
                 isLight ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
               }`}>
-                Sem permissão explícita (vagas.manage) para criar vagas
+                Apenas Direção ou Secretaria vinculada a esta instituição pode criar vagas
               </span>
             )}
           </div>
@@ -853,7 +859,7 @@ export const RecruitmentManagerView: React.FC = () => {
           <Lock className="w-8 h-8 text-amber-500 mx-auto" />
           <h3 className={`text-base font-bold ${isLight ? 'text-amber-900' : 'text-amber-200'}`}>Sem permissão para rever candidaturas</h3>
           <p className={`text-xs ${isLight ? 'text-amber-800' : 'text-amber-300'}`}>
-            Requer permissão explícita (vagas.review_applications ou vagas.manage) atribuída ao perfil na instituição.
+            Apenas Direção ou Secretaria vinculada a esta instituição pode rever candidaturas.
           </p>
         </div>
       ) : applicationsLoadError ? (

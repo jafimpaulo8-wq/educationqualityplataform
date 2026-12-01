@@ -255,7 +255,7 @@ import {
 } from '../services/paymentPortalService';
 import { authService } from '../auth/authService';
 import { tenantManager } from '../auth/tenantContext';
-import { toCanonicalRole } from '../types/rbac';
+import { ROLE_DEFINITIONS, toCanonicalRole } from '../types/rbac';
 import { getDefaultRouteForRole, getRoleDisplayName } from '../security/routeSecurity';
 import {
   getMaputoDateTimeInfo,
@@ -379,6 +379,7 @@ interface AppContextType {
   addCourse: (courseData: Omit<Course, 'id' | 'institutionId'>) => Promise<PublicInstitutionSyncResult & { course?: Course }>;
   updateCourse: (courseId: string, updates: Partial<Course>) => Promise<PublicInstitutionSyncResult>;
   deleteCourse: (courseId: string) => Promise<PublicInstitutionSyncResult>;
+  refreshInstitutionCourses: (instId?: string) => Promise<Course[]>;
   addModuleToCourse: (courseId: string, module: Omit<CourseModule, 'id'>) => CourseModule;
   updateCourseModule: (courseId: string, moduleId: string, updates: Partial<CourseModule>) => void;
   deleteCourseModule: (courseId: string, moduleId: string) => void;
@@ -1752,7 +1753,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               email: user.email || undefined,
               emailVerified: true,
               isSuperAdmin: true
-            }).catch(err => console.warn('Moztechwave bootstrap warning:', err));
+            })
+              .then((published) => {
+                if (published && activeInstitutionIdRef.current === 'inst-1') {
+                  void refreshInstitutionCourses('inst-1');
+                }
+              })
+              .catch(err => console.warn('Moztechwave bootstrap warning:', err));
           } else if (user.email === 'jafimpaulo8@gmail.com') {
             // Fase A: Jafim Paulo é exclusivamente DIRETOR de ceu-azul-nacala (sem SUPER_ADMIN)
             effectiveRole = 'DIRETOR';
@@ -1774,9 +1781,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setHasSigarProfile(true);
             bootstrapCeuAzul(user.uid).catch(err => console.warn('Ceu Azul bootstrap error:', err));
           } else if (existing) {
-            setUserProfile(existing);
-            setHasSigarProfile(true);
-
             const rawRoles = Array.isArray(existing.roles) && existing.roles.length > 0
               ? existing.roles
               : (existing.role ? [existing.role] : ['aluno' as UserRole]);
@@ -1797,6 +1801,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
 
             effectiveRole = isSuper ? 'SUPER_ADMIN' : userAuthRoles[0];
+            const canonicalEffective = toCanonicalRole(effectiveRole);
+            const fallbackPerms = ROLE_DEFINITIONS[canonicalEffective]?.permissions || [];
+            const resolvedPermissions =
+              Array.isArray((existing as any).permissions) && (existing as any).permissions.length > 0
+                ? (existing as any).permissions
+                : fallbackPerms;
+
+            setUserProfile({
+              ...existing,
+              permissions: resolvedPermissions
+            } as any);
+            setHasSigarProfile(true);
             effectiveInstId = existing.institutionId || (isSuper ? ((existing as any).lastInstitutionId || '') : '');
             effectiveBranchId = existing.branchId || 'todas';
             allowedInstIds = Array.from(new Set([
@@ -1808,21 +1824,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const canSeedMoztechwave =
               (isSuper || effectiveInstId === 'inst-1' || allowedInstIds.includes('inst-1')) &&
               ['SUPER_ADMIN', 'ADMIN_INSTITUICAO', 'DIRETOR', 'CEO', 'SECRETARIA'].includes(
-                toCanonicalRole(effectiveRole)
+                canonicalEffective
               );
             if (canSeedMoztechwave) {
               bootstrapMoztechwaveIfEmpty({
                 uid: user.uid,
                 name: existing?.name || user.displayName || user.email || 'Administrador',
                 role: String(effectiveRole),
+                roles: userAuthRoles.map((r) => String(r)),
                 institutionId: effectiveInstId || undefined,
                 institutionIds: allowedInstIds,
                 ownedInstitutions: Array.isArray(existing.ownedInstitutions) ? existing.ownedInstitutions : undefined,
-                permissions: Array.isArray((existing as any)?.permissions) ? (existing as any).permissions : [],
+                permissions: resolvedPermissions,
                 email: user.email || undefined,
                 emailVerified: user.emailVerified === true,
                 isSuperAdmin: isSuper
-              }).catch(err => console.warn('Moztechwave bootstrap warning:', err));
+              })
+                .then((published) => {
+                  if (published && activeInstitutionIdRef.current === 'inst-1') {
+                    void refreshInstitutionCourses('inst-1');
+                  }
+                })
+                .catch(err => console.warn('Moztechwave bootstrap warning:', err));
             }
           } else if (isSuper) {
             setHasSigarProfile(true);
@@ -2280,30 +2303,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       canonical === 'ADMIN_INSTITUICAO' ||
       canonical === 'DIRETOR' ||
       canonical === 'CEO';
+    const isSecretariaRole = canonical === 'SECRETARIA';
 
     try {
       if (isFullInstAdmin) {
         await saveInstitutionToFirestore(inst);
-      } else {
+      } else if (isSecretariaRole) {
         await saveInstitutionPublicConfigToFirestore(inst.id, {
           onlineRegistrationConfig: inst.onlineRegistrationConfig,
           phone: inst.phone,
           whatsapp: inst.whatsapp,
           email: inst.email,
+          ...(inst.slug ? { slug: inst.slug } : {}),
           ...(inst.publicPortalPublished !== undefined
             ? { publicPortalPublished: inst.publicPortalPublished }
             : {})
         });
       }
-    } catch (err) {
-      if (onPrivateSaveFailed) {
-        onPrivateSaveFailed();
+    } catch (err: any) {
+      const msg = err instanceof Error ? err.message : String(err || '');
+      // Se o documento privado /institutions/{id} ainda não foi criado por um Admin/SuperAdmin,
+      // a Secretaria ainda pode publicar cursos e catálogo no portal público /publicInstitutions/{slug}.
+      const isSecretariaNotFound = isSecretariaRole && /not-found|no document to update/i.test(msg);
+      if (!isSecretariaNotFound) {
+        if (onPrivateSaveFailed) {
+          onPrivateSaveFailed();
+        }
+        reportPersistenceFailure(privateLabel, err);
+        return {
+          status: 'error',
+          error: msg
+        };
       }
-      reportPersistenceFailure(privateLabel, err);
-      return {
-        status: 'error',
-        error: err instanceof Error ? err.message : String(err)
-      };
+      console.warn('[persistInstitutionAndPublicState] Documento privado ainda ausente para Secretaria; prosseguindo para portal público.');
     }
 
     const normalizedStatus = String(inst.status || '').trim().toLowerCase();
@@ -3611,14 +3643,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAllInstitutions(prev => prev.map(inst => (inst.id === targetInstId ? updatedInst : inst)));
 
       const canonical = toCanonicalRole(activeRole);
-      const userPerms = Array.isArray(userProfile?.permissions) ? userProfile.permissions : [];
       const canWriteInstitutionDoc =
         canonical === 'SUPER_ADMIN' ||
         canonical === 'ADMIN_INSTITUICAO' ||
         canonical === 'DIRETOR' ||
         canonical === 'CEO' ||
-        (canonical === 'SECRETARIA' &&
-          userPerms.some(p => ['candidatos.config', 'cursos.create', 'cursos.edit'].includes(p)));
+        canonical === 'SECRETARIA';
       if (canWriteInstitutionDoc) {
         await persistInstitutionAndPublicState(
           updatedInst,
@@ -4299,6 +4329,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     soundManager.playNotification();
   };
 
+  const refreshInstitutionCourses = async (instId?: string): Promise<Course[]> => {
+    const targetInstId = instId || activeInstitutionIdRef.current || activeInstitution?.id;
+    if (!targetInstId) return [];
+    try {
+      const cloudCourses = await getCoursesByInstitution(targetInstId);
+      setAllCourses(prev => {
+        const otherInstCourses = prev.filter(c => c.institutionId !== targetInstId);
+        return [...(cloudCourses || []), ...otherInstCourses];
+      });
+      return cloudCourses || [];
+    } catch (err) {
+      console.warn('[AppContext] Falha ao actualizar lista de cursos:', err);
+      return [];
+    }
+  };
+
   const syncCourseWithOnlinePortal = async (
     courseObj: Course | null,
     deletedCourseId?: string
@@ -4368,9 +4414,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const updatedInst: Institution = {
       ...baseInst,
+      publicPortalPublished: baseInst.publicPortalPublished !== false,
       onlineRegistrationConfig: {
         ...currentCfg,
         institutionId: baseInst.id,
+        isOpen: currentCfg.isOpen !== false,
         coursesConfig: nextCoursesConfig
       }
     };
@@ -9395,6 +9443,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addCourse,
         updateCourse,
         deleteCourse,
+        refreshInstitutionCourses,
         addModuleToCourse,
         updateCourseModule,
         deleteCourseModule,

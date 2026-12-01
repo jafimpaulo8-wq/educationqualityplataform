@@ -208,14 +208,14 @@ async function runTests() {
     assert.ok(viewSource.includes('resolvePublicInstitutionStrictWithAliases'));
   });
 
-  // 3. Super Admin publica Moztechwave (5 filiais e até 12 cursos) dentro do orçamento directo das Rules
-  await check('3. Super Admin publica Moztechwave (5 polos e 8 cursos) com 0 overflows de Rules e índice atómico sem duplicados', async () => {
-    const eightCourseConfigs = moztechwaveCourses.slice(0, 8).map((c) => ({
+  // 3. Super Admin publica Moztechwave (5 filiais e todos os 15 cursos dos panfletos) dentro do orçamento directo das Rules
+  await check('3. Super Admin publica Moztechwave (5 polos e 15 cursos oficiais) com 0 overflows de Rules e índice atómico sem duplicados', async () => {
+    const fifteenCourseConfigs = moztechwaveCourses.slice(0, 15).map((c) => ({
       courseId: c.id,
       courseName: c.name,
       category: c.category,
       active: c.status !== 'Suspenso',
-      price: c.registrationFee ?? 1500,
+      price: c.registrationFee ?? 500,
       monthlyFee: c.monthlyFee ?? c.feeMonthly ?? 0,
       duration: c.duration,
       requirements: (c.requirements || []).slice(0, 5),
@@ -225,11 +225,13 @@ async function runTests() {
       shifts: ['Manhã', 'Tarde', 'Noite']
     }));
 
+    assert.ok(fifteenCourseConfigs.length >= 15, 'Deve conter os 15 cursos oficiais Moztechwave');
+
     const fullMozInst: Institution = {
       ...moztechwaveInst,
       onlineRegistrationConfig: {
         ...moztechwaveInst.onlineRegistrationConfig!,
-        coursesConfig: eightCourseConfigs
+        coursesConfig: fifteenCourseConfigs
       }
     };
 
@@ -258,7 +260,7 @@ async function runTests() {
     const indexDoc = store.publicDocs.get('_index');
     assert.ok(indexDoc);
     assert.deepEqual(indexDoc.slugs, ['moztechwave']);
-    assert.equal(store.publicDocs.get('moztechwave')?.onlineRegistrationConfig?.coursesConfig?.length, 8);
+    assert.equal(store.publicDocs.get('moztechwave')?.onlineRegistrationConfig?.coursesConfig?.length, 15);
   });
 
   // 4. Secretaria da Moztechwave COM permissão explícita é autorizada
@@ -281,30 +283,41 @@ async function runTests() {
     assert.equal(toCanonicalRole('secretaria'), 'SECRETARIA');
   });
 
-  // 5. Secretaria SEM permissão explícita (ou conta suspensa/inactiva) é bloqueada
-  await check('5. Secretaria de inst-1 sem permissão explícita ou suspensa é recusada', () => {
-    const noPerms = canUserManagePublicPortalProfile(
+  // 5. Secretaria activa (mesmo sem lista permissions) e Diretor são autorizados; suspensos e outros perfis são bloqueados
+  await check('5. Secretaria activa e Diretor de inst-1 são autorizados; conta suspensa ou perfil docente é recusada', () => {
+    const secDefault = canUserManagePublicPortalProfile(
       {
         role: 'SECRETARIA',
         institutionId: 'inst-1',
-        status: 'Ativo',
-        permissions: ['alunos.view']
+        status: 'Ativo'
       },
       false,
       'inst-1'
     );
-    assert.equal(noPerms.allowed, false);
+    assert.equal(secDefault.allowed, true);
 
-    const emptyPerms = canUserManagePublicPortalProfile(
+    const diretorViaRoles = canUserManagePublicPortalProfile(
       {
-        role: 'SECRETARIA',
+        role: 'PROFESSOR',
+        roles: ['DIRETOR'],
         institutionId: 'inst-1',
-        permissions: []
+        status: 'Ativo'
       },
       false,
       'inst-1'
     );
-    assert.equal(emptyPerms.allowed, false);
+    assert.equal(diretorViaRoles.allowed, true);
+
+    const teacherRejected = canUserManagePublicPortalProfile(
+      {
+        role: 'PROFESSOR',
+        institutionId: 'inst-1',
+        status: 'Ativo'
+      },
+      false,
+      'inst-1'
+    );
+    assert.equal(teacherRejected.allowed, false);
 
     const disabledSec = canUserManagePublicPortalProfile(
       {
@@ -586,8 +599,8 @@ async function runTests() {
       'function canPublishPublicPortal(instId)',
       "'onlineRegistrationConfig', 'phone', 'whatsapp', 'email', 'publicPortalPublished', 'updatedAt'",
       'branches.size() <= 6',
-      'courses.size() <= 12',
-      'isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 11, targetCourseId)'
+      'courses.size() <= 20',
+      'isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 19, targetCourseId)'
     ]) {
       assert.ok(rootRules.includes(marker), `Marcador obrigatório ausente em firestore.rules: ${marker}`);
     }

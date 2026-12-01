@@ -199,6 +199,7 @@ export async function saveInstitutionPublicConfigToFirestore(
     phone?: string;
     whatsapp?: string;
     email?: string;
+    slug?: string;
     publicPortalPublished?: boolean;
   }
 ): Promise<void> {
@@ -213,6 +214,7 @@ export async function saveInstitutionPublicConfigToFirestore(
     if (patch.phone !== undefined) safePatch.phone = patch.phone;
     if (patch.whatsapp !== undefined) safePatch.whatsapp = patch.whatsapp;
     if (patch.email !== undefined) safePatch.email = patch.email;
+    if (patch.slug !== undefined && patch.slug.trim()) safePatch.slug = patch.slug.trim();
     if (patch.publicPortalPublished !== undefined) {
       safePatch.publicPortalPublished = patch.publicPortalPublished;
     }

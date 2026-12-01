@@ -98,10 +98,32 @@ service cloud.firestore {
         );
     }
 
+    function hasRoleInUserDoc(u, allowedRoles) {
+      return (('role' in u) && u.role in allowedRoles) ||
+        (('roles' in u) && u.roles is list && u.roles.hasAny(allowedRoles));
+    }
+
+    function isInstAdminRoleList() {
+      return [
+        'ADMIN_INSTITUICAO', 'admin_instituicao', 'Admin Instituição',
+        'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director',
+        'CEO', 'ceo'
+      ];
+    }
+
+    function isSecretariaRoleList() {
+      return [
+        'ADMIN_INSTITUICAO', 'admin_instituicao', 'Admin Instituição',
+        'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director',
+        'CEO', 'ceo',
+        'SECRETARIA', 'secretaria', 'Secretaria', 'Secretária', 'SECRETARIA_ACADEMICA'
+      ];
+    }
+
     function isInstAdminProfile(u, instId) {
-      return userDataBelongsToInst(u, instId) &&
-        ('role' in u) &&
-        u.role in ['ADMIN_INSTITUICAO', 'DIRETOR', 'director', 'CEO', 'ceo'];
+      return isUserDocActive(u) &&
+        userDataBelongsToInst(u, instId) &&
+        hasRoleInUserDoc(u, isInstAdminRoleList());
     }
 
     function isInstAdmin(instId) {
@@ -115,9 +137,9 @@ service cloud.firestore {
     }
 
     function isSecretariaProfile(u, instId) {
-      return userDataBelongsToInst(u, instId) &&
-        ('role' in u) &&
-        u.role in ['ADMIN_INSTITUICAO', 'DIRETOR', 'director', 'CEO', 'ceo', 'SECRETARIA', 'secretaria'];
+      return isUserDocActive(u) &&
+        userDataBelongsToInst(u, instId) &&
+        hasRoleInUserDoc(u, isSecretariaRoleList());
     }
 
     function isSecretaria(instId) {
@@ -135,14 +157,7 @@ service cloud.firestore {
     }
 
     function canManageCoursesProfile(u, instId) {
-      return userDataBelongsToInst(u, instId) &&
-        ('role' in u) && (
-          u.role in ['ADMIN_INSTITUICAO', 'DIRETOR', 'director', 'CEO', 'ceo'] || (
-            isUserDocActive(u) &&
-            u.role in ['SECRETARIA', 'secretaria'] &&
-            hasPermissionInProfile(u, ['cursos.create', 'cursos.edit', 'candidatos.config', 'vagas.manage'])
-          )
-        );
+      return isSecretariaProfile(u, instId);
     }
 
     function canManageCourses(instId) {
@@ -156,14 +171,7 @@ service cloud.firestore {
     }
 
     function canPublishPublicPortalProfile(u, instId) {
-      return userDataBelongsToInst(u, instId) &&
-        ('role' in u) && (
-          u.role in ['ADMIN_INSTITUICAO', 'DIRETOR', 'director', 'CEO', 'ceo'] || (
-            isUserDocActive(u) &&
-            u.role in ['SECRETARIA', 'secretaria'] &&
-            hasPermissionInProfile(u, ['candidatos.config', 'cursos.create', 'cursos.edit'])
-          )
-        );
+      return isSecretariaProfile(u, instId);
     }
 
     function canPublishPublicPortal(instId) {
@@ -177,13 +185,7 @@ service cloud.firestore {
     }
 
     function canManageJobVacanciesProfile(u, instId) {
-      return userDataBelongsToInst(u, instId) &&
-        ('role' in u) && (
-          u.role in ['ADMIN_INSTITUICAO', 'DIRETOR', 'director', 'CEO', 'ceo'] || (
-            u.role in ['SECRETARIA', 'secretaria'] &&
-            hasPermissionInProfile(u, ['vagas.manage', 'publish_vacancies', 'manage_recruitment'])
-          )
-        );
+      return isSecretariaProfile(u, instId);
     }
 
     function canManageJobVacancies(instId) {
@@ -197,13 +199,7 @@ service cloud.firestore {
     }
 
     function canReviewJobApplicationsProfile(u, instId) {
-      return userDataBelongsToInst(u, instId) &&
-        ('role' in u) && (
-          u.role in ['ADMIN_INSTITUICAO', 'DIRETOR', 'director', 'CEO', 'ceo'] || (
-            u.role in ['SECRETARIA', 'secretaria'] &&
-            hasPermissionInProfile(u, ['vagas.review_applications', 'vagas.manage', 'review_job_applications', 'manage_recruitment'])
-          )
-        );
+      return isSecretariaProfile(u, instId);
     }
 
     function canReviewJobApplications(instId) {
@@ -222,8 +218,13 @@ service cloud.firestore {
         isSignedIn() &&
         instId is string &&
         instId.size() > 0 &&
-        userInstitution() == instId &&
-        userRole() in ['ADMIN_INSTITUICAO', 'DIRETOR', 'director', 'FINANCEIRO', 'financeiro']
+        belongsToInstitution(instId) &&
+        hasUserProfile() &&
+        isUserDocActive(getUserData()) &&
+        hasRoleInUserDoc(getUserData(), [
+          'ADMIN_INSTITUICAO', 'admin_instituicao', 'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director',
+          'CEO', 'ceo', 'FINANCEIRO', 'financeiro'
+        ])
       );
     }
 
@@ -232,8 +233,13 @@ service cloud.firestore {
         isSignedIn() &&
         instId is string &&
         instId.size() > 0 &&
-        userInstitution() == instId &&
-        userRole() in ['ADMIN_INSTITUICAO', 'DIRETOR', 'director', 'PROFESSOR', 'FORMADOR', 'professor', 'formador']
+        belongsToInstitution(instId) &&
+        hasUserProfile() &&
+        isUserDocActive(getUserData()) &&
+        hasRoleInUserDoc(getUserData(), [
+          'ADMIN_INSTITUICAO', 'admin_instituicao', 'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director',
+          'PROFESSOR', 'FORMADOR', 'professor', 'formador'
+        ])
       );
     }
 
@@ -242,8 +248,13 @@ service cloud.firestore {
         isSignedIn() &&
         instId is string &&
         instId.size() > 0 &&
-        userInstitution() == instId &&
-        userRole() in ['ADMIN_INSTITUICAO', 'DIRETOR', 'director', 'SECRETARIA', 'secretaria', 'PORTEIRO', 'porteiro']
+        belongsToInstitution(instId) &&
+        hasUserProfile() &&
+        isUserDocActive(getUserData()) &&
+        hasRoleInUserDoc(getUserData(), [
+          'ADMIN_INSTITUICAO', 'admin_instituicao', 'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director',
+          'SECRETARIA', 'secretaria', 'Secretaria', 'Secretária', 'PORTEIRO', 'porteiro'
+        ])
       );
     }
 
@@ -252,14 +263,17 @@ service cloud.firestore {
         isSignedIn() &&
         instId is string &&
         instId.size() > 0 &&
-        userInstitution() == instId &&
-        userRole() in [
-          'ADMIN_INSTITUICAO', 'DIRETOR', 'director',
-          'SECRETARIA', 'secretaria',
+        belongsToInstitution(instId) &&
+        hasUserProfile() &&
+        isUserDocActive(getUserData()) &&
+        hasRoleInUserDoc(getUserData(), [
+          'ADMIN_INSTITUICAO', 'admin_instituicao', 'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director',
+          'CEO', 'ceo',
+          'SECRETARIA', 'secretaria', 'Secretaria', 'Secretária',
           'FINANCEIRO', 'financeiro',
           'PROFESSOR', 'FORMADOR', 'professor', 'formador',
           'PORTEIRO', 'porteiro'
-        ]
+        ])
       );
     }
 
@@ -638,6 +652,12 @@ service cloud.firestore {
       allow create: if isValidId(institutionId) && (
         isSuperAdmin() || (
           isSignedIn() &&
+          isInstAdmin(institutionId) &&
+          isNonSuperAdminPayload(request.resource.data) &&
+          (!('id' in request.resource.data) || request.resource.data.id == institutionId) &&
+          (!('institutionId' in request.resource.data) || request.resource.data.institutionId == institutionId)
+        ) || (
+          isSignedIn() &&
           ('email_verified' in request.auth.token) &&
           request.auth.token.email_verified == true &&
           ('ownerUid' in request.resource.data) &&
@@ -661,7 +681,7 @@ service cloud.firestore {
           (!('id' in request.resource.data) || request.resource.data.id == institutionId) &&
           (!('institutionId' in request.resource.data) || request.resource.data.institutionId == institutionId) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'onlineRegistrationConfig', 'phone', 'whatsapp', 'email', 'publicPortalPublished', 'updatedAt'
+            'onlineRegistrationConfig', 'phone', 'whatsapp', 'email', 'publicPortalPublished', 'updatedAt', 'slug'
           ])
         ) || (
           resource != null &&
@@ -989,14 +1009,22 @@ service cloud.firestore {
         (s < 9 || (isSafeOnlineCourseConfig(courses[8]) &&
         (s < 10 || (isSafeOnlineCourseConfig(courses[9]) &&
         (s < 11 || (isSafeOnlineCourseConfig(courses[10]) &&
-        (s < 12 || isSafeOnlineCourseConfig(courses[11]))))))))))))))))))))))
+        (s < 12 || (isSafeOnlineCourseConfig(courses[11]) &&
+        (s < 13 || (isSafeOnlineCourseConfig(courses[12]) &&
+        (s < 14 || (isSafeOnlineCourseConfig(courses[13]) &&
+        (s < 15 || (isSafeOnlineCourseConfig(courses[14]) &&
+        (s < 16 || (isSafeOnlineCourseConfig(courses[15]) &&
+        (s < 17 || (isSafeOnlineCourseConfig(courses[16]) &&
+        (s < 18 || (isSafeOnlineCourseConfig(courses[17]) &&
+        (s < 19 || (isSafeOnlineCourseConfig(courses[18]) &&
+        (s < 20 || isSafeOnlineCourseConfig(courses[19]))))))))))))))))))))))))))))))))))))))
       );
     }
 
     function isSafeOnlineCoursesList(rawCourses) {
       let courses = rawCourses;
       return courses is list &&
-        courses.size() <= 12 &&
+        courses.size() <= 20 &&
         isSafeOnlineCoursesRange(courses);
     }
 
@@ -1306,7 +1334,7 @@ service cloud.firestore {
             (!('totalVacancies' in resource.data) || !(resource.data.totalVacancies is number) || resource.data.totalVacancies <= 0 || request.resource.data.filledVacancies <= resource.data.totalVacancies)
           )
         );
-      allow delete: if resource != null && (isSuperAdmin() || isInstAdmin(resource.data.institutionId));
+      allow delete: if resource != null && (isSuperAdmin() || canManageCourses(resource.data.institutionId));
     }
 
     match /classes/{classId} {
@@ -1567,7 +1595,15 @@ service cloud.firestore {
           isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 8, targetCourseId) ||
           isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 9, targetCourseId) ||
           isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 10, targetCourseId) ||
-          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 11, targetCourseId)
+          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 11, targetCourseId) ||
+          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 12, targetCourseId) ||
+          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 13, targetCourseId) ||
+          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 14, targetCourseId) ||
+          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 15, targetCourseId) ||
+          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 16, targetCourseId) ||
+          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 17, targetCourseId) ||
+          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 18, targetCourseId) ||
+          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 19, targetCourseId)
         );
     }
 

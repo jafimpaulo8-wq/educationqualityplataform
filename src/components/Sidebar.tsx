@@ -187,6 +187,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
       case 'ADMIN_INSTITUICAO':
         return [
           { label: 'Dashboard Geral', route: 'centro_dashboard', icon: <School className="w-4 h-4 text-blue-400" /> },
+          { label: 'Cursos', route: 'cursos_gestao', icon: <GraduationCap className="w-4 h-4 text-sky-400" /> },
           { label: 'Inscrições & Candidaturas', route: 'candidatos_gestao', icon: <ClipboardList className="w-4 h-4 text-sky-400" /> },
           { label: 'Vagas & Recrutamento', route: 'vagas_gestao', icon: <Briefcase className="w-4 h-4 text-sky-400" />, badge: 'RH' },
           { label: 'Inscrição Privada / Links', route: 'inscricao_privada', icon: <Lock className="w-4 h-4 text-amber-400" /> },
@@ -205,6 +206,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         return [
           { label: 'Dashboard Global', route: 'moztechwave_core', icon: <ShieldCheck className="w-4 h-4 text-amber-400" />, badge: 'HQ' },
           { label: 'Instituições', route: 'admin_instituicoes', icon: <Building2 className="w-4 h-4 text-blue-400" /> },
+          { label: 'Cursos', route: 'cursos_gestao', icon: <GraduationCap className="w-4 h-4 text-sky-400" /> },
           { label: 'Vagas & Recrutamento', route: 'vagas_gestao', icon: <Briefcase className="w-4 h-4 text-sky-400" />, badge: 'RH' },
           { label: 'Planos / Limites', route: 'sistema_planos', icon: <Sliders className="w-4 h-4 text-emerald-400" /> },
           { label: 'SIVEC Geral', route: 'sivec_verify', icon: <Award className="w-4 h-4 text-purple-400" /> },
