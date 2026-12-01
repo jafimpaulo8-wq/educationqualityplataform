@@ -926,7 +926,7 @@ service cloud.firestore {
         (!('id' in q) || q.id is string) &&
         (!('question' in q) || q.question is string) &&
         (!('type' in q) || q.type in ['text', 'select', 'boolean']) &&
-        (!('options' in q) || isSafeStringList5(q.options)) &&
+        (!('options' in q) || (q.options is list && q.options.size() <= 5 && (q.options.size() == 0 || q.options[0] is string))) &&
         (!('required' in q) || q.required is bool) &&
         (!('active' in q) || q.active is bool);
     }
@@ -966,12 +966,12 @@ service cloud.firestore {
         (!('duration' in c) || c.duration is string) &&
         (!('vacancies' in c) || c.vacancies is number) &&
         (!('filledVacancies' in c) || c.filledVacancies is number) &&
-        (!('requirements' in c) || isSafeStringList5(c.requirements)) &&
+        (!('requirements' in c) || (c.requirements is list && c.requirements.size() <= 5 && (c.requirements.size() == 0 || c.requirements[0] is string))) &&
         (!('regimes' in c) || (c.regimes is list && c.regimes.size() <= 6 && c.regimes.hasOnly([
           'Laboral', 'Pós-Laboral', 'Online EAD', 'Híbrido', 'Presencial', 'Semi-presencial', 'Integral'
         ]))) &&
-        (!('shifts' in c) || isSafeStringList5(c.shifts)) &&
-        (!('documents' in c) || isSafeStringList5(c.documents));
+        (!('shifts' in c) || (c.shifts is list && c.shifts.size() <= 5 && (c.shifts.size() == 0 || c.shifts[0] is string))) &&
+        (!('documents' in c) || (c.documents is list && c.documents.size() <= 5 && (c.documents.size() == 0 || c.documents[0] is string)));
     }
 
     function isSafeOnlineCoursesRange(rawCourses) {

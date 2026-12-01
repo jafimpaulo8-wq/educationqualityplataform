@@ -1,4 +1,4 @@
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, runTransaction } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, auth, functions } from './firebase';
 import {
@@ -1483,6 +1483,50 @@ export async function syncPublicInstitutionMetadata(
       error: 'O servidor não confirmou a publicação do portal público.'
     };
   } catch (err: any) {
+    const rawCode = String(err?.code || '').toLowerCase();
+    const rawMsg = String(err?.message || '');
+    const isBusinessError =
+      rawCode.includes('permission-denied') ||
+      rawCode.includes('invalid-argument') ||
+      rawCode.includes('already-exists') ||
+      rawCode.includes('failed-precondition') ||
+      rawCode.includes('unauthenticated');
+    const isFunctionUnavailable =
+      !isBusinessError &&
+      (rawCode.includes('not-found') ||
+        rawCode.includes('unavailable') ||
+        rawCode.includes('internal') ||
+        /not found|404|cors|failed to fetch|network/i.test(rawMsg));
+
+    if (isFunctionUnavailable) {
+      const overflowReasons = getClientDirectWriteOverflowReasons(publicData);
+      if (overflowReasons.length === 0) {
+        try {
+          await runTransaction(db, async (transaction) => {
+            await executePublishPublicInstitutionTransaction(
+              createFirestoreTxAdapter(transaction),
+              {
+                slug,
+                institutionId: inst.id,
+                publicData,
+                isSuperAdmin: authCheck.isSuperAdmin
+              }
+            );
+          });
+          return { status: 'success', slug };
+        } catch (txErr: any) {
+          const txCode = txErr?.code ? `${txErr.code}: ` : '';
+          const txMessage = txErr?.message || String(txErr || 'Erro ao publicar portal institucional.');
+          console.error(`[PublicInstitutionService] Erro na transacção directa publicInstitutions/${slug}:`, txErr);
+          return {
+            status: 'error',
+            slug,
+            error: `${txCode}${txMessage}`
+          };
+        }
+      }
+    }
+
     const code = err?.code ? `${err.code}: ` : '';
     const message = err?.message || String(err || 'Erro desconhecido ao publicar portal institucional.');
     console.error(`[PublicInstitutionService] Erro ao sincronizar publicInstitutions/${slug} via Cloud Function:`, err);
@@ -1571,23 +1615,56 @@ export async function unpublishPublicInstitution(
       };
     }
 
-    const callable = httpsCallable<
-      { institutionId?: string; slug: string },
-      { ok: boolean; slug?: string }
-    >(functions, 'unpublishPublicInstitutionCallable');
-    const res = await callable({
-      ...(resolvedInstId ? { institutionId: resolvedInstId } : {}),
-      slug
-    });
+    try {
+      const callable = httpsCallable<
+        { institutionId?: string; slug: string },
+        { ok: boolean; slug?: string }
+      >(functions, 'unpublishPublicInstitutionCallable');
+      const res = await callable({
+        ...(resolvedInstId ? { institutionId: resolvedInstId } : {}),
+        slug
+      });
 
-    if (res.data?.ok) {
-      return { status: 'success', slug: res.data.slug || slug };
+      if (res.data?.ok) {
+        return { status: 'success', slug: res.data.slug || slug };
+      }
+      return {
+        status: 'error',
+        slug,
+        error: 'O servidor não confirmou a despublicação do portal institucional.'
+      };
+    } catch (callableErr: any) {
+      const rawCode = String(callableErr?.code || '').toLowerCase();
+      const rawMsg = String(callableErr?.message || '');
+      const isBusinessError =
+        rawCode.includes('permission-denied') ||
+        rawCode.includes('invalid-argument') ||
+        rawCode.includes('failed-precondition') ||
+        rawCode.includes('unauthenticated');
+      const isFunctionUnavailable =
+        !isBusinessError &&
+        (rawCode.includes('not-found') ||
+          rawCode.includes('unavailable') ||
+          rawCode.includes('internal') ||
+          /not found|404|cors|failed to fetch|network/i.test(rawMsg));
+
+      if (!isFunctionUnavailable) {
+        throw callableErr;
+      }
+
+      await runTransaction(db, async (transaction) => {
+        await executeUnpublishPublicInstitutionTransaction(
+          createFirestoreTxAdapter(transaction),
+          {
+            slug,
+            explicitInstId,
+            resolvedInstId,
+            isSuperAdmin: authCheck.isSuperAdmin
+          }
+        );
+      });
+      return { status: 'success', slug };
     }
-    return {
-      status: 'error',
-      slug,
-      error: 'O servidor não confirmou a despublicação do portal institucional.'
-    };
   } catch (err: any) {
     const code = err?.code ? `${err.code}: ` : '';
     const message = err?.message || String(err || 'Erro desconhecido ao despublicar portal institucional.');
