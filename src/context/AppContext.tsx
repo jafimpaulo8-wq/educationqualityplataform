@@ -4542,6 +4542,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? ['Híbrido', 'Laboral']
           : ['Laboral', 'Pós-Laboral'];
 
+      const safeReqs = (Array.isArray(c.requirements) ? c.requirements : []).slice(0, 5);
       const existingIdx = nextCoursesConfig.findIndex(item => item.courseId === c.id);
       if (existingIdx >= 0) {
         const prevItem = nextCoursesConfig[existingIdx];
@@ -4557,9 +4558,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           price: c.registrationFee ?? prevItem.price ?? 1500,
           monthlyFee: c.monthlyFee ?? c.feeMonthly ?? prevItem.monthlyFee ?? 0,
           duration: c.duration || prevItem.duration,
-          requirements: c.requirements ?? prevItem.requirements ?? [],
+          requirements: (safeReqs.length > 0 ? safeReqs : prevItem.requirements ?? []).slice(0, 5),
           vacancies: c.totalVacancies ?? prevItem.vacancies ?? 40,
           filledVacancies: c.filledVacancies ?? prevItem.filledVacancies ?? 0,
+          regimes: (Array.isArray(prevItem.regimes) && prevItem.regimes.length > 0 ? prevItem.regimes : defaultRegimes).slice(0, 6),
+          shifts: (Array.isArray(prevItem.shifts) && prevItem.shifts.length > 0 ? prevItem.shifts : ['Manhã', 'Tarde', 'Noite']).slice(0, 5),
+          ...(Array.isArray(prevItem.documents) ? { documents: prevItem.documents.slice(0, 5) } : {}),
           active: nextActive
         };
       } else if (isCourseOpen || (courseObj && courseObj.id === c.id)) {
@@ -4571,14 +4575,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           price: c.registrationFee ?? 1500,
           monthlyFee: c.monthlyFee ?? c.feeMonthly ?? 0,
           duration: c.duration || '6 Meses',
-          requirements: c.requirements || [],
+          requirements: safeReqs,
           vacancies: c.totalVacancies ?? 40,
           filledVacancies: c.filledVacancies ?? 0,
-          regimes: defaultRegimes,
+          regimes: defaultRegimes.slice(0, 6),
           shifts: ['Manhã', 'Tarde', 'Noite']
         });
       }
     });
+
+    nextCoursesConfig.sort((a, b) => Number(b.active !== false) - Number(a.active !== false));
 
     const updatedInst: Institution = {
       ...baseInst,

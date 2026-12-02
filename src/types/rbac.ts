@@ -194,20 +194,55 @@ export interface RoleDefinition {
 }
 
 export function toCanonicalRole(role: string): CanonicalRole {
-  const r = (role || '').toUpperCase().trim();
-  if (r === 'SUPERADMIN' || r === 'SUPER_ADMIN') return 'SUPER_ADMIN';
-  if (r === 'ADMIN_INSTITUICAO' || r === 'ADMIN') return 'ADMIN_INSTITUICAO';
-  if (r === 'DIRECTOR' || r === 'DIRETOR') return 'DIRETOR';
-  if (r === 'CEO') return 'CEO';
-  if (r === 'SECRETARIA' || r === 'SECRETARIO') return 'SECRETARIA';
-  if (r === 'FINANCEIRO' || r === 'TESOURARIA') return 'FINANCEIRO';
-  if (r === 'PROFESSOR' || r === 'DOCENTE') return 'PROFESSOR';
-  if (r === 'FORMADOR' || r === 'INSTRUTOR') return 'FORMADOR';
-  if (r === 'PORTEIRO' || r === 'PORTARIA' || r === 'SEGURANCA') return 'PORTEIRO';
-  if (r === 'ALUNO' || r === 'ESTUDANTE' || r === 'FORMANDO') return 'ALUNO';
-  if (r === 'RESPONSAVEL' || r === 'ENCARREGADO') return 'RESPONSAVEL';
-  if (r === 'EMPRESA' || r === 'PARCEIRO') return 'EMPRESA';
-  if (r === 'VISITANTE' || r === 'GUEST') return 'VISITANTE';
+  const normalized = (role || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .trim();
+  const underscored = normalized.replace(/[\s-]+/g, '_');
+
+  if (underscored === 'SUPERADMIN' || underscored === 'SUPER_ADMIN' || underscored === 'SUPER_ADMINISTRADOR') {
+    return 'SUPER_ADMIN';
+  }
+  if (
+    underscored === 'ADMIN_INSTITUICAO' ||
+    underscored === 'ADMIN' ||
+    underscored === 'ADMINISTRADOR' ||
+    underscored === 'ADMIN_INSTITUCIONAL'
+  ) {
+    return 'ADMIN_INSTITUICAO';
+  }
+  if (
+    underscored === 'DIRECTOR' ||
+    underscored === 'DIRETOR' ||
+    underscored === 'DIRETOR_GERAL' ||
+    underscored === 'DIRECTOR_GERAL' ||
+    underscored === 'DIRECAO'
+  ) {
+    return 'DIRETOR';
+  }
+  if (underscored === 'CEO') return 'CEO';
+  if (
+    underscored === 'SECRETARIA' ||
+    underscored === 'SECRETARIO' ||
+    underscored === 'SECRETARIA_ACADEMICA' ||
+    underscored === 'SECRETARIO_ACADEMICO' ||
+    underscored === 'SECRETARIA_GERAL'
+  ) {
+    return 'SECRETARIA';
+  }
+  if (underscored === 'FINANCEIRO' || underscored === 'TESOURARIA' || underscored === 'TESOUREIRO') {
+    return 'FINANCEIRO';
+  }
+  if (underscored === 'PROFESSOR' || underscored === 'DOCENTE') return 'PROFESSOR';
+  if (underscored === 'FORMADOR' || underscored === 'INSTRUTOR') return 'FORMADOR';
+  if (underscored === 'PORTEIRO' || underscored === 'PORTARIA' || underscored === 'SEGURANCA') return 'PORTEIRO';
+  if (underscored === 'ALUNO' || underscored === 'ESTUDANTE' || underscored === 'FORMANDO') return 'ALUNO';
+  if (underscored === 'RESPONSAVEL' || underscored === 'ENCARREGADO' || underscored === 'ENCARREGADO_EDUCACAO') {
+    return 'RESPONSAVEL';
+  }
+  if (underscored === 'EMPRESA' || underscored === 'PARCEIRO') return 'EMPRESA';
+  if (underscored === 'VISITANTE' || underscored === 'GUEST') return 'VISITANTE';
   return 'VISITANTE';
 }
 

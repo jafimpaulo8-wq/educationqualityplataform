@@ -55,19 +55,40 @@ export function isValidInviteTokenFormat(token: unknown): token is string {
 }
 
 export function normalizeRoleUpper(role: unknown): string {
-  return String(role || '')
+  const underscored = String(role || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .trim()
     .toUpperCase()
-    .replace(/\s+/g, '_');
+    .replace(/[\s-]+/g, '_');
+
+  if (underscored === 'SUPERADMIN' || underscored === 'SUPER_ADMIN') return 'SUPER_ADMIN';
+  if (underscored === 'SUPER_ADMINISTRADOR') return 'SUPER_ADMINISTRADOR';
+  if (underscored === 'ADMIN' || underscored === 'ADMINISTRADOR' || underscored === 'ADMIN_INSTITUCIONAL') {
+    return 'ADMIN_INSTITUICAO';
+  }
+  if (underscored === 'DIRECTOR' || underscored === 'DIRETOR_GERAL' || underscored === 'DIRECTOR_GERAL' || underscored === 'DIRECAO') {
+    return 'DIRETOR';
+  }
+  if (underscored === 'SECRETARIO' || underscored === 'SECRETARIA_ACADEMICA' || underscored === 'SECRETARIO_ACADEMICO' || underscored === 'SECRETARIA_GERAL') {
+    return 'SECRETARIA';
+  }
+  if (underscored === 'TESOURARIA' || underscored === 'TESOUREIRO') return 'FINANCEIRO';
+  return underscored;
 }
 
 export function isForbiddenSuperAdminRole(role: unknown): boolean {
-  const norm = String(role || '').trim().toUpperCase();
+  const norm = String(role || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toUpperCase();
   const underscored = normalizeRoleUpper(role);
   return (
     FORBIDDEN_SUPER_ADMIN_ROLES.has(norm) ||
     FORBIDDEN_SUPER_ADMIN_ROLES.has(underscored) ||
-    underscored === 'SUPER_ADMIN'
+    underscored === 'SUPER_ADMIN' ||
+    underscored === 'SUPER_ADMINISTRADOR'
   );
 }
 

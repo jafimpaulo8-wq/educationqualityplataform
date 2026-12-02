@@ -7,7 +7,7 @@ service cloud.firestore {
     // - Isolamento multi-institucional estrito + default-deny
     // - Portal de Pagamentos e contas privadas protegidas
     // - Inscrições públicas isoladas por slug e validadas no servidor
-    // AMBIENTE LOCAL / EMULATOR — NÃO PUBLICAR SEM APROVAÇÃO EXPLÍCITA
+    // REGRAS DE PRODUÇÃO — SIGAR PRO
     // =========================================================================
 
     // Global Safety Net (Default-Deny)
@@ -106,7 +106,9 @@ service cloud.firestore {
     function isInstAdminRoleList() {
       return [
         'ADMIN_INSTITUICAO', 'admin_instituicao', 'Admin Instituição',
-        'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director',
+        'ADMIN', 'admin', 'Administrador', 'administrador', 'ADMIN_INSTITUCIONAL',
+        'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director', 'diretor',
+        'Diretor Geral', 'Director Geral', 'diretor_geral', 'director_geral', 'DIRETOR_GERAL', 'DIRECTOR_GERAL',
         'CEO', 'ceo'
       ];
     }
@@ -114,9 +116,14 @@ service cloud.firestore {
     function isSecretariaRoleList() {
       return [
         'ADMIN_INSTITUICAO', 'admin_instituicao', 'Admin Instituição',
-        'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director',
+        'ADMIN', 'admin', 'Administrador', 'administrador', 'ADMIN_INSTITUCIONAL',
+        'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director', 'diretor',
+        'Diretor Geral', 'Director Geral', 'diretor_geral', 'director_geral', 'DIRETOR_GERAL', 'DIRECTOR_GERAL',
         'CEO', 'ceo',
-        'SECRETARIA', 'secretaria', 'Secretaria', 'Secretária', 'SECRETARIA_ACADEMICA'
+        'SECRETARIA', 'secretaria', 'Secretaria', 'Secretária', 'Secretario', 'Secretário', 'secretario',
+        'SECRETARIA_ACADEMICA', 'secretaria_academica',
+        'Secretaria Académica', 'Secretária Académica', 'Secretaria Acadêmica', 'Secretária Acadêmica',
+        'Secretaria Geral', 'secretaria_geral', 'SECRETARIA_GERAL'
       ];
     }
 
@@ -222,8 +229,10 @@ service cloud.firestore {
         hasUserProfile() &&
         isUserDocActive(getUserData()) &&
         hasRoleInUserDoc(getUserData(), [
-          'ADMIN_INSTITUICAO', 'admin_instituicao', 'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director',
-          'CEO', 'ceo', 'FINANCEIRO', 'financeiro'
+          'ADMIN_INSTITUICAO', 'admin_instituicao', 'ADMIN', 'admin', 'Administrador', 'administrador',
+          'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director', 'diretor',
+          'Diretor Geral', 'Director Geral', 'DIRETOR_GERAL', 'DIRECTOR_GERAL',
+          'CEO', 'ceo', 'FINANCEIRO', 'financeiro', 'TESOURARIA', 'tesouraria'
         ])
       );
     }
@@ -237,8 +246,10 @@ service cloud.firestore {
         hasUserProfile() &&
         isUserDocActive(getUserData()) &&
         hasRoleInUserDoc(getUserData(), [
-          'ADMIN_INSTITUICAO', 'admin_instituicao', 'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director',
-          'PROFESSOR', 'FORMADOR', 'professor', 'formador'
+          'ADMIN_INSTITUICAO', 'admin_instituicao', 'ADMIN', 'admin', 'Administrador', 'administrador',
+          'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director', 'diretor',
+          'Diretor Geral', 'Director Geral', 'DIRETOR_GERAL', 'DIRECTOR_GERAL',
+          'PROFESSOR', 'FORMADOR', 'professor', 'formador', 'DOCENTE', 'docente'
         ])
       );
     }
@@ -252,8 +263,11 @@ service cloud.firestore {
         hasUserProfile() &&
         isUserDocActive(getUserData()) &&
         hasRoleInUserDoc(getUserData(), [
-          'ADMIN_INSTITUICAO', 'admin_instituicao', 'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director',
-          'SECRETARIA', 'secretaria', 'Secretaria', 'Secretária', 'PORTEIRO', 'porteiro'
+          'ADMIN_INSTITUICAO', 'admin_instituicao', 'ADMIN', 'admin', 'Administrador', 'administrador',
+          'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director', 'diretor',
+          'Diretor Geral', 'Director Geral', 'DIRETOR_GERAL', 'DIRECTOR_GERAL',
+          'SECRETARIA', 'secretaria', 'Secretaria', 'Secretária', 'Secretaria Académica', 'Secretária Académica', 'Secretaria Acadêmica', 'SECRETARIA_ACADEMICA',
+          'PORTEIRO', 'porteiro'
         ])
       );
     }
@@ -267,11 +281,13 @@ service cloud.firestore {
         hasUserProfile() &&
         isUserDocActive(getUserData()) &&
         hasRoleInUserDoc(getUserData(), [
-          'ADMIN_INSTITUICAO', 'admin_instituicao', 'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director',
+          'ADMIN_INSTITUICAO', 'admin_instituicao', 'ADMIN', 'admin', 'Administrador', 'administrador',
+          'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director', 'diretor',
+          'Diretor Geral', 'Director Geral', 'DIRETOR_GERAL', 'DIRECTOR_GERAL',
           'CEO', 'ceo',
-          'SECRETARIA', 'secretaria', 'Secretaria', 'Secretária',
-          'FINANCEIRO', 'financeiro',
-          'PROFESSOR', 'FORMADOR', 'professor', 'formador',
+          'SECRETARIA', 'secretaria', 'Secretaria', 'Secretária', 'Secretaria Académica', 'Secretária Académica', 'Secretaria Acadêmica', 'SECRETARIA_ACADEMICA',
+          'FINANCEIRO', 'financeiro', 'TESOURARIA', 'tesouraria',
+          'PROFESSOR', 'FORMADOR', 'professor', 'formador', 'DOCENTE', 'docente',
           'PORTEIRO', 'porteiro'
         ])
       );
@@ -1175,9 +1191,8 @@ service cloud.firestore {
 
     function isValidTenantAdminPublicIndexUpdate(oldSlugs, newSlugs) {
       return (
-        // Publicação atómica exclusiva de novo slug da própria instituição (sem remover nem reordenar outros)
+        // Publicação atómica exclusiva de novo slug da própria instituição (sem remover outros, permitindo deduplicação de legados)
         (
-          newSlugs.size() == oldSlugs.size() + 1 &&
           newSlugs.removeAll(oldSlugs).size() == 1 &&
           oldSlugs.removeAll(newSlugs).size() == 0 &&
           isValidPublicSlugId(newSlugs.removeAll(oldSlugs)[0]) &&
@@ -1188,7 +1203,6 @@ service cloud.firestore {
         ) ||
         // Despublicação atómica exclusiva de slug existente da própria instituição
         (
-          oldSlugs.size() == newSlugs.size() + 1 &&
           newSlugs.removeAll(oldSlugs).size() == 0 &&
           oldSlugs.removeAll(newSlugs).size() == 1 &&
           isValidPublicSlugId(oldSlugs.removeAll(newSlugs)[0]) &&

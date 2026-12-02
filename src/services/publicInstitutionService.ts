@@ -1160,12 +1160,13 @@ export async function executePublishPublicInstitutionTransaction(
       existingArr.length !== nextSlugs.length ||
       nextSlugs.some((s, idx) => s !== existingArr[idx]);
   } else {
-    const alreadyInIndex = indexSnap.exists() && existingArr.includes(slug);
+    const dedupExisting = Array.from(new Set(existingArr.filter((s) => s.trim().length > 0)));
+    const alreadyInIndex = indexSnap.exists() && dedupExisting.includes(slug);
     if (alreadyInIndex) {
-      nextSlugs = existingArr;
+      nextSlugs = dedupExisting;
       shouldWriteIndex = false;
     } else {
-      nextSlugs = [...existingArr, slug];
+      nextSlugs = [...dedupExisting, slug];
       shouldWriteIndex = true;
     }
   }
@@ -1400,6 +1401,60 @@ export function getClientDirectWriteOverflowReasons(publicData: PublicInstitutio
   return reasons;
 }
 
+function sanitizePublicInstitutionForClientDirectWrite(publicData: PublicInstitution): PublicInstitution {
+  const cfg = publicData.onlineRegistrationConfig;
+  const sortedCourses = Array.isArray(cfg?.coursesConfig)
+    ? [...cfg.coursesConfig]
+        .sort((a, b) => Number(b.active !== false) - Number(a.active !== false))
+        .slice(0, 20)
+        .map((c) => ({
+          ...c,
+          requirements: Array.isArray(c.requirements) ? c.requirements.slice(0, 5) : [],
+          regimes: (Array.isArray(c.regimes)
+            ? c.regimes.slice(0, 6)
+            : ['Laboral', 'Pós-Laboral']) as OnlineCourseConfig['regimes'],
+          shifts: Array.isArray(c.shifts) ? c.shifts.slice(0, 5) : ['Manhã', 'Tarde', 'Noite'],
+          ...(Array.isArray(c.documents) ? { documents: c.documents.slice(0, 5) } : {})
+        }))
+    : [];
+
+  return sanitizeFirestoreData({
+    ...publicData,
+    ...(Array.isArray(publicData.slugAliases) ? { slugAliases: publicData.slugAliases.slice(0, 8) } : {}),
+    ...(Array.isArray(publicData.acceptedChannels) ? { acceptedChannels: publicData.acceptedChannels.slice(0, 6) } : {}),
+    ...(publicData.paymentMethods
+      ? {
+          paymentMethods: {
+            ...publicData.paymentMethods,
+            ...(Array.isArray(publicData.paymentMethods.acceptedChannels)
+              ? { acceptedChannels: publicData.paymentMethods.acceptedChannels.slice(0, 6) }
+              : {})
+          }
+        }
+      : {}),
+    ...(Array.isArray(publicData.branches) ? { branches: publicData.branches.slice(0, 6) } : {}),
+    ...(cfg
+      ? {
+          onlineRegistrationConfig: {
+            ...cfg,
+            ...(Array.isArray(cfg.requiredDocuments)
+              ? { requiredDocuments: cfg.requiredDocuments.slice(0, 8) }
+              : {}),
+            ...(Array.isArray(cfg.customQuestions)
+              ? {
+                  customQuestions: cfg.customQuestions.slice(0, 4).map((q) => ({
+                    ...q,
+                    ...(Array.isArray(q.options) ? { options: q.options.slice(0, 5) } : {})
+                  }))
+                }
+              : {}),
+            coursesConfig: sortedCourses
+          }
+        }
+      : {})
+  });
+}
+
 /**
  * Sincroniza metadados estritamente públicos da instituição para `publicInstitutions/{slug}`
  * e actualiza atomicamente `publicInstitutions/_index` via Cloud Function
@@ -1491,30 +1546,33 @@ export async function syncPublicInstitutionMetadata(
 
     if (isFunctionUnavailableOrStale) {
       const overflowReasons = getClientDirectWriteOverflowReasons(publicData);
-      if (overflowReasons.length === 0) {
-        try {
-          await runTransaction(db, async (transaction) => {
-            await executePublishPublicInstitutionTransaction(
-              createFirestoreTxAdapter(transaction),
-              {
-                slug,
-                institutionId: inst.id,
-                publicData,
-                isSuperAdmin: authCheck.isSuperAdmin
-              }
-            );
-          });
-          return { status: 'success', slug };
-        } catch (txErr: any) {
-          const txCode = txErr?.code ? `${txErr.code}: ` : '';
-          const txMessage = txErr?.message || String(txErr || 'Erro ao publicar portal institucional.');
-          console.error(`[PublicInstitutionService] Erro na transacção directa publicInstitutions/${slug}:`, txErr);
-          return {
-            status: 'error',
-            slug,
-            error: `${txCode}${txMessage}`
-          };
-        }
+      const clientSafePayload =
+        overflowReasons.length === 0
+          ? publicData
+          : sanitizePublicInstitutionForClientDirectWrite(publicData);
+
+      try {
+        await runTransaction(db, async (transaction) => {
+          await executePublishPublicInstitutionTransaction(
+            createFirestoreTxAdapter(transaction),
+            {
+              slug,
+              institutionId: inst.id,
+              publicData: clientSafePayload,
+              isSuperAdmin: authCheck.isSuperAdmin
+            }
+          );
+        });
+        return { status: 'success', slug };
+      } catch (txErr: any) {
+        const txCode = txErr?.code ? `${txErr.code}: ` : '';
+        const txMessage = txErr?.message || String(txErr || 'Erro ao publicar portal institucional.');
+        console.error(`[PublicInstitutionService] Erro na transacção directa publicInstitutions/${slug}:`, txErr);
+        return {
+          status: 'error',
+          slug,
+          error: `${txCode}${txMessage}`
+        };
       }
     }
 

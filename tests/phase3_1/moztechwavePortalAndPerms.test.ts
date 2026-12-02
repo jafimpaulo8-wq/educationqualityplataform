@@ -263,7 +263,7 @@ async function runTests() {
     assert.equal(store.publicDocs.get('moztechwave')?.onlineRegistrationConfig?.coursesConfig?.length, 15);
   });
 
-  // 4. Secretaria da Moztechwave COM permissão explícita é autorizada
+  // 4. Secretaria da Moztechwave COM permissão explícita é autorizada (incluindo variante exibida "Secretaria Académica")
   await check('4. Secretaria de inst-1 com permissões explícitas é autorizada em RBAC e portal público', () => {
     assert.ok(ROLE_DEFINITIONS.SECRETARIA.permissions.includes('cursos.create'));
     assert.ok(ROLE_DEFINITIONS.SECRETARIA.permissions.includes('cursos.edit'));
@@ -280,7 +280,20 @@ async function runTests() {
       'inst-1'
     );
     assert.equal(secAuthorized.allowed, true);
+
+    const secDisplayAuthorized = canUserManagePublicPortalProfile(
+      {
+        role: 'Secretaria Académica',
+        institutionId: 'inst-1',
+        status: 'Ativo'
+      },
+      false,
+      'inst-1'
+    );
+    assert.equal(secDisplayAuthorized.allowed, true);
     assert.equal(toCanonicalRole('secretaria'), 'SECRETARIA');
+    assert.equal(toCanonicalRole('Secretaria Académica'), 'SECRETARIA');
+    assert.equal(toCanonicalRole('Diretor Geral'), 'DIRETOR');
   });
 
   // 5. Secretaria activa (mesmo sem lista permissions) e Diretor são autorizados; suspensos e outros perfis são bloqueados
@@ -299,7 +312,7 @@ async function runTests() {
     const diretorViaRoles = canUserManagePublicPortalProfile(
       {
         role: 'PROFESSOR',
-        roles: ['DIRETOR'],
+        roles: ['Diretor Geral'],
         institutionId: 'inst-1',
         status: 'Ativo'
       },

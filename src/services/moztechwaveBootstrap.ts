@@ -37,9 +37,17 @@ export interface MoztechwaveSeedResult {
 }
 
 function mergeOnlineCourses(existingCourses?: OnlineCourseConfig[]): OnlineCourseConfig[] {
+  const clampCourse = (item: OnlineCourseConfig): OnlineCourseConfig => ({
+    ...item,
+    requirements: Array.isArray(item.requirements) ? item.requirements.slice(0, 5) : [],
+    regimes: Array.isArray(item.regimes) ? item.regimes.slice(0, 6) : ['Laboral', 'Pós-Laboral'],
+    shifts: Array.isArray(item.shifts) ? item.shifts.slice(0, 5) : ['Manhã', 'Tarde', 'Noite'],
+    ...(Array.isArray(item.documents) ? { documents: item.documents.slice(0, 5) } : {})
+  });
+
   const byId = new Map<string, OnlineCourseConfig>();
   for (const c of MOZTECHWAVE_ONLINE_COURSES) {
-    byId.set(c.courseId, { ...c });
+    byId.set(c.courseId, clampCourse(c));
   }
   if (Array.isArray(existingCourses)) {
     for (const c of existingCourses) {
@@ -56,7 +64,7 @@ function mergeOnlineCourses(existingCourses?: OnlineCourseConfig[]): OnlineCours
           filledVacancies: safeFilled
         });
       } else if (byId.size < 20) {
-        byId.set(c.courseId, c);
+        byId.set(c.courseId, clampCourse(c));
       }
     }
   }
@@ -186,23 +194,69 @@ export async function seedMoztechwaveCoursesAndVacancies(
   const isSecretaria = actorRoles.includes('SECRETARIA');
 
   let existingInst: Institution | null = options?.currentInstitution || null;
+  let existingInstExistsInFirestore = false;
   try {
     const snap = await getDoc(doc(db, 'institutions', MOZTECHWAVE_INSTITUTION_ID));
     if (snap.exists()) {
       existingInst = { ...(snap.data() as Institution), id: snap.id };
-    } else {
-      existingInst = null;
+      existingInstExistsInFirestore = true;
     }
   } catch (err) {
     console.warn('[MoztechwaveBootstrap] Leitura de institutions/inst-1 ignorada:', err);
   }
 
-  const instModel = buildMoztechwaveInstitutionModel(existingInst);
+  // Preservar cursos já existentes em /courses (ex.: novos cursos criados pela Secretaria/Direção)
+  let firestoreCourses: Course[] = [];
+  try {
+    firestoreCourses = await getCoursesByInstitution(MOZTECHWAVE_INSTITUTION_ID);
+  } catch {
+    firestoreCourses = [];
+  }
+
+  const extraOnlineFromCourses: OnlineCourseConfig[] = firestoreCourses
+    .filter((c) => c.status !== 'Suspenso' && c.status !== 'Em Planejamento')
+    .map((c) => ({
+      courseId: c.id,
+      courseName: c.name,
+      category: c.category || 'Geral',
+      active: true,
+      price: c.registrationFee ?? 1500,
+      monthlyFee: c.monthlyFee ?? c.feeMonthly ?? 1500,
+      duration: c.duration || '6 Meses',
+      requirements: (Array.isArray(c.requirements) ? c.requirements : []).slice(0, 5),
+      vacancies: c.totalVacancies ?? 30,
+      filledVacancies: c.filledVacancies ?? 0,
+      regimes:
+        c.modality === 'Online EAD'
+          ? ['Online EAD']
+          : c.modality === 'Híbrido'
+          ? ['Híbrido', 'Laboral']
+          : ['Laboral', 'Pós-Laboral'],
+      shifts: ['Manhã', 'Tarde', 'Noite']
+    }));
+
+  const instSeedBase: Institution | null = existingInst
+    ? {
+        ...existingInst,
+        onlineRegistrationConfig: {
+          ...DEFAULT_ONLINE_REGISTRATION_CONFIG,
+          ...(existingInst.onlineRegistrationConfig || {}),
+          coursesConfig: [
+            ...(Array.isArray(existingInst.onlineRegistrationConfig?.coursesConfig)
+              ? existingInst.onlineRegistrationConfig!.coursesConfig
+              : []),
+            ...extraOnlineFromCourses
+          ]
+        }
+      }
+    : null;
+
+  const instModel = buildMoztechwaveInstitutionModel(instSeedBase);
 
   // 1. Garantir documento privado institutions/inst-1 com slug e onlineRegistrationConfig atualizados
   try {
     const instRef = doc(db, 'institutions', MOZTECHWAVE_INSTITUTION_ID);
-    if (!existingInst && isInstAdmin) {
+    if (!existingInstExistsInFirestore && isInstAdmin) {
       await setDoc(
         instRef,
         sanitizeFirestoreData({
@@ -211,7 +265,7 @@ export async function seedMoztechwaveCoursesAndVacancies(
         }),
         { merge: true }
       );
-    } else if (existingInst && isInstAdmin) {
+    } else if (existingInstExistsInFirestore && isInstAdmin) {
       await setDoc(
         instRef,
         sanitizeFirestoreData({
@@ -225,7 +279,7 @@ export async function seedMoztechwaveCoursesAndVacancies(
         }),
         { merge: true }
       );
-    } else if (existingInst && isSecretaria) {
+    } else if (existingInstExistsInFirestore && isSecretaria) {
       await setDoc(
         instRef,
         sanitizeFirestoreData({

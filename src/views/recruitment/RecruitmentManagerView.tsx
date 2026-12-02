@@ -52,7 +52,7 @@ import {
   updateJobApplicationStatusAndNotes,
   validateJobVacancyInput
 } from '../../services/jobRecruitmentService';
-import { getPublicJobsUrl } from '../../services/publicInstitutionService';
+import { getPublicJobsUrl, resolveInstitutionSlug } from '../../services/publicInstitutionService';
 import { seedMoztechwaveCoursesAndVacancies } from '../../services/moztechwaveBootstrap';
 
 const CONTRACT_TYPES: JobContractType[] = [
@@ -299,6 +299,7 @@ export const RecruitmentManagerView: React.FC = () => {
     };
   }, [activeInstitution?.id, firebaseUser?.uid, canManageVacancies, canReviewApplications, isRouteRoleAuthorized]);
 
+  const jobsPortalSlug = useMemo(() => resolveInstitutionSlug(activeInstitution), [activeInstitution]);
   const publicJobsUrl = useMemo(() => getPublicJobsUrl(activeInstitution), [activeInstitution]);
 
   const handleCopyPublicLink = () => {
@@ -578,19 +579,38 @@ export const RecruitmentManagerView: React.FC = () => {
             <span>Sincronizar</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleCopyPublicLink}
-            className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${
-              isLight
-                ? 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100'
-                : 'bg-slate-950 border-slate-700 text-slate-200 hover:bg-slate-800'
-            }`}
-            title={publicJobsUrl}
-          >
-            {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />}
-            <span>{copiedLink ? 'Link Copiado!' : 'Link Público de Vagas'}</span>
-          </button>
+          <div className={`inline-flex items-center rounded-xl border overflow-hidden ${
+            isLight
+              ? 'bg-emerald-50 border-emerald-200'
+              : 'bg-emerald-950/40 border-emerald-800/70'
+          }`}>
+            <a
+              href={`/i/${jobsPortalSlug}/vagas`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`px-3.5 py-2.5 text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                isLight
+                  ? 'text-emerald-700 hover:bg-emerald-100'
+                  : 'text-emerald-300 hover:bg-emerald-900/40'
+              }`}
+              title={`Abrir Portal de Vagas Público (/i/${jobsPortalSlug}/vagas)`}
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Portal de Vagas (/i/{jobsPortalSlug}/vagas)</span>
+            </a>
+            <button
+              type="button"
+              onClick={handleCopyPublicLink}
+              className={`px-2.5 py-2.5 border-l text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${
+                isLight
+                  ? 'border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                  : 'border-emerald-800/70 text-emerald-300 hover:bg-emerald-900/40'
+              }`}
+              title={`Copiar link: ${publicJobsUrl}`}
+            >
+              {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            </button>
+          </div>
 
           {canManageVacancies ? (
             <div className="flex flex-wrap items-center gap-2">
