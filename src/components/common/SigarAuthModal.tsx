@@ -23,6 +23,10 @@ import { useApp } from '../../context/AppContext';
 import { UserRole } from '../../types';
 import { soundManager } from '../../utils/audio';
 import { checkIsSuperAdmin, getUserInstitutions } from '../../services/firestoreService';
+import {
+  consumeUserInvitationWithFallback,
+  findPendingInvitationByVerifiedEmail
+} from '../../services/inviteAuthService';
 import { getDefaultRouteForRole } from '../../security/routeSecurity';
 import { CEU_AZUL_INSTITUTION } from '../../data/ceuAzulData';
 import { InstitutionOnboardingQuestionnaire } from '../onboarding/InstitutionOnboardingQuestionnaire';
@@ -44,6 +48,7 @@ export const SigarAuthModal: React.FC<SigarAuthModalProps> = ({
 }) => {
   const {
     loginWithGoogle,
+    refreshAuthSession,
     allInstitutions,
     setActiveInstitution,
     setActiveBranchId,
@@ -169,9 +174,37 @@ export const SigarAuthModal: React.FC<SigarAuthModalProps> = ({
       return;
     }
 
+    let effectiveSnap = userDocSnap;
+
+    // Verificar convite pendente para o e-mail autenticado/verificado ANTES de considerar sem perfil
+    const needsInviteLookup =
+      user.emailVerified === true &&
+      !!user.email &&
+      (!effectiveSnap.exists() ||
+        (!effectiveSnap.data()?.institutionId && user.email !== 'jafimpaulo8@gmail.com'));
+
+    if (needsInviteLookup && user.email) {
+      try {
+        const pending = await findPendingInvitationByVerifiedEmail(user.email);
+        if (pending.invitation && pending.sourceCollection) {
+          await consumeUserInvitationWithFallback({
+            uid: user.uid,
+            email: user.email,
+            emailVerified: true,
+            invite: pending.invitation,
+            sourceCollection: pending.sourceCollection
+          });
+          await refreshAuthSession();
+          effectiveSnap = await getDoc(userDocRef);
+        }
+      } catch (invErr) {
+        console.warn('[SigarAuthModal] Nota ao processar convite pendente no login:', invErr);
+      }
+    }
+
     // 2. Utilizador com perfil existente no Firestore /users/{uid}
-    if (userDocSnap.exists()) {
-      const udata = userDocSnap.data();
+    if (effectiveSnap.exists()) {
+      const udata = effectiveSnap.data();
       const isJafim = user.email === 'jafimpaulo8@gmail.com';
       const rawRoles: UserRole[] =
         Array.isArray(udata.roles) && udata.roles.length > 0

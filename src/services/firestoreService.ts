@@ -13,6 +13,7 @@ import {
   serverTimestamp
 } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType } from './firebase';
+import { fetchAllPublishedPublicInstitutions } from './publicInstitutionService';
 import { sanitizeFirestoreData } from '../utils/registrationConfigUtils';
 import { 
   Institution, 
@@ -175,7 +176,75 @@ export async function getUserInstitutions(
     }
 
     if (allowedIds.size === 0) return [];
-    return deduped.filter(i => allowedIds.has(i.id));
+    const matchedPrivate = deduped.filter(i => allowedIds.has(i.id));
+    if (matchedPrivate.length > 0) {
+      return matchedPrivate;
+    }
+
+    // Perfis não-administrativos (Professor, Porteiro, Aluno, etc.) não lêem a colecção privada /institutions,
+    // mas têm direito ao contexto público sanitizado da sua instituição associada.
+    const fallbackInsts: Institution[] = [];
+    for (const id of allowedIds) {
+      const single = await getInstitutionById(id);
+      if (single) {
+        fallbackInsts.push(single);
+      }
+    }
+    if (fallbackInsts.length > 0) {
+      return fallbackInsts;
+    }
+
+    try {
+      const { institutions: pubList } = await fetchAllPublishedPublicInstitutions();
+      const matchedPublic = pubList
+        .filter((p) => allowedIds.has(p.institutionId))
+        .map(
+          (p) =>
+            ({
+              id: p.institutionId,
+              code: p.code || p.institutionId.toUpperCase(),
+              name: p.name,
+              shortName: p.sigla || p.name,
+              sigla: p.sigla,
+              slug: p.slug,
+              slugAliases: p.slugAliases,
+              type: (p.type as Institution['type']) || 'centro_formacao',
+              nuit: p.nuit || '',
+              licenseNumber: p.licenseNumber || '',
+              representativeName: '',
+              representativeRole: '',
+              phone: p.phone || '',
+              phoneAlt: p.phoneAlt,
+              email: p.email || '',
+              whatsapp: p.whatsapp || '',
+              address: p.address || '',
+              city: p.city || '',
+              province: p.province || 'Maputo Cidade',
+              logoUrl: p.logoUrl,
+              emblemUrl: p.emblemUrl,
+              faviconUrl: p.faviconUrl,
+              slogan: p.slogan,
+              primaryColor: p.primaryColor,
+              accentColor: p.accentColor,
+              branches: p.branches || [],
+              onlineRegistrationConfig: p.onlineRegistrationConfig,
+              plan: 'Enterprise',
+              status: 'Ativa',
+              connectedSystem: 'SIGAR',
+              sivecEnabled: false,
+              totalStudents: 0,
+              totalTeachers: 0,
+              totalCourses: Array.isArray(p.onlineRegistrationConfig?.coursesConfig)
+                ? p.onlineRegistrationConfig.coursesConfig.length
+                : 0,
+              publicPortalPublished: true,
+              createdAt: p.updatedAt || new Date().toISOString()
+            }) as Institution
+        );
+      return matchedPublic;
+    } catch {
+      return [];
+    }
   } catch (error) {
     console.warn('Error fetching user institutions:', error);
     return [];
@@ -631,19 +700,63 @@ export async function getPaymentsByInstitution(institutionId: string): Promise<P
 }
 
 // Applications & Inscrições Online
-export async function getApplicationsByInstitution(institutionId: string, branchId?: string): Promise<RegistrationApplication[]> {
+function toSortableEpochMs(val: any): number {
+  if (!val) return 0;
+  if (typeof val === 'number') return val;
+  if (typeof val?.toMillis === 'function') return val.toMillis();
+  if (typeof val?.seconds === 'number') return val.seconds * 1000;
+  if (val instanceof Date) return val.getTime();
+  if (typeof val === 'string') {
+    const parsed = Date.parse(val);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return 0;
+}
+
+function sortApplicationsNewestFirst(items: RegistrationApplication[]): RegistrationApplication[] {
+  return [...items].sort((a, b) => {
+    const ta = toSortableEpochMs((a as any).submittedAt || a.createdAt);
+    const tb = toSortableEpochMs((b as any).submittedAt || b.createdAt);
+    if (tb !== ta) return tb - ta;
+    return String(b.id || '').localeCompare(String(a.id || ''));
+  });
+}
+
+export async function getApplicationsByInstitution(institutionId: string, _branchId?: string): Promise<RegistrationApplication[]> {
   try {
+    if (!institutionId) return [];
     const colRef = collection(db, COLLECTIONS.APPLICATIONS);
-    let q = query(colRef, where('institutionId', '==', institutionId));
-    if (branchId && branchId !== 'todas') {
-      q = query(colRef, where('institutionId', '==', institutionId), where('branchId', '==', branchId));
-    }
+    const q = query(colRef, where('institutionId', '==', institutionId));
     const snapshot = await getDocs(q);
-    return snapshot.docs.map(d => ({ ...d.data(), id: d.id } as RegistrationApplication));
+    return sortApplicationsNewestFirst(
+      snapshot.docs.map(d => ({ ...d.data(), id: d.id } as RegistrationApplication))
+    );
   } catch (error) {
     console.warn('Firestore getApplicationsByInstitution note:', error);
     return [];
   }
+}
+
+export function subscribeApplicationsByInstitution(
+  institutionId: string,
+  onUpdate: (applications: RegistrationApplication[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  if (!institutionId) return () => {};
+  const colRef = collection(db, COLLECTIONS.APPLICATIONS);
+  return onSnapshot(
+    query(colRef, where('institutionId', '==', institutionId)),
+    (snapshot) => {
+      const items = sortApplicationsNewestFirst(
+        snapshot.docs.map(d => ({ ...d.data(), id: d.id } as RegistrationApplication))
+      );
+      onUpdate(items);
+    },
+    (error) => {
+      console.warn('Firestore subscribeApplicationsByInstitution note:', error);
+      onError?.(error);
+    }
+  );
 }
 
 export async function getApplicationById(applicationId: string): Promise<RegistrationApplication | null> {

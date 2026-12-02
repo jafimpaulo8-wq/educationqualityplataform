@@ -452,6 +452,92 @@ export async function fetchInviteByToken(rawToken: string): Promise<{
   return { invitation: null, sourceCollection: null };
 }
 
+/**
+ * Pesquisa convites pendentes válidos associados a um e-mail autenticado e verificado.
+ * Permite que utilizadores que entrem com Google ou já estejam no sistema sejam encaminhados
+ * directamente para a instituição que os convidou em vez de caírem no auto-cadastro.
+ */
+export async function findPendingInvitationByVerifiedEmail(rawEmail: string): Promise<{
+  invitation: UserInvitation | null;
+  sourceCollection: typeof USER_INVITATIONS_COLLECTION | typeof LEGACY_STUDENT_INVITATIONS_COLLECTION | null;
+}> {
+  const cleanEmail = (rawEmail || '').trim().toLowerCase();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return { invitation: null, sourceCollection: null };
+  }
+
+  try {
+    const q = query(
+      collection(db, USER_INVITATIONS_COLLECTION),
+      where('email', '==', cleanEmail)
+    );
+    const snap = await getDocs(q);
+    const candidates = snap.docs
+      .map((d) => ({ ...(d.data() as UserInvitation), id: d.id, token: (d.data() as UserInvitation).token || d.id }))
+      .filter((inv) => validateInviteActivationState(inv, cleanEmail).valid)
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+    if (candidates.length > 0) {
+      return {
+        invitation: candidates[0],
+        sourceCollection: USER_INVITATIONS_COLLECTION
+      };
+    }
+  } catch (err) {
+    console.warn('[InviteAuth] Nota ao procurar userInvitations por e-mail:', err);
+  }
+
+  try {
+    const qLegacy = query(
+      collection(db, LEGACY_STUDENT_INVITATIONS_COLLECTION),
+      where('studentEmail', '==', cleanEmail)
+    );
+    const snapLegacy = await getDocs(qLegacy);
+    const legacyCandidates = snapLegacy.docs
+      .map((d) => {
+        const l = d.data() as any;
+        const expMs = l.expiresAt ? new Date(l.expiresAt).getTime() : Date.now() + 86400000;
+        const normalized: UserInvitation = {
+          id: d.id,
+          token: l.token || d.id,
+          fullName: l.studentName || 'Aluno Convidado',
+          email: (l.studentEmail || '').toLowerCase(),
+          institutionId: l.institutionId,
+          institutionName: l.institutionName || '',
+          branchId: l.branchId || 'todas',
+          role: 'ALUNO',
+          permissions: ROLE_DEFINITIONS.ALUNO.permissions,
+          linkedEntityType: 'student',
+          linkedEntityId: l.studentId,
+          status: l.revoked ? 'revogado' : l.used ? 'ativado' : 'pendente',
+          used: !!l.used,
+          revoked: !!l.revoked,
+          expiresAt: l.expiresAt || new Date(expMs).toISOString(),
+          expiresAtMs: expMs,
+          createdAt: l.createdAt || new Date().toISOString(),
+          createdByUid: l.createdBy || 'secretaria',
+          createdByRole: 'SECRETARIA',
+          usedAt: l.usedAt,
+          usedByUid: l.usedByUid
+        };
+        return normalized;
+      })
+      .filter((inv) => validateInviteActivationState(inv, cleanEmail).valid)
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+    if (legacyCandidates.length > 0) {
+      return {
+        invitation: legacyCandidates[0],
+        sourceCollection: LEGACY_STUDENT_INVITATIONS_COLLECTION
+      };
+    }
+  } catch (err) {
+    console.warn('[InviteAuth] Nota ao procurar studentInvitations por e-mail:', err);
+  }
+
+  return { invitation: null, sourceCollection: null };
+}
+
 export async function listUserInvitations(institutionId: string, isSuperAdmin = false): Promise<UserInvitation[]> {
   try {
     const ref = collection(db, USER_INVITATIONS_COLLECTION);
@@ -580,6 +666,7 @@ export async function consumeUserInvitationAndProvisionUser(params: {
     email: invite.email.toLowerCase(),
     phone: invite.phone || '',
     institutionId: invite.institutionId,
+    institutionName: invite.institutionName || '',
     institutionIds: [invite.institutionId],
     branchId: invite.branchId || 'todas',
     role: targetRole,

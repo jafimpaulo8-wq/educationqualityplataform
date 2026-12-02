@@ -220,6 +220,7 @@ import {
   getCertificatesByInstitution,
   getPaymentsByInstitution,
   getApplicationsByInstitution,
+  subscribeApplicationsByInstitution,
   saveApplicationToFirestore,
   syncApplicationStatusToSubcollections,
   deleteApplicationFromFirestore,
@@ -239,6 +240,10 @@ import {
   syncPublicInstitutionMetadata,
   unpublishPublicInstitution
 } from '../services/publicInstitutionService';
+import {
+  consumeUserInvitationWithFallback,
+  findPendingInvitationByVerifiedEmail
+} from '../services/inviteAuthService';
 import {
   hasFinancialPermission,
   fetchOwnStudentRecordsForPortal,
@@ -380,6 +385,7 @@ interface AppContextType {
   updateCourse: (courseId: string, updates: Partial<Course>) => Promise<PublicInstitutionSyncResult>;
   deleteCourse: (courseId: string) => Promise<PublicInstitutionSyncResult>;
   refreshInstitutionCourses: (instId?: string) => Promise<Course[]>;
+  syncAllCoursesToOnlinePortal: (instId?: string) => Promise<PublicInstitutionSyncResult>;
   addModuleToCourse: (courseId: string, module: Omit<CourseModule, 'id'>) => CourseModule;
   updateCourseModule: (courseId: string, moduleId: string, updates: Partial<CourseModule>) => void;
   deleteCourseModule: (courseId: string, moduleId: string) => void;
@@ -629,6 +635,7 @@ interface AppContextType {
   // Inscrições Online & Candidatos (Isolados por Instituição & Filial)
   applications: RegistrationApplication[];
   allApplications: RegistrationApplication[];
+  refreshApplications: (instId?: string) => Promise<RegistrationApplication[]>;
   onlineRegistrationConfig: OnlineRegistrationConfig;
   updateOnlineRegistrationConfig: (configUpdates: Partial<OnlineRegistrationConfig>) => Promise<PublicInstitutionSyncResult>;
   addApplication: (newApp: Omit<RegistrationApplication, 'id' | 'code' | 'createdAt'> & Partial<Pick<RegistrationApplication, 'id' | 'code' | 'createdAt'>> & { skipFirestoreSync?: boolean }) => RegistrationApplication;
@@ -1704,7 +1711,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         try {
           setAuthLoadingPhase('carregando_perfil');
           const isSuper = await checkIsSuperAdmin(user.uid);
-          const existing = await getUserProfile(user.uid);
+          let existing = await getUserProfile(user.uid);
+
+          // Se o utilizador já está autenticado com e-mail verificado mas sem instituição atribuída
+          // (ou sem doc /users/{uid}), verificar convite pendente ANTES de abrir o auto-cadastro institucional.
+          const existingNeedsInviteCheck =
+            !isSuper &&
+            user.emailVerified === true &&
+            !!user.email &&
+            (!existing ||
+              !existing.institutionId ||
+              toCanonicalRole(String(existing.role || '')) === 'VISITANTE');
+
+          if (existingNeedsInviteCheck && user.email) {
+            try {
+              const pending = await findPendingInvitationByVerifiedEmail(user.email);
+              if (pending.invitation && pending.sourceCollection) {
+                await consumeUserInvitationWithFallback({
+                  uid: user.uid,
+                  email: user.email,
+                  emailVerified: true,
+                  invite: pending.invitation,
+                  sourceCollection: pending.sourceCollection
+                });
+                try {
+                  await user.getIdToken(true);
+                } catch {
+                  // non-blocking
+                }
+                existing = await getUserProfile(user.uid);
+              }
+            } catch (invErr) {
+              console.warn('[AppContext] Nota ao verificar convite pendente no login:', invErr);
+            }
+          }
 
           // Carrega preferências visuais personalizadas do Firestore (Requisito 8)
           try {
@@ -1890,6 +1930,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 );
                 if (localAuthorizedSeed) {
                   resolvedInsts = deduplicateInstitutions([localAuthorizedSeed, ...resolvedInsts]);
+                } else {
+                  const instLabel = (existing as any)?.institutionName || effectiveInstId;
+                  resolvedInsts = deduplicateInstitutions([
+                    {
+                      id: effectiveInstId,
+                      code: effectiveInstId.toUpperCase().slice(0, 12),
+                      name: instLabel,
+                      type: 'centro_formacao',
+                      nuit: '',
+                      licenseNumber: '',
+                      representativeName: '',
+                      representativeRole: '',
+                      phone: '',
+                      email: '',
+                      province: 'Maputo Cidade',
+                      city: '',
+                      address: '',
+                      plan: 'Enterprise',
+                      status: 'Ativa',
+                      publicPortalPublished: true,
+                      createdAt: new Date().toISOString().split('T')[0],
+                      branches: []
+                    } as Institution,
+                    ...resolvedInsts
+                  ]);
                 }
               }
             }
@@ -2040,7 +2105,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       setFirebaseUser(auth.currentUser || user);
       const isSuper = await checkIsSuperAdmin(user.uid);
-      const existing = await getUserProfile(user.uid);
+      let existing = await getUserProfile(user.uid);
+
+      if (
+        !isSuper &&
+        user.emailVerified === true &&
+        !!user.email &&
+        (!existing || !existing.institutionId || toCanonicalRole(String(existing.role || '')) === 'VISITANTE')
+      ) {
+        try {
+          const pending = await findPendingInvitationByVerifiedEmail(user.email);
+          if (pending.invitation && pending.sourceCollection) {
+            await consumeUserInvitationWithFallback({
+              uid: user.uid,
+              email: user.email,
+              emailVerified: true,
+              invite: pending.invitation,
+              sourceCollection: pending.sourceCollection
+            });
+            existing = await getUserProfile(user.uid);
+          }
+        } catch (invErr) {
+          console.warn('[AppContext] Nota ao verificar convite em refreshAuthSession:', invErr);
+        }
+      }
+
       if (!existing && !isSuper) {
         setUserProfile(null);
         setHasSigarProfile(false);
@@ -2101,6 +2190,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const singleDoc = await getInstitutionById(effectiveInstId);
           if (singleDoc) {
             resolvedInsts = deduplicateInstitutions([singleDoc, ...resolvedInsts]);
+          } else {
+            const instLabel = (existing as any)?.institutionName || effectiveInstId;
+            resolvedInsts = deduplicateInstitutions([
+              {
+                id: effectiveInstId,
+                code: effectiveInstId.toUpperCase().slice(0, 12),
+                name: instLabel,
+                type: 'centro_formacao',
+                nuit: '',
+                licenseNumber: '',
+                representativeName: '',
+                representativeRole: '',
+                phone: '',
+                email: '',
+                province: 'Maputo Cidade',
+                city: '',
+                address: '',
+                plan: 'Enterprise',
+                status: 'Ativa',
+                publicPortalPublished: true,
+                createdAt: new Date().toISOString().split('T')[0],
+                branches: []
+              } as Institution,
+              ...resolvedInsts
+            ]);
           }
         }
       }
@@ -2398,14 +2512,54 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ? allStudioTemplates.filter(tpl => !tpl.institutionId || tpl.institutionId === scopedInstId)
     : [];
 
-  // Candidates & Applications belonging strictly to activeInstitution and activeBranch (if selected)
+  // Candidates & Applications belonging strictly to activeInstitution (and compatible branch / public portal submissions)
   const applications = scopedInstId
     ? allApplications.filter(app => {
         if (app.institutionId !== scopedInstId) return false;
-        if (activeBranchId !== 'todas' && app.branchId && app.branchId !== activeBranchId) return false;
+        if (activeBranchId !== 'todas' && app.branchId && app.branchId !== activeBranchId) {
+          const isPortalDefaultBranch =
+            app.branchId === 'branch-main' ||
+            app.branchId === 'todas' ||
+            !(activeInstitution?.branches || []).some((b) => b.id === app.branchId);
+          if (!isPortalDefaultBranch) return false;
+        }
         return true;
       })
     : [];
+
+  const refreshApplications = async (instId?: string): Promise<RegistrationApplication[]> => {
+    const targetInstId = instId || activeInstitutionIdRef.current || activeInstitution?.id;
+    if (!targetInstId) return [];
+    try {
+      const cloudApps = await getApplicationsByInstitution(targetInstId);
+      setAllApplications(prev => {
+        const otherInstApps = prev.filter(a => a.institutionId !== targetInstId);
+        return [...(cloudApps || []), ...otherInstApps];
+      });
+      return cloudApps || [];
+    } catch (err) {
+      console.warn('[AppContext] Falha ao actualizar candidaturas:', err);
+      return [];
+    }
+  };
+
+  useEffect(() => {
+    if (!firebaseUser?.uid || !scopedInstId) return;
+    const canonical = toCanonicalRole(String(activeRole || ''));
+    const canViewApps =
+      isSuperAdminActive ||
+      ['SUPER_ADMIN', 'ADMIN_INSTITUICAO', 'DIRETOR', 'CEO', 'SECRETARIA'].includes(canonical);
+    if (!canViewApps) return;
+
+    const unsubscribe = subscribeApplicationsByInstitution(scopedInstId, (cloudApps) => {
+      setAllApplications(prev => {
+        const otherInstApps = prev.filter(a => a.institutionId !== scopedInstId);
+        return [...(cloudApps || []), ...otherInstApps];
+      });
+    });
+
+    return () => unsubscribe();
+  }, [firebaseUser?.uid, scopedInstId, activeRole, isSuperAdminActive]);
 
   // Online Registration Configuration for the active institution (strictly isolated, never falls back to CFTPM)
   const onlineRegistrationConfig: OnlineRegistrationConfig = useMemo(() => {
@@ -4347,12 +4501,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const syncCourseWithOnlinePortal = async (
     courseObj: Course | null,
-    deletedCourseId?: string
+    deletedCourseId?: string,
+    forcePublishAll = false,
+    coursesOverride?: Course[]
   ): Promise<PublicInstitutionSyncResult> => {
     const targetInstId = courseObj?.institutionId || activeInstitutionId || activeInstitution?.id;
     const baseInst =
       allInstitutions.find((i) => i.id === targetInstId) ||
-      (activeInstitution?.id ? activeInstitution : null);
+      (activeInstitution?.id === targetInstId ? activeInstitution : activeInstitution?.id ? activeInstitution : null);
     if (!baseInst?.id) {
       return {
         status: 'error',
@@ -4366,51 +4522,63 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (deletedCourseId) {
       nextCoursesConfig = nextCoursesConfig.filter(c => c.courseId !== deletedCourseId);
-    } else if (courseObj) {
-      const isCourseOpen = courseObj.status !== 'Suspenso';
+    }
+
+    const instCoursePool = (coursesOverride ?? allCourses).filter(
+      (c) => c.institutionId === baseInst.id && c.id !== deletedCourseId
+    );
+    const mergedMap = new Map<string, Course>();
+    instCoursePool.forEach((c) => mergedMap.set(c.id, c));
+    if (courseObj && courseObj.id !== deletedCourseId) {
+      mergedMap.set(courseObj.id, courseObj);
+    }
+
+    mergedMap.forEach((c) => {
+      const isCourseOpen = c.status !== 'Suspenso' && c.status !== 'Em Planejamento';
       const defaultRegimes: ('Laboral' | 'Pós-Laboral' | 'Online EAD' | 'Híbrido')[] =
-        courseObj.modality === 'Online EAD'
+        c.modality === 'Online EAD'
           ? ['Online EAD']
-          : courseObj.modality === 'Híbrido'
+          : c.modality === 'Híbrido'
           ? ['Híbrido', 'Laboral']
           : ['Laboral', 'Pós-Laboral'];
 
-      const existingIdx = nextCoursesConfig.findIndex(c => c.courseId === courseObj.id);
+      const existingIdx = nextCoursesConfig.findIndex(item => item.courseId === c.id);
       if (existingIdx >= 0) {
         const prevItem = nextCoursesConfig[existingIdx];
+        const nextActive = !isCourseOpen
+          ? false
+          : forcePublishAll || (courseObj && courseObj.id === c.id)
+          ? true
+          : prevItem.active !== false;
         nextCoursesConfig[existingIdx] = {
           ...prevItem,
-          courseName: courseObj.name,
-          category: courseObj.category || prevItem.category || 'Geral',
-          price: courseObj.registrationFee ?? prevItem.price ?? 1500,
-          monthlyFee: courseObj.monthlyFee ?? courseObj.feeMonthly ?? prevItem.monthlyFee ?? 0,
-          duration: courseObj.duration || prevItem.duration,
-          requirements: courseObj.requirements ?? prevItem.requirements ?? [],
-          vacancies: courseObj.totalVacancies ?? prevItem.vacancies ?? 40,
-          filledVacancies: courseObj.filledVacancies ?? prevItem.filledVacancies ?? 0,
-          active: !isCourseOpen
-            ? false
-            : courseObj.status === 'Inscrições Abertas'
-            ? true
-            : prevItem.active
+          courseName: c.name,
+          category: c.category || prevItem.category || 'Geral',
+          price: c.registrationFee ?? prevItem.price ?? 1500,
+          monthlyFee: c.monthlyFee ?? c.feeMonthly ?? prevItem.monthlyFee ?? 0,
+          duration: c.duration || prevItem.duration,
+          requirements: c.requirements ?? prevItem.requirements ?? [],
+          vacancies: c.totalVacancies ?? prevItem.vacancies ?? 40,
+          filledVacancies: c.filledVacancies ?? prevItem.filledVacancies ?? 0,
+          active: nextActive
         };
-      } else {
+      } else if (isCourseOpen || (courseObj && courseObj.id === c.id)) {
         nextCoursesConfig.push({
-          courseId: courseObj.id,
-          courseName: courseObj.name,
-          category: courseObj.category || 'Geral',
+          courseId: c.id,
+          courseName: c.name,
+          category: c.category || 'Geral',
           active: isCourseOpen,
-          price: courseObj.registrationFee ?? 1500,
-          monthlyFee: courseObj.monthlyFee ?? courseObj.feeMonthly ?? 0,
-          duration: courseObj.duration || '6 Meses',
-          requirements: courseObj.requirements || [],
-          vacancies: courseObj.totalVacancies ?? 40,
-          filledVacancies: courseObj.filledVacancies ?? 0,
+          price: c.registrationFee ?? 1500,
+          monthlyFee: c.monthlyFee ?? c.feeMonthly ?? 0,
+          duration: c.duration || '6 Meses',
+          requirements: c.requirements || [],
+          vacancies: c.totalVacancies ?? 40,
+          filledVacancies: c.filledVacancies ?? 0,
           regimes: defaultRegimes,
           shifts: ['Manhã', 'Tarde', 'Noite']
         });
       }
-    }
+    });
 
     const updatedInst: Institution = {
       ...baseInst,
@@ -4424,7 +4592,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setAllInstitutions(prev =>
-      prev.map(inst => (inst.id === baseInst.id ? updatedInst : inst))
+      prev.some(inst => inst.id === baseInst.id)
+        ? prev.map(inst => (inst.id === baseInst.id ? updatedInst : inst))
+        : [updatedInst, ...prev]
     );
 
     return await persistInstitutionAndPublicState(
@@ -4438,6 +4608,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
       }
     );
+  };
+
+  const syncAllCoursesToOnlinePortal = async (
+    explicitInstId?: string
+  ): Promise<PublicInstitutionSyncResult> => {
+    const targetInstId = explicitInstId || activeInstitutionIdRef.current || activeInstitution?.id;
+    if (!targetInstId) {
+      return {
+        status: 'error',
+        error: 'Nenhuma instituição activa seleccionada para publicar os cursos.'
+      };
+    }
+
+    let instCourses = allCourses.filter((c) => c.institutionId === targetInstId);
+    try {
+      const cloudCourses = await getCoursesByInstitution(targetInstId);
+      if (cloudCourses.length > 0) {
+        const merged = new Map<string, Course>();
+        instCourses.forEach((c) => merged.set(c.id, c));
+        cloudCourses.forEach((c) => merged.set(c.id, c));
+        instCourses = Array.from(merged.values());
+        setAllCourses((prev) => {
+          const otherInstCourses = prev.filter((c) => c.institutionId !== targetInstId);
+          return [...instCourses, ...otherInstCourses];
+        });
+      }
+    } catch (err) {
+      console.warn('[AppContext] Aviso ao ler cursos do Firestore para publicação:', err);
+    }
+
+    return await syncCourseWithOnlinePortal(null, undefined, true, instCourses);
   };
 
   const addCourse = async (
@@ -9444,6 +9645,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateCourse,
         deleteCourse,
         refreshInstitutionCourses,
+        syncAllCoursesToOnlinePortal,
         addModuleToCourse,
         updateCourseModule,
         deleteCourseModule,
@@ -9602,6 +9804,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         openWhatsAppMessage,
         applications,
         allApplications,
+        refreshApplications,
         onlineRegistrationConfig,
         updateOnlineRegistrationConfig,
         addApplication,

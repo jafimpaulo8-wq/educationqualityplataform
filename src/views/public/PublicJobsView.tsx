@@ -33,6 +33,7 @@ import {
   PublicInstitution
 } from '../../types';
 import {
+  buildPublicInstitutionFromModel,
   extractSlugFromLocation,
   normalizeSlug,
   resolveInstitutionSlug,
@@ -44,7 +45,8 @@ import {
   listAllPublishedJobVacancies,
   lookupJobApplicationByToken,
   readFileAsValidatedAttachment,
-  submitPublicJobApplication
+  submitPublicJobApplication,
+  subscribePublishedJobVacancies
 } from '../../services/jobRecruitmentService';
 import { PORTAL_BACKDROPS } from '../../assets/institutionalMedia';
 
@@ -59,19 +61,32 @@ const STATUS_BADGE: Record<JobApplicationStatus, string> = {
 };
 
 export const PublicJobsView: React.FC = () => {
-  const { allInstitutions, navigate, routeParams, themeMode } = useApp();
+  const { allInstitutions, firebaseUser, navigate, routeParams, themeMode } = useApp();
   const { success: toastSuccess, error: toastError } = useToast();
 
   const isLight = themeMode === 'branco';
   const [activeTab, setActiveTab] = useState<'vagas' | 'acompanhar'>('vagas');
 
-  // Detectar slug institucional opcional (/i/<slug>/vagas)
+  // Detectar slug institucional opcional (/i/<slug>/vagas) sincronizado dinamicamente
   const routeParamSlug = normalizeSlug(String(routeParams?.inst || ''));
-  const browserSlug =
+  const readBrowserSlug = () =>
     typeof window !== 'undefined'
       ? extractSlugFromLocation(window.location.pathname, window.location.hash, window.location.search)
       : '';
-  const urlSlug = browserSlug || routeParamSlug;
+  const [urlSlug, setUrlSlug] = useState<string>(() => readBrowserSlug() || routeParamSlug);
+
+  useEffect(() => {
+    const syncSlug = () => {
+      setUrlSlug(readBrowserSlug() || routeParamSlug);
+    };
+    syncSlug();
+    window.addEventListener('hashchange', syncSlug);
+    window.addEventListener('popstate', syncSlug);
+    return () => {
+      window.removeEventListener('hashchange', syncSlug);
+      window.removeEventListener('popstate', syncSlug);
+    };
+  }, [routeParamSlug]);
 
   const [scopedInstitution, setScopedInstitution] = useState<PublicInstitution | null>(null);
   const [slugNotFound, setSlugNotFound] = useState(false);
@@ -111,6 +126,64 @@ export const PublicJobsView: React.FC = () => {
   const [lookupAttempted, setLookupAttempted] = useState(false);
   const [trackingResult, setTrackingResult] = useState<JobApplicationTracking | null>(null);
 
+  const resolveScopedInstitutionForJobs = async (slug: string): Promise<PublicInstitution | null> => {
+    const strictResolved = await resolvePublicInstitutionBySlug(slug, allInstitutions);
+    if (strictResolved) return strictResolved;
+
+    // Fallback seguro: caso a instituição já tenha vagas publicadas mesmo antes de publicar o portal de cursos
+    const allPublished = await listAllPublishedJobVacancies();
+    const matchedVac = allPublished.find((v) => {
+      const candidates = [
+        v.institutionSlug,
+        v.institutionId,
+        v.institutionName
+      ]
+        .map((x) => normalizeSlug(String(x || '')))
+        .filter(Boolean);
+      return candidates.includes(slug);
+    });
+    if (matchedVac) {
+      return buildPublicInstitutionFromModel({
+        id: matchedVac.institutionId,
+        name: matchedVac.institutionName || slug,
+        code: matchedVac.institutionSlug || slug,
+        type: 'centro_formacao',
+        phone: '',
+        email: '',
+        address: '',
+        city: matchedVac.location || '',
+        province: '',
+        logoUrl: matchedVac.institutionLogoUrl || '',
+        slug: normalizeSlug(matchedVac.institutionSlug || slug) || slug
+      } as Institution);
+    }
+
+    // Caso o utilizador esteja autenticado na instituição e esta ainda não tenha vagas nem portal de cursos publicado
+    if (firebaseUser && Array.isArray(allInstitutions) && allInstitutions.length > 0) {
+      const localMatch = allInstitutions.find((inst) => {
+        if (!inst?.id) return false;
+        const st = String(inst.status || '').trim().toLowerCase();
+        if (st === 'suspensa' || st === 'inativa') return false;
+        const candidates = [
+          inst.slug,
+          inst.name,
+          inst.code,
+          inst.sigla,
+          inst.id,
+          ...(inst.slugAliases || [])
+        ]
+          .map((x) => normalizeSlug(String(x || '')))
+          .filter(Boolean);
+        return candidates.includes(slug);
+      });
+      if (localMatch) {
+        return buildPublicInstitutionFromModel(localMatch);
+      }
+    }
+
+    return null;
+  };
+
   const loadPublicVacancies = async (cancelledCheck?: () => boolean) => {
     setIsLoading(true);
     setSlugNotFound(false);
@@ -118,7 +191,7 @@ export const PublicJobsView: React.FC = () => {
 
     try {
       if (urlSlug) {
-        const resolved = await resolvePublicInstitutionBySlug(urlSlug, allInstitutions);
+        const resolved = await resolveScopedInstitutionForJobs(urlSlug);
         if (cancelledCheck?.()) return;
         if (!resolved) {
           setScopedInstitution(null);
@@ -155,11 +228,78 @@ export const PublicJobsView: React.FC = () => {
 
   useEffect(() => {
     let cancelled = false;
-    void loadPublicVacancies(() => cancelled);
+    let unsubVacancies: (() => void) | null = null;
+
+    const run = async () => {
+      setIsLoading(true);
+      setSlugNotFound(false);
+      setLoadError(null);
+
+      try {
+        if (!urlSlug) {
+          setScopedInstitution(null);
+          unsubVacancies = subscribePublishedJobVacancies(
+            undefined,
+            (list) => {
+              if (cancelled) return;
+              setVacancies(list);
+              setLoadError(null);
+              setIsLoading(false);
+            },
+            (err) => {
+              if (cancelled) return;
+              setLoadError(
+                formatRecruitmentErrorMessage(err, 'Não foi possível consultar as vagas publicadas neste momento.')
+              );
+              setIsLoading(false);
+            }
+          );
+          return;
+        }
+
+        const resolved = await resolveScopedInstitutionForJobs(urlSlug);
+        if (cancelled) return;
+        if (!resolved) {
+          setScopedInstitution(null);
+          setSlugNotFound(true);
+          setVacancies([]);
+          setIsLoading(false);
+          return;
+        }
+        setScopedInstitution(resolved);
+        unsubVacancies = subscribePublishedJobVacancies(
+          resolved.institutionId,
+          (list) => {
+            if (cancelled) return;
+            setVacancies(list);
+            setLoadError(null);
+            setIsLoading(false);
+          },
+          (err) => {
+            if (cancelled) return;
+            setLoadError(
+              formatRecruitmentErrorMessage(err, 'Não foi possível consultar as vagas publicadas neste momento.')
+            );
+            setIsLoading(false);
+          }
+        );
+      } catch (err: any) {
+        if (!cancelled) {
+          setVacancies([]);
+          setLoadError(
+            formatRecruitmentErrorMessage(err, 'Não foi possível consultar as vagas publicadas neste momento.')
+          );
+          setIsLoading(false);
+        }
+      }
+    };
+
+    void run();
     return () => {
       cancelled = true;
+      unsubVacancies?.();
     };
-  }, [urlSlug, allInstitutions]);
+  }, [urlSlug, allInstitutions, firebaseUser]);
 
   const institutionOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -378,10 +518,10 @@ export const PublicJobsView: React.FC = () => {
                     })
                   })
                 }
-                className="hidden sm:flex px-3 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-xs font-bold items-center gap-1 cursor-pointer"
+                className="flex px-3 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-xs font-bold items-center gap-1 cursor-pointer"
               >
                 <GraduationCap className="w-3.5 h-3.5" />
-                Cursos
+                <span>Cursos</span>
               </button>
             )}
             <button

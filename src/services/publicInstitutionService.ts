@@ -1765,6 +1765,34 @@ export async function fetchPublishedPublicInstitutionStrict(
   }
 }
 
+export async function fetchAllPublishedPublicInstitutions(): Promise<{
+  institutions: PublicInstitution[];
+  error?: string;
+}> {
+  const indexRes = await fetchPublicInstitutionsIndex();
+  if (indexRes.error) {
+    return { institutions: [], error: indexRes.error };
+  }
+  if (!indexRes.slugs.length) {
+    return { institutions: [] };
+  }
+  const results = await Promise.all(
+    indexRes.slugs.map((s) => fetchPublishedPublicInstitutionStrict(s))
+  );
+  const map = new Map<string, PublicInstitution>();
+  let firstError: string | undefined;
+  for (const res of results) {
+    if (res.error && !firstError) firstError = res.error;
+    if (res.institution && res.institution.institutionId && !map.has(res.institution.institutionId)) {
+      map.set(res.institution.institutionId, res.institution);
+    }
+  }
+  return {
+    institutions: Array.from(map.values()),
+    ...(firstError ? { error: firstError } : {})
+  };
+}
+
 function matchesPublicInstitutionAlias(inst: PublicInstitution, slug: string): boolean {
   if (normalizeSlug(inst.slug || '') === slug) return true;
   if (Array.isArray(inst.slugAliases) && inst.slugAliases.some((a) => normalizeSlug(a) === slug)) {

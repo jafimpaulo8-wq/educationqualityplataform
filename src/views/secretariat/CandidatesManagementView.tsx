@@ -93,11 +93,13 @@ export const CandidatesManagementView: React.FC = () => {
     rejectApplication,
     convertCandidateToStudent,
     updateApplication,
+    refreshApplications,
     navigate,
     openWhatsAppMessage
   } = useApp();
 
   const { success, error: toastError, info } = useToast();
+  const [isRefreshingApps, setIsRefreshingApps] = useState(false);
 
   // Active View Tab: 'candidatos' | 'configuracao' | 'estatisticas'
   const [activeTab, setActiveTab] = useState<'candidatos' | 'configuracao'>('candidatos');
@@ -848,6 +850,27 @@ export const CandidatesManagementView: React.FC = () => {
 
         {/* Action Controls & Navigation */}
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={async () => {
+              if (isRefreshingApps) return;
+              setIsRefreshingApps(true);
+              try {
+                const updated = await refreshApplications(activeInstitution.id);
+                soundManager.playClick();
+                info('Candidaturas Sincronizadas', `${updated.length} inscrição(ões) carregada(s) em tempo real.`);
+              } finally {
+                setIsRefreshingApps(false);
+              }
+            }}
+            disabled={isRefreshingApps}
+            className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-xs font-semibold text-slate-200 hover:text-white flex items-center gap-1.5 transition-all cursor-pointer shadow-sm disabled:opacity-50"
+            title="Forçar sincronização de novas inscrições do portal"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-emerald-400 ${isRefreshingApps ? 'animate-spin' : ''}`} />
+            <span>{isRefreshingApps ? 'Sincronizando...' : 'Sincronizar'}</span>
+          </button>
+
           <button
             onClick={handleExportCandidatesCsv}
             disabled={isExporting || filteredCandidates.length === 0}

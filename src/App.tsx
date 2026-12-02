@@ -105,7 +105,7 @@ import { SigarOnboardingTour } from './components/onboarding/SigarOnboardingTour
 import { InstitutionOnboardingQuestionnaire } from './components/onboarding/InstitutionOnboardingQuestionnaire';
 import { CertificateIssueTabView } from './views/academic/CertificateIssueTabView';
 import { AccessDeniedView } from './components/security/AccessDeniedView';
-import { isRouteAllowed } from './security/routeSecurity';
+import { isRouteAllowed, getDefaultRouteForRole } from './security/routeSecurity';
 import { isPublicJobsPath, isPublicRegistrationPath } from './services/publicInstitutionService';
 import { Loader2, Sparkles, Lock, ArrowLeft, LogOut } from 'lucide-react';
 
@@ -231,11 +231,11 @@ const MainAppContent: React.FC = () => {
   if (isActivateUrl || currentRoute === 'ativar_conta') {
     return (
       <AtivarContaView 
-        onActivated={() => {
+        onActivated={(activatedRole) => {
           if (typeof window !== 'undefined' && window.location.pathname.startsWith('/ativar-conta')) {
             window.history.pushState(null, '', '/');
           }
-          navigate('portal_aluno');
+          navigate(activatedRole ? getDefaultRouteForRole(activatedRole) : 'centro_dashboard');
         }} 
       />
     );
@@ -529,7 +529,13 @@ const MainAppContent: React.FC = () => {
       case 'inscricao_publica':
         return <PublicRegistrationView />;
       case 'ativar_conta':
-        return <AtivarContaView onActivated={() => navigate('portal_aluno')} />;
+        return (
+          <AtivarContaView
+            onActivated={(activatedRole) =>
+              navigate(activatedRole ? getDefaultRouteForRole(activatedRole) : 'centro_dashboard')
+            }
+          />
+        );
       case 'inscricao_privada':
         return <PrivateRegistrationView />;
       case 'configuracoes_instituicao':

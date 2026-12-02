@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  onSnapshot,
   query,
   setDoc,
   updateDoc,
@@ -466,6 +467,170 @@ export async function listAllPublishedJobVacancies(institutionIdFilter?: string)
   }
 }
 
+async function computeJobDedupHash(institutionId: string, vacancyId: string, email: string): Promise<string> {
+  const normalized = `${institutionId.trim()}|${vacancyId.trim()}|${email.trim().toLowerCase()}`;
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const encoded = new TextEncoder().encode(normalized);
+      const buf = await crypto.subtle.digest('SHA-256', encoded);
+      return Array.from(new Uint8Array(buf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('')
+        .slice(0, 48);
+    }
+  } catch {
+    // Fallback determinístico abaixo
+  }
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < normalized.length; i++) {
+    const ch = normalized.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ ch, 0x85ebca6b) >>> 0;
+  }
+  return `dedup-${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+}
+
+function isJobCallableUnavailableError(err: unknown): boolean {
+  const code = String((err as any)?.code || '').toLowerCase();
+  const msg = String((err as any)?.message || '').toLowerCase();
+  return (
+    code.includes('not-found') ||
+    code.includes('unavailable') ||
+    code.includes('internal') ||
+    code.includes('deadline-exceeded') ||
+    code.includes('unimplemented') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('networkerror') ||
+    msg.includes('cors') ||
+    msg.includes('not-found') ||
+    msg.includes('unavailable')
+  );
+}
+
+async function submitPublicJobApplicationDirectFirestore(
+  vacancy: JobVacancy,
+  input: JobApplicationFormInput
+): Promise<{ application: JobApplication; trackingToken: string }> {
+  const instId = (vacancy.institutionId || '').trim();
+  const vacancyId = (vacancy.id || '').trim();
+  if (!instId || !vacancyId) {
+    throw new Error('Identificador de instituição ou vaga inválido.');
+  }
+
+  // Revalidar vaga publicada directamente no Firestore
+  const vacRef = doc(db, 'institutions', instId, 'jobVacancies', vacancyId);
+  const vacSnap = await getDoc(vacRef);
+  if (!vacSnap.exists()) {
+    throw new Error('A vaga seleccionada já não está disponível.');
+  }
+  const vacData = vacSnap.data() as JobVacancy;
+  if (vacData.status !== 'publicada') {
+    throw new Error('Esta vaga não está aberta para candidaturas públicas no momento.');
+  }
+  if (vacData.deadline) {
+    const today = new Date().toISOString().split('T')[0];
+    if (vacData.deadline < today) {
+      throw new Error('O prazo de candidatura para esta vaga já expirou.');
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const cleanEmail = input.email.trim().toLowerCase();
+  const cleanFullName = input.fullName.trim();
+  const dedupHash = await computeJobDedupHash(instId, vacancyId, cleanEmail);
+  const trackingToken = generateSecureInvitationToken();
+  const applicationId = `jobapp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  const applicationCode = `VAG-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+  const application: JobApplication = sanitizeFirestoreData({
+    id: applicationId,
+    applicationCode,
+    trackingToken,
+    vacancyId,
+    vacancyTitle: vacData.title || vacancy.title,
+    institutionId: instId,
+    institutionName: vacData.institutionName || vacancy.institutionName || 'Instituição',
+    institutionSlug: vacData.institutionSlug || vacancy.institutionSlug || resolveInstitutionSlug({ id: instId, name: vacData.institutionName || '' }),
+    fullName: cleanFullName,
+    email: cleanEmail,
+    phone: input.phone.trim(),
+    academicLevel: input.academicLevel.trim(),
+    experienceSummary: input.experienceSummary.trim(),
+    coverLetter: input.coverLetter?.trim() || '',
+    attachments: Array.isArray(input.attachments) ? input.attachments : [],
+    status: 'RECEBIDA',
+    statusHistory: [
+      {
+        id: `aud-${Date.now()}`,
+        action: 'SUBMITTED',
+        toStatus: 'RECEBIDA',
+        note: 'Candidatura submetida no Portal Público de Vagas.',
+        actorUid: 'public_candidate',
+        actorName: cleanFullName,
+        actorRole: 'VISITANTE',
+        timestamp: nowIso
+      }
+    ],
+    submittedAt: nowIso,
+    updatedAt: nowIso
+  });
+
+  // Remover campos administrativos proibidos pelas Rules de criação pública
+  delete (application as any).internalNotes;
+  delete (application as any).reviewedBy;
+  delete (application as any).reviewedByUid;
+  delete (application as any).reviewedAt;
+
+  const dedupDoc = sanitizeFirestoreData({
+    institutionId: instId,
+    vacancyId,
+    dedupHash,
+    createdAt: nowIso
+  });
+
+  const trackingDoc: JobApplicationTracking = sanitizeFirestoreData({
+    token: trackingToken,
+    applicationCode,
+    applicationId,
+    vacancyId,
+    vacancyTitle: vacData.title || vacancy.title,
+    institutionId: instId,
+    institutionName: vacData.institutionName || vacancy.institutionName || 'Instituição',
+    maskedCandidateName: maskCandidateName(cleanFullName),
+    status: 'RECEBIDA',
+    publicHistory: [
+      {
+        status: 'RECEBIDA',
+        timestamp: nowIso,
+        summary: 'Candidatura recebida pelo sistema institucional.'
+      }
+    ],
+    submittedAt: nowIso,
+    updatedAt: nowIso
+  });
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'institutions', instId, 'jobApplications', applicationId), application);
+  batch.set(doc(db, 'institutions', instId, 'jobApplicationDedup', dedupHash), dedupDoc);
+  batch.set(doc(db, 'jobApplicationTracking', trackingToken), trackingDoc);
+
+  try {
+    await batch.commit();
+    return { application, trackingToken };
+  } catch (err: any) {
+    const code = String(err?.code || '').toLowerCase();
+    const msg = String(err?.message || '').toLowerCase();
+    if (code.includes('already-exists') || msg.includes('already exists') || code.includes('permission-denied')) {
+      // Se o documento de dedup já existia (allow update: if false), reportar duplicação claramente quando apropriado
+      if (code.includes('already-exists')) {
+        throw new Error('Já existe uma candidatura registada com este e-mail para esta vaga.');
+      }
+    }
+    throw err;
+  }
+}
+
 export async function submitPublicJobApplication(
   vacancy: JobVacancy,
   input: JobApplicationFormInput
@@ -512,6 +677,20 @@ export async function submitPublicJobApplication(
     if (code.includes('resource-exhausted')) {
       throw new Error('Demasiadas submissões em pouco tempo. Aguarde alguns minutos e tente novamente.');
     }
+    if (isJobCallableUnavailableError(err)) {
+      console.warn('[JobRecruitment] Cloud Function indisponível — usando submissão atómica directa via Firestore:', err);
+      try {
+        return await submitPublicJobApplicationDirectFirestore(vacancy, input);
+      } catch (fbErr: any) {
+        const fbCode = String(fbErr?.code || '').toLowerCase();
+        if (fbCode.includes('permission-denied')) {
+          throw new Error(
+            'Já existe uma candidatura com este e-mail para esta vaga ou a vaga deixou de estar publicada.'
+          );
+        }
+        throw fbErr;
+      }
+    }
     handleFirestoreError(
       err,
       OperationType.WRITE,
@@ -538,6 +717,78 @@ export async function listInstitutionJobApplications(
     handleFirestoreError(err, OperationType.LIST, path);
     throw err;
   }
+}
+
+export function subscribeInstitutionJobVacancies(
+  institutionId: string,
+  onUpdate: (vacancies: JobVacancy[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  if (!institutionId) return () => {};
+  const colRef = collection(db, 'institutions', institutionId, 'jobVacancies');
+  return onSnapshot(
+    query(colRef),
+    (snap) => {
+      const items = snap.docs
+        .map((d) => ({ ...(d.data() as JobVacancy), id: d.id }))
+        .sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''));
+      onUpdate(items);
+    },
+    (err) => {
+      console.warn('[JobRecruitment] onSnapshot vagas note:', err);
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeInstitutionJobApplications(
+  institutionId: string,
+  onUpdate: (applications: JobApplication[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  if (!institutionId) return () => {};
+  const colRef = collection(db, 'institutions', institutionId, 'jobApplications');
+  return onSnapshot(
+    query(colRef),
+    (snap) => {
+      const items = snap.docs
+        .map((d) => ({ ...(d.data() as JobApplication), id: d.id }))
+        .sort((a, b) => (b.submittedAt || '').localeCompare(a.submittedAt || ''));
+      onUpdate(items);
+    },
+    (err) => {
+      console.warn('[JobRecruitment] onSnapshot candidaturas de vagas note:', err);
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribePublishedJobVacancies(
+  institutionId: string | undefined,
+  onUpdate: (vacancies: JobVacancy[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const q = institutionId
+    ? query(
+        collection(db, 'institutions', institutionId, 'jobVacancies'),
+        where('status', '==', 'publicada')
+      )
+    : query(collectionGroup(db, 'jobVacancies'), where('status', '==', 'publicada'));
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => ({ ...(d.data() as JobVacancy), id: d.id }))
+        .filter((v) => isVacancyWithinDeadline(v))
+        .sort((a, b) => (b.publishedAt || b.createdAt || '').localeCompare(a.publishedAt || a.createdAt || ''));
+      onUpdate(items);
+    },
+    (err) => {
+      console.warn('[JobRecruitment] onSnapshot vagas publicadas note:', err);
+      onError?.(err);
+    }
+  );
 }
 
 export async function updateJobApplicationStatusAndNotes(

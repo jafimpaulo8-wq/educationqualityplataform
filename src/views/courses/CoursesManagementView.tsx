@@ -35,9 +35,10 @@ import {
   ExternalLink,
   Copy,
   Check,
-  Loader2
+  Loader2,
+  RefreshCw
 } from 'lucide-react';
-import { getPublicRegistrationUrl, normalizeSlug } from '../../services/publicInstitutionService';
+import { getPublicRegistrationUrl, resolveInstitutionSlug } from '../../services/publicInstitutionService';
 import { seedMoztechwaveCoursesAndVacancies } from '../../services/moztechwaveBootstrap';
 import { CourseModal } from './CourseModal';
 import { CourseCurriculumDrawer } from './CourseCurriculumDrawer';
@@ -58,6 +59,7 @@ export const CoursesManagementView: React.FC = () => {
     updateCourse, 
     deleteCourse,
     refreshInstitutionCourses,
+    syncAllCoursesToOnlinePortal,
     addModuleToCourse,
     updateCourseModule,
     deleteCourseModule
@@ -81,11 +83,10 @@ export const CoursesManagementView: React.FC = () => {
   const [courseToDelete, setCourseToDelete] = useState<Course | null>(null);
   const [copiedPortalLink, setCopiedPortalLink] = useState(false);
   const [isSeedingMoztechwave, setIsSeedingMoztechwave] = useState(false);
+  const [isPublishingPortalCourses, setIsPublishingPortalCourses] = useState(false);
   const autoSeedAttemptedRef = useRef(false);
 
-  const portalSlug = normalizeSlug(
-    activeInstitution.slug || activeInstitution.code || activeInstitution.name || activeInstitution.id
-  );
+  const portalSlug = resolveInstitutionSlug(activeInstitution);
   const publicPortalUrl = getPublicRegistrationUrl({ ...activeInstitution, slug: portalSlug });
   const isMoztechwaveInstitution = activeInstitution.id === 'inst-1' || portalSlug === 'moztechwave';
 
@@ -163,7 +164,7 @@ export const CoursesManagementView: React.FC = () => {
         setActiveInstitution(result.institution);
         success(
           'Catálogo Moztechwave Publicado',
-          `15 cursos oficiais e ${result.vacanciesSeeded} vaga(s) publicados para /i/${portalSlug}.`
+          `15 cursos oficiais publicados em /i/${portalSlug} e ${result.vacanciesSeeded} vaga(s) em /i/${portalSlug}/vagas.`
         );
       } else {
         toastError(
@@ -175,6 +176,28 @@ export const CoursesManagementView: React.FC = () => {
       toastError('Erro ao Publicar', err?.message || 'Não foi possível publicar os cursos e o portal.');
     } finally {
       setIsSeedingMoztechwave(false);
+    }
+  };
+
+  const handlePublishCoursesToPortal = async () => {
+    if (isPublishingPortalCourses) return;
+    setIsPublishingPortalCourses(true);
+    try {
+      const res = await syncAllCoursesToOnlinePortal(activeInstitution.id);
+      if (res.status === 'success') {
+        success(
+          'Cursos Publicados no Portal',
+          `Todos os cursos activos da ${activeInstitution.name} foram sincronizados para /i/${portalSlug}.`
+        );
+      } else if (res.status === 'skipped_no_auth') {
+        info('Sessão Necessária', res.reason || 'Autentique-se para publicar os cursos no portal público.');
+      } else {
+        toastError('Erro ao Publicar Cursos', res.error || 'Não foi possível publicar os cursos no portal.');
+      }
+    } catch (err: any) {
+      toastError('Erro ao Publicar Cursos', err?.message || 'Falha na sincronização dos cursos.');
+    } finally {
+      setIsPublishingPortalCourses(false);
     }
   };
 
@@ -365,20 +388,35 @@ export const CoursesManagementView: React.FC = () => {
             </button>
           </div>
 
+          <button
+            type="button"
+            onClick={handlePublishCoursesToPortal}
+            disabled={isPublishingPortalCourses}
+            className="flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-2.5 text-xs font-semibold shadow-2xs transition cursor-pointer disabled:opacity-60"
+            title={`Sincronizar todos os cursos activos desta instituição para /i/${portalSlug}`}
+          >
+            {isPublishingPortalCourses ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
+            <span>{isPublishingPortalCourses ? 'A sincronizar...' : 'Publicar Cursos no Portal'}</span>
+          </button>
+
           {isMoztechwaveInstitution && (
             <button
               type="button"
               onClick={handlePublishMoztechwaveTestData}
               disabled={isSeedingMoztechwave}
               className="flex items-center gap-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30 px-3.5 py-2.5 text-xs font-semibold shadow-2xs transition cursor-pointer disabled:opacity-60"
-              title="Publicar os 15 cursos oficiais com vagas abertas e vagas de emprego em /i/moztechwave"
+              title="Publicar os 15 cursos oficiais da Moztechwave e vagas de emprego nos seus respectivos portais"
             >
               {isSeedingMoztechwave ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <Sparkles className="h-3.5 w-3.5" />
               )}
-              <span>{isSeedingMoztechwave ? 'A publicar...' : 'Publicar Cursos no Portal'}</span>
+              <span>{isSeedingMoztechwave ? 'A publicar...' : 'Carregar Pacote Moztechwave'}</span>
             </button>
           )}
 

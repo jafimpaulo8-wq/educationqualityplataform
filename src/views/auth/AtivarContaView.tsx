@@ -22,7 +22,7 @@ import {
   updateProfile
 } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
-import { auth, db, signInWithGoogle } from '../../services/firebase';
+import { auth, db, signInWithGoogle, signOutUser } from '../../services/firebase';
 import { Institution, UserInvitation } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
@@ -36,11 +36,12 @@ import {
   validatePasswordStrength
 } from '../../services/inviteAuthService';
 import { getInstitutionById } from '../../services/firestoreService';
+import { fetchAllPublishedPublicInstitutions } from '../../services/publicInstitutionService';
 import { getDefaultRouteForRole, getRoleDisplayName } from '../../security/routeSecurity';
 
 interface AtivarContaViewProps {
   initialToken?: string;
-  onActivated?: () => void;
+  onActivated?: (activatedRole?: string) => void;
 }
 
 export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
@@ -67,7 +68,9 @@ export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
   const [awaitingEmailVerification, setAwaitingEmailVerification] = useState(false);
   const [resendingVerification, setResendingVerification] = useState(false);
   const [activatedSuccess, setActivatedSuccess] = useState(false);
+  const [activatedRole, setActivatedRole] = useState<string>('');
   const [resetEmailSent, setResetEmailSent] = useState(false);
+  const [existingAccountPrompt, setExistingAccountPrompt] = useState(false);
 
   useEffect(() => {
     let activeToken = initialToken;
@@ -169,20 +172,78 @@ export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
     setHasSigarProfile(true);
     await refreshAuthSession();
 
-    const instObj =
+    let instObj: Institution | null =
       allInstitutions.find((i) => i.id === serverResult.institutionId) ||
       (await getInstitutionById(serverResult.institutionId).catch(() => null));
-    if (instObj) {
-      setActiveInstitution(instObj);
+
+    if (!instObj) {
+      try {
+        const { institutions: pubList } = await fetchAllPublishedPublicInstitutions();
+        const matchedPub = pubList.find((p) => p.institutionId === serverResult.institutionId);
+        if (matchedPub) {
+          instObj = {
+            id: matchedPub.institutionId,
+            code: matchedPub.code || matchedPub.institutionId.toUpperCase(),
+            name: matchedPub.name,
+            slug: matchedPub.slug,
+            type: (matchedPub.type as Institution['type']) || 'centro_formacao',
+            nuit: matchedPub.nuit || '',
+            licenseNumber: matchedPub.licenseNumber || '',
+            representativeName: '',
+            representativeRole: '',
+            phone: matchedPub.phone || '',
+            email: matchedPub.email || '',
+            province: matchedPub.province || 'Maputo Cidade',
+            city: matchedPub.city || '',
+            address: matchedPub.address || '',
+            plan: 'Enterprise',
+            status: 'Ativa',
+            publicPortalPublished: true,
+            createdAt: matchedPub.updatedAt || new Date().toISOString(),
+            branches: matchedPub.branches || [],
+            onlineRegistrationConfig: matchedPub.onlineRegistrationConfig
+          } as Institution;
+        }
+      } catch {
+        // non-blocking
+      }
     }
-    setActiveRole(serverResult.role || invitation.role);
+
+    if (!instObj) {
+      instObj = {
+        id: serverResult.institutionId,
+        code: serverResult.institutionId.toUpperCase().slice(0, 12),
+        name: resolvedInstitutionName || invitation.institutionName || serverResult.institutionId,
+        type: 'centro_formacao',
+        nuit: '',
+        licenseNumber: '',
+        representativeName: '',
+        representativeRole: '',
+        phone: '',
+        email: '',
+        province: 'Maputo Cidade',
+        city: '',
+        address: '',
+        plan: 'Enterprise',
+        status: 'Ativa',
+        publicPortalPublished: true,
+        createdAt: new Date().toISOString().split('T')[0],
+        branches: []
+      } as Institution;
+    }
+
+    const finalRole = serverResult.role || invitation.role;
+    setActiveInstitution(instObj);
+    setActiveRole(finalRole);
+    setActivatedRole(String(finalRole));
 
     soundManager.playSuccess();
     setAwaitingEmailVerification(false);
+    setExistingAccountPrompt(false);
     setActivatedSuccess(true);
     success(
       'Conta Activada!',
-      `O seu e-mail foi confirmado e o perfil (${getRoleDisplayName(serverResult.role || invitation.role)}) foi activado.`
+      `Bem-vindo(a) à ${instObj.name}! O seu perfil (${getRoleDisplayName(finalRole)}) está activo.`
     );
   };
 
@@ -208,12 +269,20 @@ export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
     if (!invitation) return;
     setIsActivating(true);
     try {
+      const cleanInviteEmail = invitation.email.trim().toLowerCase();
+      const currentEmail = (auth.currentUser?.email || '').trim().toLowerCase();
+      if (auth.currentUser && currentEmail && currentEmail !== cleanInviteEmail) {
+        try {
+          await signOutUser();
+        } catch {
+          // ignore
+        }
+      }
       const user = await signInWithGoogle();
       if (!user) {
         setIsActivating(false);
         return;
       }
-      const cleanInviteEmail = invitation.email.trim().toLowerCase();
       const googleEmail = (user.email || '').trim().toLowerCase();
       if (googleEmail !== cleanInviteEmail) {
         toastError(
@@ -226,6 +295,18 @@ export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
       await finalizeVerifiedActivation();
     } catch (err: any) {
       toastError('Erro com Google', err?.message || 'Não foi possível confirmar com o Google.');
+    } finally {
+      setIsActivating(false);
+    }
+  };
+
+  const handleActivateAlreadySignedIn = async () => {
+    if (!invitation) return;
+    setIsActivating(true);
+    try {
+      await finalizeVerifiedActivation();
+    } catch (err: any) {
+      toastError('Erro ao Vincular Conta', err?.message || 'Não foi possível vincular esta conta ao convite.');
     } finally {
       setIsActivating(false);
     }
@@ -246,10 +327,20 @@ export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
     }
 
     setIsActivating(true);
+    setExistingAccountPrompt(false);
     soundManager.playClick();
 
     try {
       const cleanEmail = invitation.email.trim().toLowerCase();
+      const currentSignedInEmail = (auth.currentUser?.email || '').trim().toLowerCase();
+
+      // Se o utilizador convidado já está autenticado nesta sessão com e-mail verificado idêntico,
+      // vincula directamente sem colidir com auth/email-already-in-use
+      if (auth.currentUser && currentSignedInEmail === cleanEmail && auth.currentUser.emailVerified) {
+        await finalizeVerifiedActivation();
+        return;
+      }
+
       let userCredential;
       try {
         userCredential = await createUserWithEmailAndPassword(auth, cleanEmail, password);
@@ -258,9 +349,10 @@ export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
           try {
             userCredential = await signInWithEmailAndPassword(auth, cleanEmail, password);
           } catch {
+            setExistingAccountPrompt(true);
             toastError(
-              'Conta Já Existente',
-              'Este e-mail já possui uma palavra-passe no sistema. Se não se lembra, utilize "Recuperar Palavra-passe" abaixo.'
+              'Conta Já Existe no Sistema',
+              `O e-mail ${cleanEmail} já possui conta no sistema. Entre com Google ou use "Recuperar Palavra-passe" para concluir o vínculo.`
             );
             setIsActivating(false);
             return;
@@ -341,8 +433,13 @@ export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
     if (typeof window !== 'undefined') {
       window.history.replaceState(null, '', '/');
     }
-    if (invitation?.role) {
-      navigate(getDefaultRouteForRole(invitation.role));
+    const targetRole = activatedRole || invitation?.role;
+    if (targetRole) {
+      const destRoute = getDefaultRouteForRole(targetRole);
+      navigate(destRoute);
+      if (onActivated) {
+        onActivated(String(targetRole));
+      }
     } else if (onActivated) {
       onActivated();
     } else {
@@ -588,6 +685,71 @@ export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
               </div>
             </div>
 
+            {/* Caso o utilizador convidado já tenha sessão iniciada com o mesmo e-mail verificado */}
+            {auth.currentUser &&
+              (auth.currentUser.email || '').trim().toLowerCase() === invitation.email.trim().toLowerCase() &&
+              auth.currentUser.emailVerified && (
+                <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-2.5">
+                  <p className="text-xs text-emerald-200 leading-relaxed">
+                    A sua conta <strong className="text-white">{invitation.email}</strong> já está autenticada no sistema.
+                    Clique abaixo para vincular directamente à{' '}
+                    <strong className="text-emerald-300">{resolvedInstitutionName || invitation.institutionId}</strong>:
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleActivateAlreadySignedIn}
+                    disabled={isActivating}
+                    className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Vincular &amp; Entrar na {resolvedInstitutionName || 'Instituição'}</span>
+                  </button>
+                </div>
+              )}
+
+            {/* Sessão actual diferente na mesma janela */}
+            {auth.currentUser &&
+              (auth.currentUser.email || '').trim().toLowerCase() !== invitation.email.trim().toLowerCase() && (
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200 leading-relaxed">
+                  Sessão activa neste navegador: <strong>{auth.currentUser.email}</strong>. Ao confirmar abaixo, entrará com{' '}
+                  <strong>{invitation.email}</strong>.
+                </div>
+              )}
+
+            {/* Botão directo para utilizadores Google / já existentes no sistema */}
+            <button
+              type="button"
+              onClick={handleConfirmWithGoogle}
+              disabled={isActivating}
+              className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50"
+            >
+              <span>Entrar / Vincular com Google ({invitation.email})</span>
+            </button>
+
+            <div className="relative flex items-center py-1">
+              <div className="flex-grow border-t border-slate-800" />
+              <span className="shrink-0 mx-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                ou defina / use a sua palavra-passe
+              </span>
+              <div className="flex-grow border-t border-slate-800" />
+            </div>
+
+            {existingAccountPrompt && (
+              <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-2.5 text-xs text-amber-200">
+                <p className="leading-relaxed">
+                  Esta conta já existe no Firebase Auth com outra palavra-passe. Utilize <strong>&quot;Entrar / Vincular com Google&quot;</strong> acima ou recupere a sua senha:
+                </p>
+                <button
+                  type="button"
+                  onClick={handlePasswordReset}
+                  disabled={resetEmailSent}
+                  className="w-full py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer disabled:opacity-60"
+                >
+                  {resetEmailSent ? `Link enviado para ${invitation.email}` : 'Enviar Link de Redefinição de Palavra-Passe'}
+                </button>
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <label className="block text-xs font-semibold text-slate-300">
                 Definir Palavra-passe Segura <span className="text-rose-400">*</span>
@@ -651,7 +813,7 @@ export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
             <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-800 text-[11px] text-slate-400 flex items-start gap-2">
               <Lock className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
               <span>
-                Este link é de uso único. Após a activação, utilize o login único do SIGAR PRO com o seu e-mail e palavra-passe.
+                Este link é de uso único. Após a activação, o sistema encaminha directamente para o portal de {resolvedInstitutionName || 'sua instituição'}.
               </span>
             </div>
 

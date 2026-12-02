@@ -47,6 +47,8 @@ import {
   JobVacancyFormInput,
   listInstitutionJobApplications,
   listInstitutionJobVacancies,
+  subscribeInstitutionJobApplications,
+  subscribeInstitutionJobVacancies,
   updateJobApplicationStatusAndNotes,
   validateJobVacancyInput
 } from '../../services/jobRecruitmentService';
@@ -229,8 +231,73 @@ export const RecruitmentManagerView: React.FC = () => {
     setVacancyFilterId('todas');
     setLoadError(null);
     setApplicationsLoadError(null);
-    void loadRecruitmentData();
-  }, [activeInstitution?.id, firebaseUser?.uid, canManageVacancies, canReviewApplications]);
+
+    if (!isRouteRoleAuthorized || !activeInstitution?.id) {
+      setIsLoading(false);
+      return;
+    }
+
+    setIsLoading(true);
+    let vacLoaded = false;
+    let appLoaded = !canReviewApplications;
+    const markReady = () => {
+      if (vacLoaded && appLoaded) {
+        setIsLoading(false);
+      }
+    };
+
+    const unsubVacancies =
+      canManageVacancies || canReviewApplications
+        ? subscribeInstitutionJobVacancies(
+            activeInstitution.id,
+            (list) => {
+              vacLoaded = true;
+              setVacancies(list);
+              setLoadError(null);
+              markReady();
+            },
+            (err) => {
+              vacLoaded = true;
+              const msg = formatRecruitmentErrorMessage(
+                err,
+                'Erro de permissão ou ligação ao sincronizar vagas no Firestore.'
+              );
+              setLoadError(msg);
+              markReady();
+            }
+          )
+        : (() => {
+            vacLoaded = true;
+            markReady();
+            return () => {};
+          })();
+
+    const unsubApps = canReviewApplications
+      ? subscribeInstitutionJobApplications(
+          activeInstitution.id,
+          (list) => {
+            appLoaded = true;
+            setApplications(list);
+            setApplicationsLoadError(null);
+            markReady();
+          },
+          (err) => {
+            appLoaded = true;
+            const msg = formatRecruitmentErrorMessage(
+              err,
+              'Erro de permissão ou ligação ao sincronizar candidaturas no Firestore.'
+            );
+            setApplicationsLoadError(msg);
+            markReady();
+          }
+        )
+      : () => {};
+
+    return () => {
+      unsubVacancies();
+      unsubApps();
+    };
+  }, [activeInstitution?.id, firebaseUser?.uid, canManageVacancies, canReviewApplications, isRouteRoleAuthorized]);
 
   const publicJobsUrl = useMemo(() => getPublicJobsUrl(activeInstitution), [activeInstitution]);
 
@@ -496,6 +563,21 @@ export const RecruitmentManagerView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void loadRecruitmentData()}
+            disabled={isLoading}
+            className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-60 ${
+              isLight
+                ? 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100'
+                : 'bg-slate-950 border-slate-700 text-slate-200 hover:bg-slate-800'
+            }`}
+            title="Sincronizar vagas e candidaturas recebidas"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            <span>Sincronizar</span>
+          </button>
+
           <button
             type="button"
             onClick={handleCopyPublicLink}
