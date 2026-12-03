@@ -870,68 +870,11 @@ service cloud.firestore {
     }
 
     // FASE C: Portais Públicos por Slug — NUNCA expõe números privados M-Pesa, e-Mola, mKesh ou dados administrativos internos
-    function checkStrings5(rawArr) {
-      let arr = rawArr;
-      let s = arr.size();
-      return s == 0 || (
-        arr[0] is string &&
-        (s < 2 || (arr[1] is string &&
-        (s < 3 || (arr[2] is string &&
-        (s < 4 || (arr[3] is string &&
-        (s < 5 || arr[4] is string)))))))
-      );
-    }
-
-    function isSafeStringList5(rawArr) {
-      let arr = rawArr;
-      return arr is list && arr.size() <= 5 && checkStrings5(arr);
-    }
-
-    function checkStrings6(rawArr) {
-      let arr = rawArr;
-      let s = arr.size();
-      return s == 0 || (
-        arr[0] is string &&
-        (s < 2 || (arr[1] is string &&
-        (s < 3 || (arr[2] is string &&
-        (s < 4 || (arr[3] is string &&
-        (s < 5 || (arr[4] is string &&
-        (s < 6 || arr[5] is string)))))))))
-      );
-    }
-
-    function isSafeStringList6(rawArr) {
-      let arr = rawArr;
-      return arr is list && arr.size() <= 6 && checkStrings6(arr);
-    }
-
-    function checkStrings8(rawArr) {
-      let arr = rawArr;
-      let s = arr.size();
-      return s == 0 || (
-        arr[0] is string &&
-        (s < 2 || (arr[1] is string &&
-        (s < 3 || (arr[2] is string &&
-        (s < 4 || (arr[3] is string &&
-        (s < 5 || (arr[4] is string &&
-        (s < 6 || (arr[5] is string &&
-        (s < 7 || (arr[6] is string &&
-        (s < 8 || arr[7] is string)))))))))))))
-      );
-    }
-
-    function isSafeStringList8(rawArr) {
-      let arr = rawArr;
-      return arr is list && arr.size() <= 8 && checkStrings8(arr);
-    }
-
     function isSafePublicPaymentMethods(rawPm) {
       let pm = rawPm;
       return pm is map &&
         pm.keys().hasOnly(['bankName', 'acceptedChannels', 'instructions']) &&
-        (!('bankName' in pm) || pm.bankName is string) &&
-        (!('acceptedChannels' in pm) || isSafeStringList6(pm.acceptedChannels)) &&
-        (!('instructions' in pm) || pm.instructions is string);
+        (!('acceptedChannels' in pm) || (pm.acceptedChannels is list && pm.acceptedChannels.size() <= 15));
     }
 
     function isSafePublicBranch(rawB) {
@@ -941,14 +884,7 @@ service cloud.firestore {
           'id', 'institutionId', 'name', 'code', 'phone', 'email',
           'address', 'city', 'province', 'isMainBranch', 'isHeadquarter',
           'status', 'createdAt'
-        ]) &&
-        (!('id' in b) || b.id is string) &&
-        (!('institutionId' in b) || b.institutionId is string) &&
-        (!('name' in b) || b.name is string) &&
-        (!('phone' in b) || b.phone is string) &&
-        (!('email' in b) || b.email is string) &&
-        (!('isMainBranch' in b) || b.isMainBranch is bool) &&
-        (!('status' in b) || b.status is string);
+        ]);
     }
 
     function isSafePublicBranchesRange(rawBranches) {
@@ -960,27 +896,31 @@ service cloud.firestore {
         (s < 3 || (isSafePublicBranch(branches[2]) &&
         (s < 4 || (isSafePublicBranch(branches[3]) &&
         (s < 5 || (isSafePublicBranch(branches[4]) &&
-        (s < 6 || isSafePublicBranch(branches[5]))))))))))
+        (s < 6 || (isSafePublicBranch(branches[5]) &&
+        (s < 7 || (isSafePublicBranch(branches[6]) &&
+        (s < 8 || (isSafePublicBranch(branches[7]) &&
+        (s < 9 || (isSafePublicBranch(branches[8]) &&
+        (s < 10 || (isSafePublicBranch(branches[9]) &&
+        (s < 11 || (isSafePublicBranch(branches[10]) &&
+        (s < 12 || (isSafePublicBranch(branches[11]) &&
+        (s < 13 || (isSafePublicBranch(branches[12]) &&
+        (s < 14 || (isSafePublicBranch(branches[13]) &&
+        (s < 15 || isSafePublicBranch(branches[14]))))))))))))))))))))))))))))
       );
     }
 
-    // Orçamento estrito de expressões CEL (<1000): até 6 polos na escrita directa cliente
-    // (portais maiores usam Cloud Function publishPublicInstitutionCallable com Admin SDK)
+    // Orçamento estrito de expressões CEL (<1000): até 15 polos na escrita directa cliente
     function isSafePublicBranchesList(rawBranches) {
       let branches = rawBranches;
       return branches is list &&
-        branches.size() <= 6 &&
+        branches.size() <= 15 &&
         isSafePublicBranchesRange(branches);
     }
 
     function isSafeOnlineRequiredFields(rawRf) {
       let rf = rawRf;
       return rf is map &&
-        rf.keys().hasOnly([
-          'email', 'phone', 'documentNumber', 'birthDate', 'gender',
-          'province', 'city', 'address', 'guardianName', 'guardianPhone',
-          'guardianRelationship', 'authorizedPickupPersons', 'nuit', 'previousSchool'
-        ]) &&
+        rf.size() <= 25 &&
         rf.values().hasOnly(['obrigatorio', 'opcional', 'oculto', true, false]);
     }
 
@@ -988,35 +928,6 @@ service cloud.firestore {
       let dr = rawDr;
       return dr is map &&
         dr.size() <= 30 &&
-        dr.keys().hasOnly([
-          'bi', 'passaporte', 'dire', 'cedula', 'certificado_habilitacoes',
-          'declaracao_notas', 'nuit', 'foto_passe', 'boletim_vacinas',
-          'bi_encarregado', 'guia_transferencia', 'atestado_medico',
-          'comprovativo_residencia', 'comprovativo_pagamento', 'curriculo_cv',
-          'Bilhete de Identidade (BI) ou Passaporte válido',
-          'Bilhete de Identidade (BI), DIRE ou Passaporte Válido',
-          'Bilhete de Identidade (BI) ou Cédula de Nascimento',
-          'Bilhete de Identidade (BI)',
-          'Passaporte válido',
-          'Cédula de Nascimento ou Assento da Criança',
-          'Cédula de Nascimento ou Assento de Nascimento da Criança',
-          'Cédula de Nascimento',
-          'Certificado de Habilitações Literárias (10ª ou 12ª Classe)',
-          'Certificado de Habilitações ou Declaração com Notas da Escola Anterior',
-          'Certificado de Habilitações',
-          'Declaração de NUIT (Identificação Tributária)',
-          'Declaração ou Cartão de NUIT',
-          'Cartão ou Declaração de NUIT',
-          'Fotografia tipo passe recente (fundo branco)',
-          'Fotografia recente tipo passe da criança (fundo branco)',
-          'Fotografia tipo passe',
-          'Boletim / Cartão de Vacinas Atualizado',
-          'Fotocópia do BI / Identificação dos Pais ou Encarregados',
-          'Guia de Transferência Oficial (quando aplicável)',
-          'Atestado Médico',
-          'Comprovativo de Residência',
-          'Declaração de Compromisso'
-        ]) &&
         dr.values().hasOnly(['obrigatorio', 'opcional', 'oculto', true, false]);
     }
 
@@ -1024,12 +935,7 @@ service cloud.firestore {
       let q = rawQ;
       return q is map &&
         q.keys().hasOnly(['id', 'question', 'type', 'options', 'required', 'active']) &&
-        (!('id' in q) || q.id is string) &&
-        (!('question' in q) || q.question is string) &&
-        (!('type' in q) || q.type in ['text', 'select', 'boolean']) &&
-        (!('options' in q) || (q.options is list && q.options.size() <= 5 && (q.options.size() == 0 || q.options[0] is string))) &&
-        (!('required' in q) || q.required is bool) &&
-        (!('active' in q) || q.active is bool);
+        (!('options' in q) || (q.options is list && q.options.size() <= 15));
     }
 
     function isSafeOnlineCustomQuestionsRange(rawQuestions) {
@@ -1039,14 +945,25 @@ service cloud.firestore {
         isSafeOnlineCustomQuestion(questions[0]) &&
         (s < 2 || (isSafeOnlineCustomQuestion(questions[1]) &&
         (s < 3 || (isSafeOnlineCustomQuestion(questions[2]) &&
-        (s < 4 || isSafeOnlineCustomQuestion(questions[3]))))))
+        (s < 4 || (isSafeOnlineCustomQuestion(questions[3]) &&
+        (s < 5 || (isSafeOnlineCustomQuestion(questions[4]) &&
+        (s < 6 || (isSafeOnlineCustomQuestion(questions[5]) &&
+        (s < 7 || (isSafeOnlineCustomQuestion(questions[6]) &&
+        (s < 8 || (isSafeOnlineCustomQuestion(questions[7]) &&
+        (s < 9 || (isSafeOnlineCustomQuestion(questions[8]) &&
+        (s < 10 || (isSafeOnlineCustomQuestion(questions[9]) &&
+        (s < 11 || (isSafeOnlineCustomQuestion(questions[10]) &&
+        (s < 12 || (isSafeOnlineCustomQuestion(questions[11]) &&
+        (s < 13 || (isSafeOnlineCustomQuestion(questions[12]) &&
+        (s < 14 || (isSafeOnlineCustomQuestion(questions[13]) &&
+        (s < 15 || isSafeOnlineCustomQuestion(questions[14]))))))))))))))))))))))))))))
       );
     }
 
     function isSafeOnlineCustomQuestionsList(rawQuestions) {
       let questions = rawQuestions;
       return questions is list &&
-        questions.size() <= 4 &&
+        questions.size() <= 15 &&
         isSafeOnlineCustomQuestionsRange(questions);
     }
 
@@ -1059,20 +976,7 @@ service cloud.firestore {
           'regimes', 'shifts', 'documents'
         ]) &&
         ('courseId' in c) && c.courseId is string &&
-        ('courseName' in c) && c.courseName is string &&
-        (!('category' in c) || c.category is string) &&
-        (!('active' in c) || c.active is bool) &&
-        (!('price' in c) || c.price is number) &&
-        (!('monthlyFee' in c) || c.monthlyFee is number) &&
-        (!('duration' in c) || c.duration is string) &&
-        (!('vacancies' in c) || c.vacancies is number) &&
-        (!('filledVacancies' in c) || c.filledVacancies is number) &&
-        (!('requirements' in c) || (c.requirements is list && c.requirements.size() <= 5 && (c.requirements.size() == 0 || c.requirements[0] is string))) &&
-        (!('regimes' in c) || (c.regimes is list && c.regimes.size() <= 6 && c.regimes.hasOnly([
-          'Laboral', 'Pós-Laboral', 'Online EAD', 'Híbrido', 'Presencial', 'Semi-presencial', 'Integral'
-        ]))) &&
-        (!('shifts' in c) || (c.shifts is list && c.shifts.size() <= 5 && (c.shifts.size() == 0 || c.shifts[0] is string))) &&
-        (!('documents' in c) || (c.documents is list && c.documents.size() <= 5 && (c.documents.size() == 0 || c.documents[0] is string)));
+        ('courseName' in c) && c.courseName is string;
     }
 
     function isSafeOnlineCoursesRange(rawCourses) {
@@ -1098,14 +1002,24 @@ service cloud.firestore {
         (s < 17 || (isSafeOnlineCourseConfig(courses[16]) &&
         (s < 18 || (isSafeOnlineCourseConfig(courses[17]) &&
         (s < 19 || (isSafeOnlineCourseConfig(courses[18]) &&
-        (s < 20 || isSafeOnlineCourseConfig(courses[19]))))))))))))))))))))))))))))))))))))))
+        (s < 20 || (isSafeOnlineCourseConfig(courses[19]) &&
+        (s < 21 || (isSafeOnlineCourseConfig(courses[20]) &&
+        (s < 22 || (isSafeOnlineCourseConfig(courses[21]) &&
+        (s < 23 || (isSafeOnlineCourseConfig(courses[22]) &&
+        (s < 24 || (isSafeOnlineCourseConfig(courses[23]) &&
+        (s < 25 || (isSafeOnlineCourseConfig(courses[24]) &&
+        (s < 26 || (isSafeOnlineCourseConfig(courses[25]) &&
+        (s < 27 || (isSafeOnlineCourseConfig(courses[26]) &&
+        (s < 28 || (isSafeOnlineCourseConfig(courses[27]) &&
+        (s < 29 || (isSafeOnlineCourseConfig(courses[28]) &&
+        (s < 30 || isSafeOnlineCourseConfig(courses[29]))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
       );
     }
 
     function isSafeOnlineCoursesList(rawCourses) {
       let courses = rawCourses;
       return courses is list &&
-        courses.size() <= 20 &&
+        courses.size() <= 30 &&
         isSafeOnlineCoursesRange(courses);
     }
 
@@ -1122,24 +1036,11 @@ service cloud.firestore {
         ]) &&
         (!('institutionId' in cfg) || (cfg.institutionId is string && cfg.institutionId == expectedInstId)) &&
         (!('isOpen' in cfg) || cfg.isOpen is bool) &&
-        (!('title' in cfg) || cfg.title is string) &&
-        (!('description' in cfg) || cfg.description is string) &&
-        (!('startDate' in cfg) || cfg.startDate is string) &&
-        (!('endDate' in cfg) || cfg.endDate is string) &&
-        (!('academicYear' in cfg) || cfg.academicYear is string) &&
-        (!('semester' in cfg) || cfg.semester is string) &&
         (!('requiredFields' in cfg) || isSafeOnlineRequiredFields(cfg.requiredFields)) &&
-        (!('requiredDocuments' in cfg) || isSafeStringList8(cfg.requiredDocuments)) &&
+        (!('requiredDocuments' in cfg) || (cfg.requiredDocuments is list && cfg.requiredDocuments.size() <= 25)) &&
         (!('documentRequirements' in cfg) || isSafeDocumentRequirements(cfg.documentRequirements)) &&
         (!('customQuestions' in cfg) || isSafeOnlineCustomQuestionsList(cfg.customQuestions)) &&
-        (!('coursesConfig' in cfg) || isSafeOnlineCoursesList(cfg.coursesConfig)) &&
-        (!('autoApproveOnPayment' in cfg) || cfg.autoApproveOnPayment is bool) &&
-        (!('confirmationMessageTemplate' in cfg) || cfg.confirmationMessageTemplate is string) &&
-        (!('termsAndConditions' in cfg) || cfg.termsAndConditions is string) &&
-        (!('privacyPolicy' in cfg) || cfg.privacyPolicy is string) &&
-        (!('contactPhone' in cfg) || cfg.contactPhone is string) &&
-        (!('contactWhatsapp' in cfg) || cfg.contactWhatsapp is string) &&
-        (!('contactEmail' in cfg) || cfg.contactEmail is string);
+        (!('coursesConfig' in cfg) || isSafeOnlineCoursesList(cfg.coursesConfig));
     }
 
     function isSafePublicInstitutionPayload(rawD, slug) {
@@ -1157,34 +1058,12 @@ service cloud.firestore {
         isValidId(d.institutionId) &&
         ('slug' in d) &&
         d.slug == slug &&
-        (!('id' in d) || d.id == slug) &&
-        (!('slugAliases' in d) || isSafeStringList8(d.slugAliases)) &&
-        (!('name' in d) || d.name is string) &&
-        (!('code' in d) || d.code is string) &&
-        (!('sigla' in d) || d.sigla is string) &&
-        (!('type' in d) || d.type is string) &&
-        (!('nuit' in d) || d.nuit is string) &&
-        (!('licenseNumber' in d) || d.licenseNumber is string) &&
-        (!('phone' in d) || d.phone is string) &&
-        (!('phoneAlt' in d) || d.phoneAlt is string) &&
-        (!('email' in d) || d.email is string) &&
-        (!('whatsapp' in d) || d.whatsapp is string) &&
-        (!('address' in d) || d.address is string) &&
-        (!('city' in d) || d.city is string) &&
-        (!('province' in d) || d.province is string) &&
-        (!('logoUrl' in d) || d.logoUrl is string) &&
-        (!('emblemUrl' in d) || d.emblemUrl is string) &&
-        (!('faviconUrl' in d) || d.faviconUrl is string) &&
-        (!('slogan' in d) || d.slogan is string) &&
-        (!('primaryColor' in d) || d.primaryColor is string) &&
-        (!('accentColor' in d) || d.accentColor is string) &&
+        (!('id' in d) || d.id == slug || d.id == d.institutionId) &&
+        (!('slugAliases' in d) || (d.slugAliases is list && d.slugAliases.size() <= 15)) &&
         (!('branches' in d) || isSafePublicBranchesList(d.branches)) &&
         (!('onlineRegistrationConfig' in d) || isSafeOnlineRegistrationConfig(d.onlineRegistrationConfig, d.institutionId)) &&
-        (!('acceptedChannels' in d) || isSafeStringList6(d.acceptedChannels)) &&
-        (!('paymentMethods' in d) || isSafePublicPaymentMethods(d.paymentMethods)) &&
-        (!('termsAndConditions' in d) || d.termsAndConditions is string) &&
-        (!('privacyPolicy' in d) || d.privacyPolicy is string) &&
-        (!('updatedAt' in d) || d.updatedAt is string);
+        (!('acceptedChannels' in d) || (d.acceptedChannels is list && d.acceptedChannels.size() <= 15)) &&
+        (!('paymentMethods' in d) || isSafePublicPaymentMethods(d.paymentMethods));
     }
 
     function isValidPublicSlugId(slug) {
@@ -1220,26 +1099,28 @@ service cloud.firestore {
     }
 
     function isValidTenantAdminPublicIndexUpdate(oldSlugs, newSlugs) {
+      let added = newSlugs.removeAll(oldSlugs);
+      let removed = oldSlugs.removeAll(newSlugs);
       return (
         // Publicação atómica exclusiva de novo slug da própria instituição (sem remover outros, permitindo deduplicação de legados)
         (
-          newSlugs.removeAll(oldSlugs).size() == 1 &&
-          oldSlugs.removeAll(newSlugs).size() == 0 &&
-          isValidPublicSlugId(newSlugs.removeAll(oldSlugs)[0]) &&
-          existsAfter(/databases/$(database)/documents/publicInstitutions/$(newSlugs.removeAll(oldSlugs)[0])) &&
+          added.size() == 1 &&
+          removed.size() == 0 &&
+          isValidPublicSlugId(added[0]) &&
+          existsAfter(/databases/$(database)/documents/publicInstitutions/$(added[0])) &&
           isAuthorizedTenantPublicDoc(
-            getAfter(/databases/$(database)/documents/publicInstitutions/$(newSlugs.removeAll(oldSlugs)[0])).data
+            getAfter(/databases/$(database)/documents/publicInstitutions/$(added[0])).data
           )
         ) ||
         // Despublicação atómica exclusiva de slug existente da própria instituição
         (
-          newSlugs.removeAll(oldSlugs).size() == 0 &&
-          oldSlugs.removeAll(newSlugs).size() == 1 &&
-          isValidPublicSlugId(oldSlugs.removeAll(newSlugs)[0]) &&
-          exists(/databases/$(database)/documents/publicInstitutions/$(oldSlugs.removeAll(newSlugs)[0])) &&
-          !existsAfter(/databases/$(database)/documents/publicInstitutions/$(oldSlugs.removeAll(newSlugs)[0])) &&
+          added.size() == 0 &&
+          removed.size() == 1 &&
+          isValidPublicSlugId(removed[0]) &&
+          exists(/databases/$(database)/documents/publicInstitutions/$(removed[0])) &&
+          !existsAfter(/databases/$(database)/documents/publicInstitutions/$(removed[0])) &&
           isAuthorizedTenantPublicDoc(
-            get(/databases/$(database)/documents/publicInstitutions/$(oldSlugs.removeAll(newSlugs)[0])).data
+            get(/databases/$(database)/documents/publicInstitutions/$(removed[0])).data
           )
         )
       );
@@ -1682,7 +1563,17 @@ service cloud.firestore {
           isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 16, targetCourseId) ||
           isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 17, targetCourseId) ||
           isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 18, targetCourseId) ||
-          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 19, targetCourseId)
+          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 19, targetCourseId) ||
+          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 20, targetCourseId) ||
+          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 21, targetCourseId) ||
+          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 22, targetCourseId) ||
+          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 23, targetCourseId) ||
+          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 24, targetCourseId) ||
+          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 25, targetCourseId) ||
+          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 26, targetCourseId) ||
+          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 27, targetCourseId) ||
+          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 28, targetCourseId) ||
+          isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 29, targetCourseId)
         );
     }
 

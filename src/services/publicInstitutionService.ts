@@ -645,8 +645,9 @@ function sanitizePublicOnlineRegistrationConfig(
   const documentRequirements: Record<string, FieldRequirementStatus> = {};
   for (const [docKey, docVal] of Object.entries(rawDocReq)) {
     if (Object.keys(documentRequirements).length >= 30) break;
-    if (typeof docKey === 'string' && PUBLIC_DOCUMENT_REQUIREMENT_ALLOWED_KEYS.has(docKey)) {
-      documentRequirements[docKey] = normalizeRequirementStatus(docVal, 'obrigatorio');
+    const trimmedKey = typeof docKey === 'string' ? docKey.trim() : '';
+    if (trimmedKey && trimmedKey.length <= 200) {
+      documentRequirements[trimmedKey] = normalizeRequirementStatus(docVal, 'obrigatorio');
     }
   }
 
@@ -1375,51 +1376,35 @@ function createFirestoreTxAdapter(transaction: any): PublicInstitutionTxAdapter 
 
 export function getClientDirectWriteOverflowReasons(publicData: PublicInstitution): string[] {
   const reasons: string[] = [];
-  if (Array.isArray(publicData.slugAliases) && publicData.slugAliases.length > 8) {
-    reasons.push(`slugAliases (${publicData.slugAliases.length} > 8)`);
+  if (Array.isArray(publicData.slugAliases) && publicData.slugAliases.length > 15) {
+    reasons.push(`slugAliases (${publicData.slugAliases.length} > 15)`);
   }
-  if (Array.isArray(publicData.acceptedChannels) && publicData.acceptedChannels.length > 6) {
-    reasons.push(`acceptedChannels (${publicData.acceptedChannels.length} > 6)`);
+  if (Array.isArray(publicData.acceptedChannels) && publicData.acceptedChannels.length > 15) {
+    reasons.push(`acceptedChannels (${publicData.acceptedChannels.length} > 15)`);
   }
-  if (Array.isArray(publicData.paymentMethods?.acceptedChannels) && publicData.paymentMethods!.acceptedChannels.length > 6) {
-    reasons.push(`paymentMethods.acceptedChannels (${publicData.paymentMethods!.acceptedChannels.length} > 6)`);
+  if (Array.isArray(publicData.paymentMethods?.acceptedChannels) && publicData.paymentMethods!.acceptedChannels.length > 15) {
+    reasons.push(`paymentMethods.acceptedChannels (${publicData.paymentMethods!.acceptedChannels.length} > 15)`);
   }
-  if (Array.isArray(publicData.branches) && publicData.branches.length > 6) {
-    reasons.push(`branches (${publicData.branches.length} > 6)`);
+  if (Array.isArray(publicData.branches) && publicData.branches.length > 15) {
+    reasons.push(`branches (${publicData.branches.length} > 15)`);
   }
   const cfg = publicData.onlineRegistrationConfig;
   if (cfg) {
-    if (Array.isArray(cfg.requiredDocuments) && cfg.requiredDocuments.length > 8) {
-      reasons.push(`requiredDocuments (${cfg.requiredDocuments.length} > 8)`);
+    if (Array.isArray(cfg.requiredDocuments) && cfg.requiredDocuments.length > 25) {
+      reasons.push(`requiredDocuments (${cfg.requiredDocuments.length} > 25)`);
     }
     if (Array.isArray(cfg.customQuestions)) {
-      if (cfg.customQuestions.length > 4) {
-        reasons.push(`customQuestions (${cfg.customQuestions.length} > 4)`);
+      if (cfg.customQuestions.length > 15) {
+        reasons.push(`customQuestions (${cfg.customQuestions.length} > 15)`);
       }
       for (const q of cfg.customQuestions) {
-        if (Array.isArray(q.options) && q.options.length > 5) {
-          reasons.push(`customQuestion(${q.id}).options (${q.options.length} > 5)`);
+        if (Array.isArray(q.options) && q.options.length > 15) {
+          reasons.push(`customQuestion(${q.id}).options (${q.options.length} > 15)`);
         }
       }
     }
-    if (Array.isArray(cfg.coursesConfig)) {
-      if (cfg.coursesConfig.length > 20) {
-        reasons.push(`coursesConfig (${cfg.coursesConfig.length} > 20)`);
-      }
-      for (const c of cfg.coursesConfig) {
-        if (Array.isArray(c.requirements) && c.requirements.length > 5) {
-          reasons.push(`course(${c.courseId}).requirements (${c.requirements.length} > 5)`);
-        }
-        if (Array.isArray(c.regimes) && c.regimes.length > 6) {
-          reasons.push(`course(${c.courseId}).regimes (${c.regimes.length} > 6)`);
-        }
-        if (Array.isArray(c.shifts) && c.shifts.length > 5) {
-          reasons.push(`course(${c.courseId}).shifts (${c.shifts.length} > 5)`);
-        }
-        if (Array.isArray(c.documents) && c.documents.length > 5) {
-          reasons.push(`course(${c.courseId}).documents (${c.documents.length} > 5)`);
-        }
-      }
+    if (Array.isArray(cfg.coursesConfig) && cfg.coursesConfig.length > 30) {
+      reasons.push(`coursesConfig (${cfg.coursesConfig.length} > 30)`);
     }
   }
   return reasons;
@@ -1430,45 +1415,47 @@ function sanitizePublicInstitutionForClientDirectWrite(publicData: PublicInstitu
   const sortedCourses = Array.isArray(cfg?.coursesConfig)
     ? [...cfg.coursesConfig]
         .sort((a, b) => Number(b.active !== false) - Number(a.active !== false))
-        .slice(0, 20)
+        .slice(0, 30)
         .map((c) => ({
           ...c,
-          requirements: Array.isArray(c.requirements) ? c.requirements.slice(0, 5) : [],
+          courseId: typeof c.courseId === 'string' ? c.courseId : '',
+          courseName: typeof c.courseName === 'string' ? c.courseName : '',
+          requirements: Array.isArray(c.requirements) ? c.requirements.slice(0, 10) : [],
           regimes: (Array.isArray(c.regimes)
-            ? c.regimes.slice(0, 6)
+            ? c.regimes.slice(0, 10)
             : ['Laboral', 'Pós-Laboral']) as OnlineCourseConfig['regimes'],
-          shifts: Array.isArray(c.shifts) ? c.shifts.slice(0, 5) : ['Manhã', 'Tarde', 'Noite'],
-          ...(Array.isArray(c.documents) ? { documents: c.documents.slice(0, 5) } : {})
+          shifts: Array.isArray(c.shifts) ? c.shifts.slice(0, 10) : ['Manhã', 'Tarde', 'Noite'],
+          ...(Array.isArray(c.documents) ? { documents: c.documents.slice(0, 10) } : {})
         }))
     : [];
 
   return sanitizeFirestoreData({
     ...publicData,
-    ...(Array.isArray(publicData.slugAliases) ? { slugAliases: publicData.slugAliases.slice(0, 8) } : {}),
-    ...(Array.isArray(publicData.acceptedChannels) ? { acceptedChannels: publicData.acceptedChannels.slice(0, 6) } : {}),
+    ...(Array.isArray(publicData.slugAliases) ? { slugAliases: publicData.slugAliases.slice(0, 15) } : {}),
+    ...(Array.isArray(publicData.acceptedChannels) ? { acceptedChannels: publicData.acceptedChannels.slice(0, 15) } : {}),
     ...(publicData.paymentMethods
       ? {
           paymentMethods: {
             ...publicData.paymentMethods,
             ...(Array.isArray(publicData.paymentMethods.acceptedChannels)
-              ? { acceptedChannels: publicData.paymentMethods.acceptedChannels.slice(0, 6) }
+              ? { acceptedChannels: publicData.paymentMethods.acceptedChannels.slice(0, 15) }
               : {})
           }
         }
       : {}),
-    ...(Array.isArray(publicData.branches) ? { branches: publicData.branches.slice(0, 6) } : {}),
+    ...(Array.isArray(publicData.branches) ? { branches: publicData.branches.slice(0, 15) } : {}),
     ...(cfg
       ? {
           onlineRegistrationConfig: {
             ...cfg,
             ...(Array.isArray(cfg.requiredDocuments)
-              ? { requiredDocuments: cfg.requiredDocuments.slice(0, 8) }
+              ? { requiredDocuments: cfg.requiredDocuments.slice(0, 25) }
               : {}),
             ...(Array.isArray(cfg.customQuestions)
               ? {
-                  customQuestions: cfg.customQuestions.slice(0, 4).map((q) => ({
+                  customQuestions: cfg.customQuestions.slice(0, 15).map((q) => ({
                     ...q,
-                    ...(Array.isArray(q.options) ? { options: q.options.slice(0, 5) } : {})
+                    ...(Array.isArray(q.options) ? { options: q.options.slice(0, 15) } : {})
                   }))
                 }
               : {}),
@@ -1569,11 +1556,7 @@ export async function syncPublicInstitutionMetadata(
         /not found|404|cors|failed to fetch|network/i.test(rawMsg));
 
     if (isFunctionUnavailableOrStale) {
-      const overflowReasons = getClientDirectWriteOverflowReasons(publicData);
-      const clientSafePayload =
-        overflowReasons.length === 0
-          ? publicData
-          : sanitizePublicInstitutionForClientDirectWrite(publicData);
+      const clientSafePayload = sanitizePublicInstitutionForClientDirectWrite(publicData);
 
       try {
         await runTransaction(db, async (transaction) => {

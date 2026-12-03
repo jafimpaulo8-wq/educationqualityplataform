@@ -614,9 +614,9 @@ async function runTests() {
       'function canManageCourses(instId)',
       'function canPublishPublicPortal(instId)',
       "'onlineRegistrationConfig', 'phone', 'whatsapp', 'email', 'publicPortalPublished', 'updatedAt'",
-      'branches.size() <= 6',
-      'courses.size() <= 20',
-      'isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 19, targetCourseId)'
+      'branches.size() <= 15',
+      'courses.size() <= 30',
+      'isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 29, targetCourseId)'
     ]) {
       assert.ok(rootRules.includes(marker), `Marcador obrigatório ausente em firestore.rules: ${marker}`);
     }
@@ -657,7 +657,7 @@ async function runTests() {
   });
 
   // 14. Céu Azul & Moztechwave auto-publicação direta dentro dos limites de firestore.rules e sem fallback estático
-  await check('14. Céu Azul e Moztechwave cumprem limites client-direct, regras Diretor Céu Azul e sem KNOWN_INSTITUTIONS', () => {
+  await check('14. Céu Azul e Moztechwave cumprem limites client-direct, regras Diretor Céu Azul, CEL compacto e documentRequirements customizados', () => {
     const ceuInst = CEU_AZUL_INSTITUTION as Institution;
     const ceuPub = buildPublicInstitutionFromModel(ceuInst);
     assert.equal(ceuPub.slug, 'ceu-azul-nacala');
@@ -670,13 +670,30 @@ async function runTests() {
     assert.ok(ceuExtracted.every((c) => c.institutionId === 'ceu-azul-nacala'));
 
     const mozModel = buildMoztechwaveInstitutionModel();
-    const mozPub = buildPublicInstitutionFromModel(mozModel);
-    assert.equal(mozPub.slug, 'moztechwave');
-    const mozOverflow = getClientDirectWriteOverflowReasons(mozPub);
+    const mozCustomDocsPub = buildPublicInstitutionFromModel({
+      ...mozModel,
+      onlineRegistrationConfig: {
+        ...mozModel.onlineRegistrationConfig!,
+        documentRequirements: {
+          'Cópia do BI ou outro documento de identificação': 'obrigatorio',
+          'Duas fotografias tipo passe recentes': 'opcional'
+        }
+      }
+    });
+    assert.equal(
+      mozCustomDocsPub.onlineRegistrationConfig?.documentRequirements?.['Cópia do BI ou outro documento de identificação'],
+      'obrigatorio'
+    );
+    assert.equal(
+      mozCustomDocsPub.onlineRegistrationConfig?.documentRequirements?.['Duas fotografias tipo passe recentes'],
+      'opcional'
+    );
+    assert.equal(mozCustomDocsPub.slug, 'moztechwave');
+    const mozOverflow = getClientDirectWriteOverflowReasons(mozCustomDocsPub);
     assert.deepEqual(mozOverflow, [], `Overflow inesperado no payload Moztechwave: ${mozOverflow.join('; ')}`);
-    assert.ok((mozPub.onlineRegistrationConfig?.coursesConfig?.length || 0) <= 20);
-    assert.ok((mozPub.onlineRegistrationConfig?.customQuestions?.length || 0) <= 4);
-    assert.ok((mozPub.branches?.length || 0) <= 6);
+    assert.ok((mozCustomDocsPub.onlineRegistrationConfig?.coursesConfig?.length || 0) <= 30);
+    assert.ok((mozCustomDocsPub.onlineRegistrationConfig?.customQuestions?.length || 0) <= 15);
+    assert.ok((mozCustomDocsPub.branches?.length || 0) <= 15);
 
     const rootRules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
     for (const marker of [
@@ -688,6 +705,11 @@ async function runTests() {
     ]) {
       assert.ok(rootRules.includes(marker), `Marcador Céu Azul ausente em firestore.rules: ${marker}`);
     }
+
+    const courseFnMatch = rootRules.match(/function isSafeOnlineCourseConfig\(rawC\)\s*\{[\s\S]*?\n\s{4}\}/);
+    assert.ok(courseFnMatch, 'isSafeOnlineCourseConfig deve existir em firestore.rules');
+    const courseFnOps = (courseFnMatch![0].match(/&&|\|\||\bin\b|\bis\b|\./g) || []).length;
+    assert.ok(courseFnOps <= 15, `isSafeOnlineCourseConfig deve manter <= 15 operadores CEL (actual: ${courseFnOps})`);
 
     const publicRegSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/views/public/PublicRegistrationView.tsx'),
