@@ -38,8 +38,15 @@ import {
   Loader2,
   RefreshCw
 } from 'lucide-react';
-import { getPublicRegistrationUrl, resolveInstitutionSlug } from '../../services/publicInstitutionService';
+import {
+  extractPublishedPublicCourses,
+  fetchPublishedPublicInstitutionStrict,
+  getPublicRegistrationUrl,
+  resolveInstitutionSlug
+} from '../../services/publicInstitutionService';
 import { seedMoztechwaveCoursesAndVacancies } from '../../services/moztechwaveBootstrap';
+import { bootstrapAndPublishCeuAzul } from '../../services/ceuAzulBootstrap';
+import { MOZTECHWAVE_ONLINE_COURSES } from '../../data/moztechwaveSeedData';
 import { CourseModal } from './CourseModal';
 import { CourseCurriculumDrawer } from './CourseCurriculumDrawer';
 import { RecordDetailsModal, DetailField } from '../../components/common/RecordDetailsModal';
@@ -84,7 +91,7 @@ export const CoursesManagementView: React.FC = () => {
   const [copiedPortalLink, setCopiedPortalLink] = useState(false);
   const [isSeedingMoztechwave, setIsSeedingMoztechwave] = useState(false);
   const [isPublishingPortalCourses, setIsPublishingPortalCourses] = useState(false);
-  const autoSeedAttemptedRef = useRef(false);
+  const autoSeedCheckedInstsRef = useRef<Set<string>>(new Set());
 
   const portalSlug = resolveInstitutionSlug(activeInstitution);
   const publicPortalUrl = getPublicRegistrationUrl({ ...activeInstitution, slug: portalSlug });
@@ -115,33 +122,101 @@ export const CoursesManagementView: React.FC = () => {
   };
 
   useEffect(() => {
-    if (!isMoztechwaveInstitution || !firebaseUser?.uid || courses.length > 0 || autoSeedAttemptedRef.current) {
-      return;
-    }
+    const instId = activeInstitution?.id;
+    if (!instId || !firebaseUser?.uid) return;
+
     const canonical = toCanonicalRole(String(activeRole || userProfile?.role || ''));
     if (!['SUPER_ADMIN', 'ADMIN_INSTITUICAO', 'DIRETOR', 'CEO', 'SECRETARIA'].includes(canonical)) {
       return;
     }
-    autoSeedAttemptedRef.current = true;
+
+    const normalizedStatus = String(activeInstitution.status || '').trim().toLowerCase();
+    if (
+      activeInstitution.publicPortalPublished === false ||
+      ['suspensa', 'suspenso', 'inativa', 'inativo', 'inactiva', 'inactivo', 'bloqueada', 'bloqueado'].includes(normalizedStatus)
+    ) {
+      return;
+    }
+
+    const checkKey = `${instId}::${courses.length}`;
+    if (autoSeedCheckedInstsRef.current.has(checkKey)) return;
+    autoSeedCheckedInstsRef.current.add(checkKey);
+
     let cancelled = false;
 
     void (async () => {
-      setIsSeedingMoztechwave(true);
       try {
-        const result = await seedMoztechwaveCoursesAndVacancies(buildMoztechwaveActor(), {
-          force: false,
-          currentInstitution: activeInstitution
-        });
+        const pubRes = await fetchPublishedPublicInstitutionStrict(portalSlug);
         if (cancelled) return;
-        await refreshInstitutionCourses(activeInstitution.id);
-        if (result.portalPublished) {
-          setActiveInstitution(result.institution);
+        const pubInst = pubRes.institution;
+        const pubCourses = pubInst ? extractPublishedPublicCourses([pubInst]) : [];
+        const pubIds = new Set(pubCourses.map((c) => c.courseId));
+
+        if (isMoztechwaveInstitution) {
+          const missingFlyerCourse = MOZTECHWAVE_ONLINE_COURSES.some((mc) => !pubIds.has(mc.courseId));
+          const needsMozSync =
+            courses.length === 0 ||
+            !pubInst ||
+            pubInst.onlineRegistrationConfig?.isOpen === false ||
+            missingFlyerCourse ||
+            pubCourses.length < MOZTECHWAVE_ONLINE_COURSES.length;
+
+          if (!needsMozSync) return;
+
+          setIsSeedingMoztechwave(true);
+          const result = await seedMoztechwaveCoursesAndVacancies(buildMoztechwaveActor(), {
+            force: false,
+            currentInstitution: activeInstitution
+          });
+          if (cancelled) return;
+          await refreshInstitutionCourses(instId);
+          if (result.portalPublished) {
+            setActiveInstitution(result.institution);
+          } else if (result.portalError) {
+            toastError('Publicação do Portal Pendente', result.portalError);
+          }
+          return;
+        }
+
+        if (instId === 'ceu-azul-nacala') {
+          const needsCeuSync = courses.length === 0 || !pubInst || pubCourses.length === 0;
+          if (!needsCeuSync) return;
+
+          setIsPublishingPortalCourses(true);
+          const res = await bootstrapAndPublishCeuAzul(firebaseUser.uid, {
+            currentInstitution: activeInstitution
+          });
+          if (cancelled) return;
+          await refreshInstitutionCourses(instId);
+          if (res.portalPublished) {
+            setActiveInstitution(res.institution);
+          } else if (res.portalError) {
+            toastError('Publicação do Portal Pendente', res.portalError);
+          }
+          return;
+        }
+
+        const openLocalCourses = courses.filter(
+          (c) => c.institutionId === instId && c.status !== 'Suspenso' && c.status !== 'Em Planejamento'
+        );
+        const cfgCoursesCount = Array.isArray(activeInstitution.onlineRegistrationConfig?.coursesConfig)
+          ? activeInstitution.onlineRegistrationConfig.coursesConfig.filter((c) => c.active !== false).length
+          : 0;
+        const hasMissingLocal = openLocalCourses.some((c) => !pubIds.has(c.id));
+        const needsGenericSync =
+          (openLocalCourses.length > 0 || cfgCoursesCount > 0) &&
+          (!pubInst || pubInst.onlineRegistrationConfig?.isOpen === false || pubCourses.length === 0 || hasMissingLocal);
+
+        if (needsGenericSync) {
+          setIsPublishingPortalCourses(true);
+          await syncAllCoursesToOnlinePortal(instId);
         }
       } catch (err) {
-        console.warn('[CoursesManagementView] Aviso na sincronização automática Moztechwave:', err);
+        console.warn('[CoursesManagementView] Aviso na sincronização automática do portal:', err);
       } finally {
         if (!cancelled) {
           setIsSeedingMoztechwave(false);
+          setIsPublishingPortalCourses(false);
         }
       }
     })();
@@ -149,7 +224,7 @@ export const CoursesManagementView: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [isMoztechwaveInstitution, firebaseUser?.uid, courses.length, activeRole, userProfile?.role]);
+  }, [activeInstitution?.id, portalSlug, isMoztechwaveInstitution, firebaseUser?.uid, courses.length, activeRole, userProfile?.role]);
 
   const handlePublishMoztechwaveTestData = async () => {
     if (isSeedingMoztechwave || !firebaseUser?.uid) return;

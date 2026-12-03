@@ -62,6 +62,21 @@ service cloud.firestore {
         );
     }
 
+    // Diretor oficial do Centro Infantil Céu Azul (exclusivamente ceu-azul-nacala; nunca Super Admin)
+    function isVerifiedCeuAzulDirector() {
+      return isSignedIn() &&
+        ('email_verified' in request.auth.token) &&
+        request.auth.token.email_verified == true &&
+        ('email' in request.auth.token) &&
+        request.auth.token.email.lower() == 'jafimpaulo8@gmail.com';
+    }
+
+    function isActiveCeuAzulDirector(instId) {
+      return instId == 'ceu-azul-nacala' &&
+        isVerifiedCeuAzulDirector() &&
+        (!hasUserProfile() || isUserDocActive(getUserData()));
+    }
+
     function isNonSuperAdminPayload(d) {
       return (!('role' in d) || !(d.role in ['SUPER_ADMIN', 'superadmin', 'Super Admin', 'Super Administrador'])) &&
              (!('roles' in d) || (d.roles is list && d.roles.size() <= 10 && !d.roles.hasAny(['SUPER_ADMIN', 'superadmin', 'Super Admin', 'Super Administrador']))) &&
@@ -93,6 +108,7 @@ service cloud.firestore {
       return isSignedIn() &&
         instId is string &&
         instId.size() > 0 && (
+          isActiveCeuAzulDirector(instId) ||
           (('institutionId' in request.auth.token) && request.auth.token.institutionId == instId) ||
           (hasUserProfile() && userDataBelongsToInst(getUserData(), instId))
         );
@@ -134,7 +150,7 @@ service cloud.firestore {
     }
 
     function isInstAdmin(instId) {
-      return isSuperAdmin() || (
+      return isSuperAdmin() || isActiveCeuAzulDirector(instId) || (
         isSignedIn() &&
         instId is string &&
         instId.size() > 0 &&
@@ -150,7 +166,7 @@ service cloud.firestore {
     }
 
     function isSecretaria(instId) {
-      return isSuperAdmin() || (
+      return isSuperAdmin() || isActiveCeuAzulDirector(instId) || (
         isSignedIn() &&
         instId is string &&
         instId.size() > 0 &&
@@ -168,7 +184,7 @@ service cloud.firestore {
     }
 
     function canManageCourses(instId) {
-      return isSuperAdmin() || (
+      return isSuperAdmin() || isActiveCeuAzulDirector(instId) || (
         isSignedIn() &&
         instId is string &&
         instId.size() > 0 &&
@@ -182,7 +198,7 @@ service cloud.firestore {
     }
 
     function canPublishPublicPortal(instId) {
-      return isSuperAdmin() || (
+      return isSuperAdmin() || isActiveCeuAzulDirector(instId) || (
         isSignedIn() &&
         instId is string &&
         instId.size() > 0 &&
@@ -196,7 +212,7 @@ service cloud.firestore {
     }
 
     function canManageJobVacancies(instId) {
-      return isSuperAdmin() || (
+      return isSuperAdmin() || isActiveCeuAzulDirector(instId) || (
         isSignedIn() &&
         instId is string &&
         instId.size() > 0 &&
@@ -210,7 +226,7 @@ service cloud.firestore {
     }
 
     function canReviewJobApplications(instId) {
-      return isSuperAdmin() || (
+      return isSuperAdmin() || isActiveCeuAzulDirector(instId) || (
         isSignedIn() &&
         instId is string &&
         instId.size() > 0 &&
@@ -221,7 +237,7 @@ service cloud.firestore {
 
     // FASE C: Permissão financeira estrita (exclui SECRETARIA de validações, recibos e contas)
     function isFinanceiro(instId) {
-      return isSuperAdmin() || (
+      return isSuperAdmin() || isActiveCeuAzulDirector(instId) || (
         isSignedIn() &&
         instId is string &&
         instId.size() > 0 &&
@@ -238,7 +254,7 @@ service cloud.firestore {
     }
 
     function isDocente(instId) {
-      return isSuperAdmin() || (
+      return isSuperAdmin() || isActiveCeuAzulDirector(instId) || (
         isSignedIn() &&
         instId is string &&
         instId.size() > 0 &&
@@ -255,7 +271,7 @@ service cloud.firestore {
     }
 
     function isPorteiro(instId) {
-      return isSuperAdmin() || (
+      return isSuperAdmin() || isActiveCeuAzulDirector(instId) || (
         isSignedIn() &&
         instId is string &&
         instId.size() > 0 &&
@@ -273,7 +289,7 @@ service cloud.firestore {
     }
 
     function isStaff(instId) {
-      return isSuperAdmin() || (
+      return isSuperAdmin() || isActiveCeuAzulDirector(instId) || (
         isSignedIn() &&
         instId is string &&
         instId.size() > 0 &&
@@ -294,7 +310,7 @@ service cloud.firestore {
     }
 
     function isTenantUser(instId) {
-      return isSuperAdmin() || (
+      return isSuperAdmin() || isActiveCeuAzulDirector(instId) || (
         isSignedIn() &&
         instId is string &&
         instId.size() > 0 &&
@@ -591,6 +607,19 @@ service cloud.firestore {
         (!('roles' in d) || (d.roles is list && d.roles.hasOnly(['ADMIN_INSTITUICAO'])));
     }
 
+    function isSelfServiceCeuAzulDirectorCreate(userId, d) {
+      return isSelf(userId) &&
+        isVerifiedCeuAzulDirector() &&
+        isNonSuperAdminPayload(d) &&
+        ('role' in d) &&
+        d.role == 'DIRETOR' &&
+        ('institutionId' in d) &&
+        d.institutionId == 'ceu-azul-nacala' &&
+        (!('institutionIds' in d) || (d.institutionIds is list && d.institutionIds.hasOnly(['ceu-azul-nacala']))) &&
+        (!('ownedInstitutions' in d) || (d.ownedInstitutions is list && d.ownedInstitutions.hasOnly(['ceu-azul-nacala']))) &&
+        (!('roles' in d) || (d.roles is list && d.roles.hasOnly(['DIRETOR'])));
+    }
+
     // -------------------------------------------------------------------------
     // FASE A: Utilizadores (/users/{userId}) — sem leitura pública nem auto-promoção
     // -------------------------------------------------------------------------
@@ -615,6 +644,7 @@ service cloud.firestore {
         isSuperAdmin() ||
         isValidUserInviteActivation(userId, request.resource.data) ||
         isSelfServiceInstitutionOwnerCreate(userId, request.resource.data) ||
+        isSelfServiceCeuAzulDirectorCreate(userId, request.resource.data) ||
         (
           userId != request.auth.uid &&
           ('institutionId' in request.resource.data) &&

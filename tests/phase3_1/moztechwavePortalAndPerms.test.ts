@@ -4,6 +4,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 import { INITIAL_INSTITUTIONS, COURSES_DATA } from '../../src/data/mockData';
+import { CEU_AZUL_INSTITUTION } from '../../src/data/ceuAzulData';
+import { buildMoztechwaveInstitutionModel } from '../../src/services/moztechwaveBootstrap';
 import { ROLE_DEFINITIONS, toCanonicalRole } from '../../src/types/rbac';
 import {
   buildPublicInstitutionFromModel,
@@ -11,6 +13,7 @@ import {
   executePublishPublicInstitutionTransaction,
   extractPublishedPublicCourses,
   extractSlugFromLocation,
+  findMatchingOnlineCourseId,
   getClientDirectWriteOverflowReasons,
   PublicInstitutionTxAdapter,
   resolveInstitutionSlug,
@@ -624,7 +627,76 @@ async function runTests() {
     assert.ok(fnIndexSrc.includes("['candidatos.config', 'cursos.create', 'cursos.edit']"));
   });
 
-  console.log(`\nResumo Moztechwave & Permissões Fase 3.1: ${passed}/12 testes concluídos com sucesso.`);
+  // 13. Catálogo público por centro e pré-selecção de curso ao entrar em /i/<slug>?course=...
+  await check('13. extractPublishedPublicCourses por centro e findMatchingOnlineCourseId por ID ou nome acentuado', () => {
+    const pubMoz = buildPublicInstitutionFromModel(store.privInsts.get('inst-1') as Institution);
+    const closedCenter = buildPublicInstitutionFromModel({
+      ...(INITIAL_INSTITUTIONS[0] as Institution),
+      id: 'inst-closed',
+      name: 'Centro Fechado Teste',
+      slug: 'centro-fechado',
+      onlineRegistrationConfig: {
+        ...pubMoz.onlineRegistrationConfig!,
+        institutionId: 'inst-closed',
+        isOpen: false
+      }
+    });
+
+    const coursesExtracted = extractPublishedPublicCourses([pubMoz, closedCenter]);
+    assert.ok(coursesExtracted.length >= 15);
+    assert.ok(coursesExtracted.every((c) => c.instSlug === 'moztechwave'));
+    assert.ok(coursesExtracted.every((c) => c.institutionId === 'inst-1'));
+
+    const cfgCourses = pubMoz.onlineRegistrationConfig?.coursesConfig || [];
+    assert.equal(findMatchingOnlineCourseId(cfgCourses, 'crs-moz-test-solar'), 'crs-moz-test-solar');
+    assert.equal(
+      findMatchingOnlineCourseId(cfgCourses, 'instalacao de paineis solares & energia renovavel'),
+      'crs-moz-test-solar'
+    );
+    assert.equal(findMatchingOnlineCourseId(cfgCourses, 'Inglês'), cfgCourses.find((c) => c.courseName.toLowerCase().includes('ingl'))?.courseId || null);
+  });
+
+  // 14. Céu Azul & Moztechwave auto-publicação direta dentro dos limites de firestore.rules e sem fallback estático
+  await check('14. Céu Azul e Moztechwave cumprem limites client-direct, regras Diretor Céu Azul e sem KNOWN_INSTITUTIONS', () => {
+    const ceuInst = CEU_AZUL_INSTITUTION as Institution;
+    const ceuPub = buildPublicInstitutionFromModel(ceuInst);
+    assert.equal(ceuPub.slug, 'ceu-azul-nacala');
+    const ceuOverflow = getClientDirectWriteOverflowReasons(ceuPub);
+    assert.deepEqual(ceuOverflow, [], `Overflow inesperado no payload Céu Azul: ${ceuOverflow.join('; ')}`);
+
+    const ceuExtracted = extractPublishedPublicCourses([ceuPub]);
+    assert.equal(ceuExtracted.length, 5);
+    assert.ok(ceuExtracted.every((c) => c.instSlug === 'ceu-azul-nacala'));
+    assert.ok(ceuExtracted.every((c) => c.institutionId === 'ceu-azul-nacala'));
+
+    const mozModel = buildMoztechwaveInstitutionModel();
+    const mozPub = buildPublicInstitutionFromModel(mozModel);
+    assert.equal(mozPub.slug, 'moztechwave');
+    const mozOverflow = getClientDirectWriteOverflowReasons(mozPub);
+    assert.deepEqual(mozOverflow, [], `Overflow inesperado no payload Moztechwave: ${mozOverflow.join('; ')}`);
+    assert.ok((mozPub.onlineRegistrationConfig?.coursesConfig?.length || 0) <= 20);
+    assert.ok((mozPub.onlineRegistrationConfig?.customQuestions?.length || 0) <= 4);
+    assert.ok((mozPub.branches?.length || 0) <= 6);
+
+    const rootRules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+    for (const marker of [
+      'function isVerifiedCeuAzulDirector()',
+      'function isActiveCeuAzulDirector(instId)',
+      'function isSelfServiceCeuAzulDirectorCreate(userId, d)',
+      "instId == 'ceu-azul-nacala'",
+      "d.institutionId == 'ceu-azul-nacala'"
+    ]) {
+      assert.ok(rootRules.includes(marker), `Marcador Céu Azul ausente em firestore.rules: ${marker}`);
+    }
+
+    const publicRegSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/views/public/PublicRegistrationView.tsx'),
+      'utf8'
+    );
+    assert.equal(publicRegSrc.includes('KNOWN_INSTITUTIONS'), false, 'PublicRegistrationView não deve conter fallback KNOWN_INSTITUTIONS');
+  });
+
+  console.log(`\nResumo Moztechwave & Permissões Fase 3.1: ${passed}/14 testes concluídos com sucesso.`);
 }
 
 runTests().catch((err) => {

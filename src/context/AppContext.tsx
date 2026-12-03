@@ -132,7 +132,7 @@ import {
   CEU_AZUL_STUDENTS, 
   CEU_AZUL_DIRECTOR
 } from '../data/ceuAzulData';
-import { bootstrapCeuAzul } from '../services/ceuAzulBootstrap';
+import { bootstrapAndPublishCeuAzul, bootstrapCeuAzul } from '../services/ceuAzulBootstrap';
 import { bootstrapMoztechwaveIfEmpty } from '../services/moztechwaveBootstrap';
 import { generateDigitalSeal, generateVerificationHash, checkUserSignatureAuthorization } from '../utils/signatureSecurity';
 import { resolveInstitutionIdentity } from '../utils/institutionIdentity';
@@ -232,11 +232,14 @@ import {
   checkIsSuperAdmin
 } from '../services/firestoreService';
 import {
+  extractPublishedPublicCourses,
   extractSlugFromLocation,
+  fetchPublishedPublicInstitutionStrict,
   isPublicJobsPath,
   isPublicRegistrationPath,
   normalizeSlug,
   PublicInstitutionSyncResult,
+  resolveInstitutionSlug,
   syncPublicInstitutionMetadata,
   unpublishPublicInstitution
 } from '../services/publicInstitutionService';
@@ -1063,9 +1066,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeInstitutionId, setActiveInstitutionId] = useState<string>('');
   const [activeBranchId, setActiveBranchId] = useState<string>('todas');
   const activeInstitutionIdRef = useRef<string>('');
+  const allInstitutionsRef = useRef<Institution[]>([]);
   const activeRoleRef = useRef<UserRole>(activeRole);
   const authorizedRolesRef = useRef<UserRole[]>(authorizedRoles);
   const latestTenantLoadRef = useRef<number>(0);
+  const autoPortalSyncedInstsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    allInstitutionsRef.current = allInstitutions;
+  }, [allInstitutions]);
 
   useEffect(() => {
     activeInstitutionIdRef.current = activeInstitutionId;
@@ -1567,12 +1576,99 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setActiveTeacherId(null);
   };
 
+  const ensureActiveInstitutionPortalSynced = async (
+    inst: Institution | undefined,
+    loadedCourses: Course[],
+    role: UserRole,
+    fbUserObj?: User | null
+  ) => {
+    if (!inst?.id || !fbUserObj?.uid) return;
+    const canonical = toCanonicalRole(role);
+    if (!['SUPER_ADMIN', 'ADMIN_INSTITUICAO', 'DIRETOR', 'CEO', 'SECRETARIA'].includes(canonical)) {
+      return;
+    }
+    const normalizedStatus = String(inst.status || '').trim().toLowerCase();
+    if (
+      inst.publicPortalPublished === false ||
+      ['suspensa', 'suspenso', 'inativa', 'inativo', 'inactiva', 'inactivo', 'bloqueada', 'bloqueado'].includes(normalizedStatus)
+    ) {
+      return;
+    }
+    if (autoPortalSyncedInstsRef.current.has(inst.id)) return;
+    autoPortalSyncedInstsRef.current.add(inst.id);
+
+    try {
+      const slug = resolveInstitutionSlug(inst);
+      const checkRes = await fetchPublishedPublicInstitutionStrict(slug);
+      const pubCourses = checkRes.institution
+        ? extractPublishedPublicCourses([checkRes.institution])
+        : [];
+      const openLocalCourses = loadedCourses.filter(
+        (c) => c.institutionId === inst.id && c.status !== 'Suspenso' && c.status !== 'Em Planejamento'
+      );
+      const pubCourseIds = new Set(pubCourses.map((c) => c.courseId));
+      const hasMissingCourse = openLocalCourses.some((c) => !pubCourseIds.has(c.id));
+      const cfgCoursesCount = Array.isArray(inst.onlineRegistrationConfig?.coursesConfig)
+        ? inst.onlineRegistrationConfig.coursesConfig.filter((c) => c.active !== false).length
+        : 0;
+      const needsPublish =
+        !checkRes.institution ||
+        checkRes.institution.onlineRegistrationConfig?.isOpen === false ||
+        hasMissingCourse ||
+        (pubCourses.length === 0 && (openLocalCourses.length > 0 || cfgCoursesCount > 0));
+
+      if (!needsPublish) return;
+
+      if (inst.id === 'inst-1') {
+        const published = await bootstrapMoztechwaveIfEmpty({
+          uid: fbUserObj.uid,
+          name: fbUserObj.displayName || fbUserObj.email || 'Direção / Secretaria',
+          role: String(role),
+          roles: [String(role)],
+          institutionId: inst.id,
+          email: fbUserObj.email || undefined,
+          emailVerified: fbUserObj.emailVerified === true,
+          isSuperAdmin:
+            canonical === 'SUPER_ADMIN' ||
+            (fbUserObj.emailVerified === true && fbUserObj.email?.toLowerCase() === 'moztechwavenacala8@gmail.com')
+        });
+        if (published && activeInstitutionIdRef.current === 'inst-1') {
+          void refreshInstitutionCourses('inst-1');
+        }
+        return;
+      }
+
+      if (inst.id === CEU_AZUL_INSTITUTION_ID) {
+        const res = await bootstrapAndPublishCeuAzul(fbUserObj.uid, { currentInstitution: inst });
+        if (res.portalPublished) {
+          setAllInstitutions((prev) =>
+            prev.some((i) => i.id === res.institution.id)
+              ? prev.map((i) => (i.id === res.institution.id ? res.institution : i))
+              : [res.institution, ...prev]
+          );
+          if (activeInstitutionIdRef.current === CEU_AZUL_INSTITUTION_ID) {
+            void refreshInstitutionCourses(CEU_AZUL_INSTITUTION_ID);
+          }
+        }
+        return;
+      }
+
+      if (openLocalCourses.length > 0 || cfgCoursesCount > 0) {
+        await syncCourseWithOnlinePortal(null, undefined, true, loadedCourses, inst.id, inst);
+      }
+    } catch (err) {
+      autoPortalSyncedInstsRef.current.delete(inst.id);
+      console.warn(`[AppContext] Aviso na auto-sincronização pública de ${inst.id}:`, err);
+    }
+  };
+
   const loadInstitutionTenantData = async (
     instId: string,
     branchId: string,
     role: UserRole,
     fbUserObj?: User | null,
-    linkedStudentIds?: string[]
+    linkedStudentIds?: string[],
+    instOverride?: Institution
   ) => {
     const requestId = ++latestTenantLoadRef.current;
     clearTenantData();
@@ -1679,6 +1775,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAllCashSessions(cloudCash || []);
         setAllApplications(cloudApplications || []);
         setAllAccessLogs(cloudAccess || []);
+
+        const resolvedInstForSync =
+          instOverride || allInstitutionsRef.current.find((i) => i.id === instId);
+        void ensureActiveInstitutionPortalSynced(
+          resolvedInstForSync,
+          cloudCourses || [],
+          role,
+          fbUserObj
+        );
       }
     } catch (err) {
       console.warn('Tenant data load error:', err);
@@ -1800,14 +1905,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 }
               })
               .catch(err => console.warn('Moztechwave bootstrap warning:', err));
-          } else if (user.email === 'jafimpaulo8@gmail.com') {
+          } else if (user.email?.toLowerCase() === 'jafimpaulo8@gmail.com') {
             // Fase A: Jafim Paulo é exclusivamente DIRETOR de ceu-azul-nacala (sem SUPER_ADMIN)
             effectiveRole = 'DIRETOR';
             userAuthRoles = ['DIRETOR'];
             effectiveInstId = CEU_AZUL_INSTITUTION_ID;
             effectiveBranchId = existing?.branchId || 'branch-ceu-azul-main';
             allowedInstIds = [CEU_AZUL_INSTITUTION_ID];
-            setUserProfile({
+            const jafimProfile: UserProfile & { institutionIds: string[]; roles: string[]; status: string } = {
               id: user.uid,
               name: existing?.name || 'Jafim Paulo Rupia',
               email: 'jafimpaulo8@gmail.com',
@@ -1817,9 +1922,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               institutionIds: [CEU_AZUL_INSTITUTION_ID],
               branchId: effectiveBranchId,
               status: 'Ativo'
-            });
+            };
+            setUserProfile(jafimProfile);
             setHasSigarProfile(true);
-            bootstrapCeuAzul(user.uid).catch(err => console.warn('Ceu Azul bootstrap error:', err));
+            if (!existing && user.emailVerified === true) {
+              void saveUserProfile(jafimProfile).catch((err) =>
+                console.warn('Ceu Azul profile auto-provision note:', err)
+              );
+            }
+            bootstrapAndPublishCeuAzul(user.uid)
+              .then((res) => {
+                if (res.portalPublished) {
+                  setAllInstitutions((prev) =>
+                    prev.some((i) => i.id === res.institution.id)
+                      ? prev.map((i) => (i.id === res.institution.id ? res.institution : i))
+                      : [res.institution, ...prev]
+                  );
+                }
+                if (activeInstitutionIdRef.current === CEU_AZUL_INSTITUTION_ID) {
+                  void refreshInstitutionCourses(CEU_AZUL_INSTITUTION_ID);
+                }
+              })
+              .catch(err => console.warn('Ceu Azul bootstrap error:', err));
           } else if (existing) {
             const rawRoles = Array.isArray(existing.roles) && existing.roles.length > 0
               ? existing.roles
@@ -1960,6 +2084,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
           }
 
+          allInstitutionsRef.current = resolvedInsts;
           setAllInstitutions(resolvedInsts);
 
           let finalActiveInstId = '';
@@ -1984,7 +2109,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ...((existing as any)?.studentId ? [(existing as any).studentId] : []),
             ...(Array.isArray((existing as any)?.studentIds) ? (existing as any).studentIds : [])
           ].filter(Boolean)));
-          await loadInstitutionTenantData(finalActiveInstId, effectiveBranchId, effectiveRole, user, linkedStudentIds);
+          await loadInstitutionTenantData(finalActiveInstId, effectiveBranchId, effectiveRole, user, linkedStudentIds, activeInstObj);
         } catch (e) {
           console.warn('Profile sync info:', e);
         } finally {
@@ -2411,7 +2536,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     onPrivateSaveFailed?: () => void
   ): Promise<PublicInstitutionSyncResult> => {
-    const canonical = toCanonicalRole(activeRole);
+    const canonical = toCanonicalRole(activeRoleRef.current || activeRole);
     const isFullInstAdmin =
       canonical === 'SUPER_ADMIN' ||
       canonical === 'ADMIN_INSTITUICAO' ||
@@ -2991,7 +3116,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
 
-        if (params.course) url.searchParams.set('course', params.course);
+        if (params.course) {
+          url.searchParams.set('course', String(params.course));
+        } else {
+          url.searchParams.delete('course');
+        }
         window.history.pushState(null, '', url.toString());
       }
     } catch (e) {
@@ -3018,13 +3147,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     if (inst?.id) {
-      setAllInstitutions(prev => deduplicateInstitutions(
-        prev.some(i => i.id === inst.id) ? prev.map(i => (i.id === inst.id ? inst : i)) : [inst, ...prev]
-      ));
+      setAllInstitutions(prev => {
+        const next = deduplicateInstitutions(
+          prev.some(i => i.id === inst.id) ? prev.map(i => (i.id === inst.id ? inst : i)) : [inst, ...prev]
+        );
+        allInstitutionsRef.current = next;
+        return next;
+      });
       setActiveInstitutionId(inst.id);
       setActiveBranchId('todas');
       tenantManager.switchInstitution(inst.id, inst.name, inst.branches || []);
-      void loadInstitutionTenantData(inst.id, 'todas', activeRole, firebaseUser);
+      void loadInstitutionTenantData(inst.id, 'todas', activeRoleRef.current || activeRole, firebaseUser, undefined, inst);
     } else {
       setActiveInstitutionId('');
       setActiveBranchId('todas');
@@ -4503,13 +4636,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     courseObj: Course | null,
     deletedCourseId?: string,
     forcePublishAll = false,
-    coursesOverride?: Course[]
+    coursesOverride?: Course[],
+    explicitInstId?: string,
+    institutionOverride?: Institution
   ): Promise<PublicInstitutionSyncResult> => {
-    const targetInstId = courseObj?.institutionId || activeInstitutionId || activeInstitution?.id;
+    const targetInstId =
+      explicitInstId || courseObj?.institutionId || activeInstitutionIdRef.current || activeInstitutionId || activeInstitution?.id;
     const baseInst =
+      (institutionOverride && institutionOverride.id === targetInstId ? institutionOverride : null) ||
+      allInstitutionsRef.current.find((i) => i.id === targetInstId) ||
       allInstitutions.find((i) => i.id === targetInstId) ||
-      (activeInstitution?.id === targetInstId ? activeInstitution : activeInstitution?.id ? activeInstitution : null);
-    if (!baseInst?.id) {
+      (activeInstitution?.id === targetInstId ? activeInstitution : null);
+    if (!baseInst?.id || baseInst.id !== targetInstId) {
       return {
         status: 'error',
         error: 'Nenhuma instituição activa seleccionada para sincronizar cursos no portal público.'
@@ -4586,13 +4724,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     nextCoursesConfig.sort((a, b) => Number(b.active !== false) - Number(a.active !== false));
 
+    const isPublishingActiveCourse = Boolean(
+      courseObj &&
+        courseObj.status !== 'Suspenso' &&
+        courseObj.status !== 'Em Planejamento'
+    );
+    const shouldEnsurePublicPortal = forcePublishAll || isPublishingActiveCourse;
+
     const updatedInst: Institution = {
       ...baseInst,
-      publicPortalPublished: baseInst.publicPortalPublished !== false,
+      publicPortalPublished: shouldEnsurePublicPortal ? true : baseInst.publicPortalPublished !== false,
       onlineRegistrationConfig: {
         ...currentCfg,
         institutionId: baseInst.id,
-        isOpen: currentCfg.isOpen !== false,
+        isOpen: shouldEnsurePublicPortal ? true : currentCfg.isOpen !== false,
         coursesConfig: nextCoursesConfig
       }
     };
@@ -4644,7 +4789,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       console.warn('[AppContext] Aviso ao ler cursos do Firestore para publicação:', err);
     }
 
-    return await syncCourseWithOnlinePortal(null, undefined, true, instCourses);
+    return await syncCourseWithOnlinePortal(null, undefined, true, instCourses, targetInstId);
   };
 
   const addCourse = async (

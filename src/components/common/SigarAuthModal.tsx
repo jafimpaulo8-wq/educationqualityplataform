@@ -29,6 +29,8 @@ import {
 } from '../../services/inviteAuthService';
 import { getDefaultRouteForRole } from '../../security/routeSecurity';
 import { CEU_AZUL_INSTITUTION } from '../../data/ceuAzulData';
+import { bootstrapAndPublishCeuAzul } from '../../services/ceuAzulBootstrap';
+import { bootstrapMoztechwaveIfEmpty } from '../../services/moztechwaveBootstrap';
 import { InstitutionOnboardingQuestionnaire } from '../onboarding/InstitutionOnboardingQuestionnaire';
 
 interface SigarAuthModalProps {
@@ -163,6 +165,14 @@ export const SigarAuthModal: React.FC<SigarAuthModalProps> = ({
       );
       setActiveRole('SUPER_ADMIN');
       setHasSigarProfile(true);
+      void bootstrapMoztechwaveIfEmpty({
+        uid: user.uid,
+        name: existingData?.name || 'Super Admin Global',
+        role: 'SUPER_ADMIN',
+        email: user.email || undefined,
+        emailVerified: true,
+        isSuperAdmin: true
+      }).catch(() => undefined);
       soundManager.playSuccess();
       addNotification({
         title: 'Super Admin Global Conectado',
@@ -171,6 +181,52 @@ export const SigarAuthModal: React.FC<SigarAuthModalProps> = ({
       });
       onClose();
       navigate('moztechwave_core');
+      return;
+    }
+
+    // 1b. Diretor oficial do Centro Infantil Céu Azul (mesmo antes de existir /users/{uid})
+    if (user.email?.toLowerCase() === 'jafimpaulo8@gmail.com') {
+      if (!user.emailVerified) {
+        soundManager.playError();
+        setFeedback({
+          success: false,
+          message: 'A conta de Diretor requer e-mail verificado no Firebase Auth.'
+        });
+        return;
+      }
+      const existingData = userDocSnap.exists() ? userDocSnap.data() : {};
+      const ceuProfile = {
+        id: user.uid,
+        uid: user.uid,
+        name: existingData?.name || 'Jafim Paulo Rupia',
+        displayName: existingData?.displayName || 'Jafim Paulo Rupia',
+        email: 'jafimpaulo8@gmail.com',
+        role: 'DIRETOR' as UserRole,
+        roles: ['DIRETOR' as UserRole],
+        institutionId: 'ceu-azul-nacala',
+        institutionIds: ['ceu-azul-nacala'],
+        branchId: existingData?.branchId || 'branch-ceu-azul-main',
+        status: existingData?.status || 'Ativo',
+        lastLoginAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+      if (!userDocSnap.exists()) {
+        await setDoc(userDocRef, ceuProfile, { merge: true });
+      } else {
+        await setDoc(
+          userDocRef,
+          { lastLoginAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+          { merge: true }
+        );
+      }
+      setActiveInstitution(CEU_AZUL_INSTITUTION);
+      setActiveBranchId(ceuProfile.branchId);
+      setActiveRole('DIRETOR');
+      setHasSigarProfile(true);
+      void bootstrapAndPublishCeuAzul(user.uid).catch(() => undefined);
+      soundManager.playSuccess();
+      navigate(getDefaultRouteForRole('DIRETOR'));
+      onClose();
       return;
     }
 

@@ -27,7 +27,8 @@ import {
   Building2,
   MapPin,
   KeyRound,
-  Briefcase
+  Briefcase,
+  ChevronRight
 } from 'lucide-react';
 import { PORTAL_BACKDROPS, resolveCourseCoverImage } from '../../assets/institutionalMedia';
 import confetti from 'canvas-confetti';
@@ -46,14 +47,19 @@ import {
   toCanonicalRole
 } from '../../types';
 import {
+  extractPublishedPublicCourses,
   extractSlugFromLocation,
-  fetchPublicInstitutionsIndex,
   fetchPublishedPublicInstitutionStrict,
+  findMatchingOnlineCourseId,
+  resolveInstitutionSlug,
   resolvePublicInstitutionStrictWithAliases,
+  subscribePublicInstitutionsCatalog,
   compressImageToBase64,
   generateSecureInvitationToken,
   normalizeSlug
 } from '../../services/publicInstitutionService';
+import { seedMoztechwaveCoursesAndVacancies } from '../../services/moztechwaveBootstrap';
+import { bootstrapAndPublishCeuAzul } from '../../services/ceuAzulBootstrap';
 import {
   computeSha256Hex,
   createEmptyOnlineRegistrationConfig,
@@ -133,6 +139,8 @@ export const PublicRegistrationView: React.FC = () => {
     userProfile,
     addApplication,
     firebaseUser,
+    loginWithGoogle,
+    syncAllCoursesToOnlinePortal,
     navigate,
     routeParams,
     openWhatsAppMessage,
@@ -140,6 +148,7 @@ export const PublicRegistrationView: React.FC = () => {
     themeMode
   } = useApp();
   const { success: toastSuccess, error: toastError } = useToast();
+  const [isPublishingFromPortal, setIsPublishingFromPortal] = useState(false);
 
   const isLight = themeMode === 'branco';
 
@@ -151,12 +160,25 @@ export const PublicRegistrationView: React.FC = () => {
     return new URLSearchParams(window.location.search).get('preview') === 'true';
   });
 
+  const routeParamCourse = String(routeParams?.course || routeParams?.courseId || '').trim();
+  const [requestedCourseParam, setRequestedCourseParam] = useState<string>(() => {
+    if (routeParamCourse) return routeParamCourse;
+    if (typeof window === 'undefined') return '';
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('course') || params.get('courseId') || '').trim();
+  });
+
   useEffect(() => {
     const syncSlug = () => {
       const next = extractSlugFromBrowser() || routeParamSlug;
       setUrlSlug(next);
       if (typeof window !== 'undefined') {
-        setIsPreviewModeParam(new URLSearchParams(window.location.search).get('preview') === 'true');
+        const params = new URLSearchParams(window.location.search);
+        setIsPreviewModeParam(params.get('preview') === 'true');
+        const nextCourse = routeParamCourse || (params.get('course') || params.get('courseId') || '').trim();
+        setRequestedCourseParam(nextCourse);
+      } else if (routeParamCourse) {
+        setRequestedCourseParam(routeParamCourse);
       }
     };
     syncSlug();
@@ -166,7 +188,7 @@ export const PublicRegistrationView: React.FC = () => {
       window.removeEventListener('hashchange', syncSlug);
       window.removeEventListener('popstate', syncSlug);
     };
-  }, [routeParamSlug]);
+  }, [routeParamSlug, routeParamCourse]);
 
   // Resolução Assíncrona e Isolada da Instituição Pública
   const [resolvedPublicInst, setResolvedPublicInst] = useState<PublicInstitution | null>(null);
@@ -177,6 +199,7 @@ export const PublicRegistrationView: React.FC = () => {
   const [directoryInstitutions, setDirectoryInstitutions] = useState<PublicInstitution[]>([]);
   const [isLoadingDirectory, setIsLoadingDirectory] = useState<boolean>(false);
   const [directoryError, setDirectoryError] = useState<string | null>(null);
+  const [expandedDirectoryInsts, setExpandedDirectoryInsts] = useState<Record<string, boolean>>({});
 
   // Active Main View Tab & Step State
   const [activeTab, setActiveTab] = useState<'formulario' | 'consultar'>('formulario');
@@ -272,47 +295,24 @@ export const PublicRegistrationView: React.FC = () => {
       setIsLoadingDirectory(true);
       setDirectoryError(null);
 
-      (async () => {
-        const indexRes = await fetchPublicInstitutionsIndex();
-        if (isCancelled) return;
-        if (indexRes.error) {
-          setDirectoryInstitutions([]);
-          setDirectoryError(indexRes.error);
-          setIsLoadingDirectory(false);
-          return;
-        }
-        if (indexRes.slugs.length === 0) {
-          setDirectoryInstitutions([]);
+      const unsubscribe = subscribePublicInstitutionsCatalog(
+        (list) => {
+          if (isCancelled) return;
+          setDirectoryInstitutions(list);
           setDirectoryError(null);
           setIsLoadingDirectory(false);
-          return;
-        }
-        const results = await Promise.all(
-          indexRes.slugs.map((s) => fetchPublishedPublicInstitutionStrict(s))
-        );
-        if (isCancelled) return;
-        const map = new Map<string, PublicInstitution>();
-        const errs: string[] = [];
-        for (const r of results) {
-          if (r.error) errs.push(r.error);
-          if (r.institution && r.institution.institutionId && !map.has(r.institution.institutionId)) {
-            map.set(r.institution.institutionId, r.institution);
-          }
-        }
-        const list = Array.from(map.values());
-        setDirectoryInstitutions(list);
-        setDirectoryError(list.length === 0 && errs.length > 0 ? errs[0] : null);
-        setIsLoadingDirectory(false);
-      })().catch((err: any) => {
-        if (!isCancelled) {
+        },
+        (errMessage) => {
+          if (isCancelled) return;
           setDirectoryInstitutions([]);
-          setDirectoryError(err?.message || 'Erro ao carregar catálogo de instituições públicas.');
+          setDirectoryError(errMessage || 'Erro ao carregar catálogo de instituições públicas.');
           setIsLoadingDirectory(false);
         }
-      });
+      );
 
       return () => {
         isCancelled = true;
+        unsubscribe();
       };
     }
 
@@ -354,6 +354,188 @@ export const PublicRegistrationView: React.FC = () => {
       isCancelled = true;
     };
   }, [urlSlug, isPreviewAuthorized, authorizedPreviewPool]);
+
+  const canAuthenticatedStaffPublishPortal = useMemo(() => {
+    if (!firebaseUser?.uid) return false;
+    const rolesPool = [
+      toCanonicalRole(activeRole),
+      ...(authorizedRoles || []).map((r) => toCanonicalRole(r)),
+      ...(userProfile?.role ? [toCanonicalRole(userProfile.role)] : [])
+    ];
+    const isSuper =
+      rolesPool.includes('SUPER_ADMIN') ||
+      (firebaseUser.emailVerified === true &&
+        firebaseUser.email?.toLowerCase() === 'moztechwavenacala8@gmail.com');
+    const isVerifiedCeuAzulDir =
+      firebaseUser.emailVerified === true &&
+      firebaseUser.email?.toLowerCase() === 'jafimpaulo8@gmail.com';
+    const isStaffPublisher =
+      isSuper ||
+      isVerifiedCeuAzulDir ||
+      rolesPool.some((r) => ['ADMIN_INSTITUICAO', 'DIRETOR', 'CEO', 'SECRETARIA'].includes(r));
+    if (!isStaffPublisher) return false;
+
+    if (!urlSlug || isSuper) return true;
+
+    if (urlSlug === 'ceu-azul-nacala' && isVerifiedCeuAzulDir) {
+      return true;
+    }
+
+    const ownedPool = [
+      activeInstitution,
+      ...allInstitutions.filter((inst) => {
+        const instId = inst?.id;
+        if (!instId) return false;
+        return (
+          instId === userProfile?.institutionId ||
+          instId === activeInstitution?.id ||
+          (Array.isArray(userProfile?.institutionIds) && userProfile.institutionIds.includes(instId)) ||
+          (Array.isArray(userProfile?.ownedInstitutions) && userProfile.ownedInstitutions.includes(instId))
+        );
+      })
+    ].filter((inst) => Boolean(inst?.id));
+
+    return ownedPool.some(
+      (inst) =>
+        resolveInstitutionSlug(inst) === urlSlug ||
+        (Array.isArray(inst.slugAliases) && inst.slugAliases.some((a) => normalizeSlug(a) === urlSlug))
+    );
+  }, [firebaseUser, activeRole, authorizedRoles, userProfile, urlSlug, activeInstitution, allInstitutions]);
+
+  const handlePublishPortalDirectly = async (targetSlugInput?: string) => {
+    if (!firebaseUser?.uid || isPublishingFromPortal) return;
+    setIsPublishingFromPortal(true);
+    try {
+      const targetSlug = normalizeSlug(targetSlugInput || urlSlug || '');
+      const isSuper =
+        toCanonicalRole(activeRole) === 'SUPER_ADMIN' ||
+        (firebaseUser.emailVerified === true &&
+          firebaseUser.email?.toLowerCase() === 'moztechwavenacala8@gmail.com');
+      const actor = {
+        uid: firebaseUser.uid,
+        name: userProfile?.name || firebaseUser.displayName || firebaseUser.email || 'Administração',
+        role: String(activeRole || userProfile?.role || 'DIRETOR'),
+        roles: Array.isArray((userProfile as any)?.roles)
+          ? (userProfile as any).roles.map((r: any) => String(r))
+          : [String(activeRole || 'DIRETOR')],
+        institutionId: userProfile?.institutionId || activeInstitution?.id,
+        institutionIds: Array.isArray(userProfile?.institutionIds) ? userProfile.institutionIds : undefined,
+        ownedInstitutions: Array.isArray(userProfile?.ownedInstitutions) ? userProfile.ownedInstitutions : undefined,
+        email: firebaseUser.email || undefined,
+        emailVerified: firebaseUser.emailVerified === true,
+        isSuperAdmin: isSuper
+      };
+
+      const isCeuDir =
+        firebaseUser.emailVerified === true &&
+        firebaseUser.email?.toLowerCase() === 'jafimpaulo8@gmail.com';
+
+      let publishedOk = false;
+      let errMsg = '';
+
+      if (targetSlug === 'moztechwave' || activeInstitution?.id === 'inst-1' || (isSuper && !targetSlug)) {
+        const res = await seedMoztechwaveCoursesAndVacancies(actor, {
+          force: false,
+          currentInstitution: activeInstitution?.id === 'inst-1' ? activeInstitution : null
+        });
+        publishedOk = res.portalPublished;
+        errMsg = res.portalError || res.warnings[0] || '';
+      }
+      if (targetSlug === 'ceu-azul-nacala' || activeInstitution?.id === 'ceu-azul-nacala' || (isCeuDir && !targetSlug) || (isSuper && !targetSlug)) {
+        const res = await bootstrapAndPublishCeuAzul(firebaseUser.uid, {
+          force: true,
+          currentInstitution: activeInstitution?.id === 'ceu-azul-nacala' ? activeInstitution : null
+        });
+        publishedOk = publishedOk || res.portalPublished;
+        if (!res.portalPublished && res.portalError && !errMsg) errMsg = res.portalError;
+      } else if (activeInstitution?.id && activeInstitution.id !== 'inst-1' && activeInstitution.id !== 'ceu-azul-nacala') {
+        const res = await syncAllCoursesToOnlinePortal(activeInstitution.id);
+        publishedOk = res.status === 'success';
+        errMsg = res.error || res.reason || '';
+      }
+
+      if (targetSlug) {
+        const resolved = await resolvePublicInstitutionStrictWithAliases(targetSlug);
+        if (resolved.institution) {
+          setResolvedPublicInst(resolved.institution);
+          setSlugNotFound(false);
+          setInstLoadError(null);
+          publishedOk = true;
+        }
+      }
+
+      if (publishedOk) {
+        toastSuccess('Portal Publicado', 'O portal e os cursos foram publicados em publicInstitutions.');
+      } else if (errMsg) {
+        toastError('Falha ao Publicar Portal', errMsg);
+      }
+    } catch (err: any) {
+      toastError('Erro ao Publicar Portal', err?.message || 'Não foi possível publicar o portal.');
+    } finally {
+      setIsPublishingFromPortal(false);
+    }
+  };
+
+  const handleGoogleSignInAndPublish = async (targetSlugInput?: string) => {
+    if (isPublishingFromPortal) return;
+    setIsPublishingFromPortal(true);
+    try {
+      const signedUser = await loginWithGoogle();
+      if (!signedUser?.uid) return;
+      const targetSlug = normalizeSlug(targetSlugInput || urlSlug || '');
+      const isSuper =
+        signedUser.emailVerified === true &&
+        signedUser.email?.toLowerCase() === 'moztechwavenacala8@gmail.com';
+      const isCeuDir =
+        signedUser.emailVerified === true &&
+        signedUser.email?.toLowerCase() === 'jafimpaulo8@gmail.com';
+
+      let publishedOk = false;
+      let errMsg = '';
+
+      if (isSuper || targetSlug === 'moztechwave') {
+        const res = await seedMoztechwaveCoursesAndVacancies(
+          {
+            uid: signedUser.uid,
+            name: signedUser.displayName || signedUser.email || 'Administração',
+            role: isSuper ? 'SUPER_ADMIN' : 'DIRETOR',
+            email: signedUser.email || undefined,
+            emailVerified: signedUser.emailVerified === true,
+            isSuperAdmin: isSuper
+          },
+          { force: false }
+        );
+        publishedOk = res.portalPublished;
+        errMsg = res.portalError || res.warnings[0] || '';
+      }
+
+      if (isCeuDir || (isSuper && (!targetSlug || targetSlug === 'ceu-azul-nacala'))) {
+        const res = await bootstrapAndPublishCeuAzul(signedUser.uid, { force: true });
+        publishedOk = publishedOk || res.portalPublished;
+        if (!res.portalPublished && res.portalError && !errMsg) errMsg = res.portalError;
+      }
+
+      if (targetSlug) {
+        const resolved = await resolvePublicInstitutionStrictWithAliases(targetSlug);
+        if (resolved.institution) {
+          setResolvedPublicInst(resolved.institution);
+          setSlugNotFound(false);
+          setInstLoadError(null);
+          publishedOk = true;
+        }
+      }
+
+      if (publishedOk) {
+        toastSuccess('Portal Publicado', 'Sessão autenticada e portal publicado com sucesso.');
+      } else if (errMsg) {
+        toastError('Publicação Pendente', errMsg);
+      }
+    } catch (err: any) {
+      toastError('Erro ao Autenticar/Publicar', err?.message || 'Não foi possível iniciar sessão e publicar.');
+    } finally {
+      setIsPublishingFromPortal(false);
+    }
+  };
 
   useEffect(() => {
     if (resolvedPublicInst && !slugNotFound && !instLoadError) {
@@ -488,15 +670,30 @@ export const PublicRegistrationView: React.FC = () => {
   }, [activeCourses, courseCategoryFilter]);
 
   const [selectedCourseId, setSelectedCourseId] = useState<string>('');
+  const lastAppliedRequestedCourseRef = useRef<string>('');
 
   useEffect(() => {
     const availableCourses = activeCourses.filter(c => !isCourseSoldOut(c));
-    if (availableCourses.length > 0 && !availableCourses.some(c => c.courseId === selectedCourseId)) {
-      setSelectedCourseId(availableCourses[0].courseId);
-    } else if (availableCourses.length === 0) {
+    if (availableCourses.length === 0) {
       setSelectedCourseId('');
+      return;
     }
-  }, [activeCourses, selectedCourseId]);
+
+    const requestedMatchId = findMatchingOnlineCourseId(availableCourses, requestedCourseParam);
+    if (
+      requestedMatchId &&
+      (lastAppliedRequestedCourseRef.current !== `${urlSlug}::${requestedCourseParam}` ||
+        !availableCourses.some(c => c.courseId === selectedCourseId))
+    ) {
+      lastAppliedRequestedCourseRef.current = `${urlSlug}::${requestedCourseParam}`;
+      setSelectedCourseId(requestedMatchId);
+      return;
+    }
+
+    if (!availableCourses.some(c => c.courseId === selectedCourseId)) {
+      setSelectedCourseId(requestedMatchId || availableCourses[0].courseId);
+    }
+  }, [activeCourses, selectedCourseId, requestedCourseParam, urlSlug]);
 
   const selectedCourse = useMemo(() => {
     return activeCourses.find(c => c.courseId === selectedCourseId);
@@ -1210,7 +1407,7 @@ export const PublicRegistrationView: React.FC = () => {
             </div>
           ) : directoryInstitutions.length === 0 ? (
             <div
-              className={`p-8 rounded-3xl border text-center space-y-2 ${
+              className={`p-8 rounded-3xl border text-center space-y-3 ${
                 isLight ? 'border-slate-200 bg-white' : 'border-slate-800 bg-slate-900/70'
               }`}
             >
@@ -1221,63 +1418,201 @@ export const PublicRegistrationView: React.FC = () => {
               <p className={`text-xs ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                 Solicite o link directo da instituição ou tente novamente mais tarde.
               </p>
+              {canAuthenticatedStaffPublishPortal ? (
+                <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isPublishingFromPortal}
+                    onClick={() => void handlePublishPortalDirectly()}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    {isPublishingFromPortal ? 'A publicar portal...' : 'Publicar Meu Portal e Cursos Agora'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('cursos_gestao')}
+                    className={`px-4 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${
+                      isLight ? 'border-slate-200 text-slate-700 hover:bg-slate-50' : 'border-slate-700 text-slate-200 hover:bg-slate-800'
+                    }`}
+                  >
+                    Gerir Cursos
+                  </button>
+                </div>
+              ) : !firebaseUser?.uid ? (
+                <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isPublishingFromPortal}
+                    onClick={() => void handleGoogleSignInAndPublish()}
+                    className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    {isPublishingFromPortal ? 'A autenticar e publicar...' : 'Entrar (Direção / Secretaria) e Publicar'}
+                  </button>
+                </div>
+              ) : null}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {directoryInstitutions.map((inst) => (
-                <div
-                  key={inst.institutionId}
-                  className={`p-6 rounded-3xl border flex flex-col justify-between gap-4 transition-all ${
-                    isLight
-                      ? 'bg-white border-slate-200 hover:border-emerald-400 shadow-sm hover:shadow-md'
-                      : 'bg-slate-900/90 border-slate-800 hover:border-emerald-500/40'
-                  }`}
-                >
-                  <div className="flex items-start gap-3">
-                    <div
-                      className={`w-12 h-12 rounded-2xl border flex items-center justify-center shrink-0 overflow-hidden ${
-                        isLight ? 'bg-emerald-50 border-emerald-200' : 'bg-emerald-500/15 border-emerald-500/30'
-                      }`}
-                    >
-                      {inst.logoUrl ? (
-                        <img src={inst.logoUrl} alt={inst.name} className="w-full h-full object-cover" />
-                      ) : (
-                        <Building2 className={`w-6 h-6 ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`} />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className={`font-bold text-sm sm:text-base truncate ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                        {inst.name}
-                      </h3>
-                      <div className={`flex flex-wrap items-center gap-2 mt-1 text-xs ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
-                        <span className="flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5 text-sky-500" />
-                          {inst.city || inst.province || 'Moçambique'}
-                        </span>
-                        <span
-                          className={`font-mono text-[10px] px-2 py-0.5 rounded ${
-                            isLight ? 'bg-slate-100 text-emerald-700' : 'bg-slate-800 text-emerald-300'
-                          }`}
-                        >
-                          /i/{inst.slug}
+              {directoryInstitutions.map((inst) => {
+                const centerCourses = extractPublishedPublicCourses([inst]);
+                const isExpanded = Boolean(expandedDirectoryInsts[inst.institutionId]);
+                const visibleCourses = isExpanded ? centerCourses : centerCourses.slice(0, 5);
+                const isPortalOpen = inst.onlineRegistrationConfig?.isOpen !== false;
+
+                return (
+                  <div
+                    key={inst.institutionId}
+                    className={`p-6 rounded-3xl border flex flex-col justify-between gap-4 transition-all ${
+                      isLight
+                        ? 'bg-white border-slate-200 hover:border-emerald-400 shadow-sm hover:shadow-md'
+                        : 'bg-slate-900/90 border-slate-800 hover:border-emerald-500/40'
+                    }`}
+                  >
+                    <div className="space-y-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div
+                            className={`w-12 h-12 rounded-2xl border flex items-center justify-center shrink-0 overflow-hidden ${
+                              isLight ? 'bg-emerald-50 border-emerald-200' : 'bg-emerald-500/15 border-emerald-500/30'
+                            }`}
+                          >
+                            {inst.logoUrl ? (
+                              <img src={inst.logoUrl} alt={inst.name} className="w-full h-full object-cover" />
+                            ) : (
+                              <Building2 className={`w-6 h-6 ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`} />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <h3 className={`font-bold text-sm sm:text-base line-clamp-2 ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                              {inst.name}
+                            </h3>
+                            <div className={`flex flex-wrap items-center gap-2 mt-1 text-xs ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+                              <span className="flex items-center gap-1">
+                                <MapPin className="w-3.5 h-3.5 text-sky-500" />
+                                {inst.city || inst.province || 'Moçambique'}
+                              </span>
+                              <span
+                                className={`font-mono text-[10px] px-2 py-0.5 rounded ${
+                                  isLight ? 'bg-slate-100 text-emerald-700' : 'bg-slate-800 text-emerald-300'
+                                }`}
+                              >
+                                /i/{inst.slug}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <span className={`text-[11px] font-bold shrink-0 ${
+                          isPortalOpen ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
+                        }`}>
+                          {isPortalOpen ? 'Inscrições Abertas' : 'Em Breve'}
                         </span>
                       </div>
-                    </div>
-                  </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundManager.playClick();
-                      navigate('inscricao_publica', { inst: inst.slug });
-                    }}
-                    className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                  >
-                    <span>Aceder ao Portal de Inscrições</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
+                      {/* Cursos Publicados deste Centro */}
+                      <div className={`rounded-2xl border p-3.5 space-y-2 ${
+                        isLight ? 'bg-slate-50/80 border-slate-200' : 'bg-slate-950/60 border-slate-800'
+                      }`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 ${
+                            isLight ? 'text-slate-700' : 'text-slate-300'
+                          }`}>
+                            <BookOpen className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                            <span>Cursos Publicados ({centerCourses.length})</span>
+                          </span>
+                          <span className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                            Clique para inscrever-se
+                          </span>
+                        </div>
+
+                        {centerCourses.length === 0 ? (
+                          <p className={`text-xs py-2 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                            Nenhum curso com inscrições abertas publicado neste centro neste momento.
+                          </p>
+                        ) : (
+                          <div className="divide-y divide-slate-200/70 dark:divide-slate-800/80">
+                            {visibleCourses.map((course) => {
+                              const soldOut = isCourseSoldOut(course);
+                              const remaining = getRemainingVacancies(course);
+                              return (
+                                <button
+                                  key={course.id}
+                                  type="button"
+                                  disabled={soldOut}
+                                  onClick={() => {
+                                    if (soldOut) return;
+                                    soundManager.playClick();
+                                    navigate('inscricao_publica', { inst: inst.slug, course: course.courseId });
+                                  }}
+                                  className={`w-full py-2 first:pt-1 last:pb-1 flex items-center justify-between gap-2 text-left transition-colors ${
+                                    soldOut
+                                      ? 'opacity-50 cursor-not-allowed'
+                                      : 'cursor-pointer hover:text-emerald-600 dark:hover:text-emerald-400'
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <p className={`text-xs font-semibold truncate ${isLight ? 'text-slate-800' : 'text-slate-100'}`}>
+                                      {course.name}
+                                    </p>
+                                    <p className={`text-[11px] truncate ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                                      {course.duration || 'Consultar'} •{' '}
+                                      {course.monthlyFee > 0
+                                        ? `${course.monthlyFee.toLocaleString()} MT/mês`
+                                        : course.price > 0
+                                          ? `Taxa: ${course.price.toLocaleString()} MT`
+                                          : 'Inscrição online'}
+                                      {soldOut
+                                        ? ' • Esgotado'
+                                        : remaining !== null
+                                          ? ` • ${remaining} vaga(s)`
+                                          : ''}
+                                    </p>
+                                  </div>
+                                  {!soldOut && (
+                                    <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0 flex items-center gap-0.5">
+                                      <span>Inscrever</span>
+                                      <ChevronRight className="w-3.5 h-3.5" />
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {centerCourses.length > 5 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedDirectoryInsts((prev) => ({
+                                ...prev,
+                                [inst.institutionId]: !isExpanded
+                              }))
+                            }
+                            className="w-full pt-1 text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline text-left cursor-pointer"
+                          >
+                            {isExpanded
+                              ? 'Mostrar menos cursos'
+                              : `Ver todos os ${centerCourses.length} cursos deste centro`}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundManager.playClick();
+                        navigate('inscricao_publica', { inst: inst.slug });
+                      }}
+                      className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                    >
+                      <span>Aceder ao Portal de Inscrições (/i/{inst.slug})</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -1332,7 +1667,26 @@ export const PublicRegistrationView: React.FC = () => {
             Cada instituição credenciada no SIGAR PRO possui um endereço próprio e isolado para recepção de candidaturas.
           </p>
 
-          <div className="pt-2">
+          <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
+            {canAuthenticatedStaffPublishPortal ? (
+              <button
+                type="button"
+                disabled={isPublishingFromPortal}
+                onClick={() => void handlePublishPortalDirectly(urlSlug)}
+                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer transition-all disabled:opacity-60"
+              >
+                {isPublishingFromPortal ? 'A publicar portal...' : 'Publicar Portal Agora'}
+              </button>
+            ) : !firebaseUser?.uid ? (
+              <button
+                type="button"
+                disabled={isPublishingFromPortal}
+                onClick={() => void handleGoogleSignInAndPublish(urlSlug)}
+                className="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer transition-all disabled:opacity-60"
+              >
+                {isPublishingFromPortal ? 'A autenticar e publicar...' : 'Entrar (Direção / Secretaria) e Publicar'}
+              </button>
+            ) : null}
             <button
               onClick={() => {
                 if (typeof window !== 'undefined' && (window.location.hash || window.location.pathname !== '/')) {
@@ -1340,7 +1694,7 @@ export const PublicRegistrationView: React.FC = () => {
                 }
                 navigate('public_portal');
               }}
-              className={`px-5 py-2.5 rounded-xl text-xs font-semibold cursor-pointer transition-all flex items-center justify-center gap-1.5 mx-auto ${
+              className={`px-5 py-2.5 rounded-xl text-xs font-semibold cursor-pointer transition-all flex items-center justify-center gap-1.5 ${
                 isLight ? 'bg-slate-100 hover:bg-slate-200 text-slate-800' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
               }`}
             >
