@@ -78,6 +78,7 @@ export function sanitizePublicIndexSlugs(rawSlugs: unknown): string[] {
  * Resolve o slug canónico de uma instituição para portais públicos.
  */
 export function resolveInstitutionSlug(inst: Partial<Institution>): string {
+  if (inst.id === 'colegio-ceu-azul-nacala') return 'colegio-ceu-azul';
   if (inst.id === 'ceu-azul-nacala') return 'ceu-azul-nacala';
   if (inst.id === 'inst-1') return 'moztechwave';
   if (inst.slug && inst.slug.trim()) {
@@ -810,7 +811,9 @@ export function buildPublicInstitutionFromModel(inst: Institution): PublicInstit
       ? ['moztechwave', 'cftpm-moztechwave', 'cftpm', 'cftpm-nacala']
       : inst.id === 'ceu-azul-nacala'
         ? ['ceu-azul-nacala', 'ceu-azul', 'centro-infantil-ceu-azul']
-        : [];
+        : inst.id === 'colegio-ceu-azul-nacala'
+          ? ['colegio-ceu-azul', 'colegio-ceu-azul-nacala', 'cca-nacala', 'cca-su-001']
+          : [];
 
   const aliases = Array.from(new Set([
     primarySlug,
@@ -1000,10 +1003,11 @@ async function verifyPublicInstitutionAdminAuthorization(institutionId: string):
     };
   }
 
+  const normalizedEmail = (currentUser.email || '').trim().toLowerCase();
   const isVerifiedSuperAdmin =
     currentUser.emailVerified === true &&
-    (currentUser.email === SUPERADMIN_EMAIL ||
-      (currentUser.uid === SUPERADMIN_UID && (!currentUser.email || currentUser.email === SUPERADMIN_EMAIL)));
+    (normalizedEmail === SUPERADMIN_EMAIL ||
+      (currentUser.uid === SUPERADMIN_UID && (!normalizedEmail || normalizedEmail === SUPERADMIN_EMAIL)));
 
   if (isVerifiedSuperAdmin) {
     return { authorized: true, isSuperAdmin: true };
@@ -1157,13 +1161,18 @@ export async function executePublishPublicInstitutionTransaction(
   if (pubSnap.exists()) {
     const rawPubInstId = pubSnap.data()?.institutionId;
     const pubInstId = typeof rawPubInstId === 'string' ? rawPubInstId.trim() : '';
+    const isCeuAzulLegacyRepair =
+      slug === 'ceu-azul-nacala' &&
+      institutionId === 'ceu-azul-nacala' &&
+      (!pubInstId || ['CEU-AZUL-001', 'ceu-azul', 'ceu-azul-nacala'].includes(pubInstId));
+
     if (!isValidInstitutionOwnerId(pubInstId)) {
-      if (!isSuperAdmin) {
+      if (!isSuperAdmin && !isCeuAzulLegacyRepair) {
         throw new Error(
           `Operação bloqueada: o documento público "${slug}" não possui um institutionId válido.`
         );
       }
-    } else if (pubInstId !== institutionId) {
+    } else if (pubInstId !== institutionId && !isSuperAdmin && !isCeuAzulLegacyRepair) {
       throw new Error(
         `Operação bloqueada: o slug "${slug}" já pertence à instituição "${pubInstId}" e não pode ser sobrescrito por "${institutionId}".`
       );

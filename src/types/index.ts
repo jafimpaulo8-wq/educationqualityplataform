@@ -1466,12 +1466,55 @@ export interface UserInvitation {
   revokedByUid?: string;
 }
 
-export type JobVacancyStatus = 'rascunho' | 'publicada' | 'encerrada';
+export type JobVacancyStatus = 'rascunho' | 'publicada' | 'suspensa' | 'encerrada';
 export type JobContractType =
   | 'Tempo Inteiro'
   | 'Tempo Parcial'
   | 'Estágio Profissional'
   | 'Prestação de Serviços / Consultoria';
+
+export type JobVacancyCategoryGroup =
+  | 'CORPO DE PROFESSORES'
+  | 'CORPO DIRECTIVO'
+  | 'CORPO ADMINISTRATIVO'
+  | string;
+
+export type JobQuestionType = 'open' | 'multiple_choice' | 'practical_situational';
+
+export interface JobRoleQuestion {
+  id: string;
+  section: 'tecnica_funcao' | 'comportamental_situacional' | 'disponibilidade_etica';
+  question: string;
+  type: JobQuestionType;
+  options?: string[];
+  required: boolean;
+  hint?: string;
+}
+
+export interface JobConcursoNotice {
+  id: string;
+  institutionId: string;
+  institutionName: string;
+  institutionSlug?: string;
+  title: string;
+  responsibleDepartment: string;
+  location: string;
+  concursoType: string;
+  selectionModalities: string[];
+  totalVacancies: number;
+  applicationWindowDays: number; // e.g., 20
+  publicationDate: string; // Configurável pela administração (YYYY-MM-DD); vazio enquanto rascunho
+  deadline: string; // Calculado automaticamente: publicationDate + 20 dias (YYYY-MM-DD)
+  status: JobVacancyStatus;
+  validatedByInstitution: boolean;
+  validatedAt?: string;
+  validatedByUid?: string;
+  validatedByName?: string;
+  noticeSummary?: string;
+  requiredDocuments: string[];
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface JobVacancy {
   id: string;
@@ -1480,9 +1523,16 @@ export interface JobVacancy {
   institutionSlug?: string;
   institutionLogoUrl?: string;
   branchId?: string;
+  concursoId?: string;
+  concursoTitle?: string;
+  publicationDate?: string;
+  categoryGroup?: JobVacancyCategoryGroup;
+  roleKey?: string;
+  orderIndex?: number;
   title: string;
   department?: string;
   description: string;
+  responsibilities?: string[];
   requirements: string[];
   qualifications?: string;
   experienceRequired?: string;
@@ -1492,6 +1542,7 @@ export interface JobVacancy {
   vacanciesCount?: number;
   deadline: string; // YYYY-MM-DD
   requiredAttachments: string[];
+  specificQuestions?: JobRoleQuestion[];
   status: JobVacancyStatus;
   applicationsCount?: number;
   createdAt: string;
@@ -1503,27 +1554,108 @@ export interface JobVacancy {
 }
 
 export type JobApplicationStatus =
+  | 'SUBMETIDA'
   | 'RECEBIDA'
+  | 'DOCUMENTAÇÃO INCOMPLETA'
   | 'EM ANÁLISE'
   | 'PRÉ-SELECCIONADA'
+  | 'AGUARDANDO ENTREVISTA'
+  | 'CONVOCADO PARA ENTREVISTA'
   | 'ENTREVISTA'
+  | 'APROVADO'
   | 'APROVADA'
+  | 'NÃO SELECCIONADO'
+  | 'DESCLASSIFICADO'
   | 'REJEITADA'
+  | 'ARQUIVADA'
   | 'RETIRADA';
 
 export interface JobApplicationAttachment {
   id: string;
+  docKey?: string;
   label: string;
   fileName: string;
   mimeType: string;
   sizeBytes: number;
   dataUrl?: string;
   uploadedAt: string;
+  verified?: boolean;
+  missingOrInvalidReason?: string;
+}
+
+export interface JobQuestionnaireAnswer {
+  questionId: string;
+  section: JobRoleQuestion['section'];
+  question: string;
+  type: JobQuestionType;
+  answer: string;
+}
+
+export interface EvaluationRubricCriterion {
+  id: string;
+  name: string;
+  description: string;
+  weightPercent: number; // Soma recomendada = 100
+  maxScore: number; // Ex: 20
+}
+
+export interface EvaluationRubric {
+  id: string;
+  institutionId: string;
+  concursoId?: string;
+  vacancyId?: string;
+  name: string;
+  criteria: EvaluationRubricCriterion[];
+  updatedAt: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+}
+
+export interface JobApplicationEvaluation {
+  rubricId: string;
+  rubricName: string;
+  criteriaScores: Array<{
+    criterionId: string;
+    criterionName: string;
+    weightPercent: number;
+    maxScore: number;
+    score: number;
+    comment?: string;
+  }>;
+  weightedTotalPercent: number; // 0 - 100
+  weightedScore20: number; // 0 - 20
+  recommendation: 'Aprovar' | 'Convocar para Entrevista' | 'Reservar / Lista de Espera' | 'Não Seleccionar' | 'Pendente';
+  humanCommissionDecision: string;
+  evaluatedByUid: string;
+  evaluatedByName: string;
+  evaluatedAt: string;
+}
+
+export interface JobInterviewSchedule {
+  scheduledDate: string; // YYYY-MM-DD
+  scheduledTime: string; // HH:mm
+  mode?: 'Presencial' | 'Videoconferência';
+  location: string;
+  panelMembers?: string;
+  notes?: string;
+  confirmedByCandidate?: boolean;
+  scheduledByUid: string;
+  scheduledByName: string;
+  scheduledAt: string;
 }
 
 export interface JobApplicationAuditEntry {
   id: string;
-  action: 'SUBMITTED' | 'STATUS_CHANGED' | 'NOTE_ADDED' | 'WITHDRAWN';
+  action:
+    | 'SUBMITTED'
+    | 'STATUS_CHANGED'
+    | 'NOTE_ADDED'
+    | 'WITHDRAWN'
+    | 'VIEWED'
+    | 'DOCUMENT_CHECKED'
+    | 'EVALUATED'
+    | 'INTERVIEW_SCHEDULED'
+    | 'WHATSAPP_LINK_PREPARED';
   fromStatus?: JobApplicationStatus;
   toStatus: JobApplicationStatus;
   note?: string;
@@ -1539,18 +1671,53 @@ export interface JobApplication {
   trackingToken: string;
   vacancyId: string;
   vacancyTitle: string;
+  concursoId?: string;
+  concursoTitle?: string;
+  roleKey?: string;
   institutionId: string;
   institutionName: string;
+  institutionSlug?: string;
   fullName: string;
+  birthDate?: string;
+  gender?: string;
+  nationality?: string;
+  biNumber?: string;
+  nuitNumber?: string;
+  province?: string;
+  city?: string;
+  address?: string;
   email: string;
   phone: string;
+  whatsapp?: string;
   academicLevel: string;
+  academicInstitution?: string;
+  graduationYear?: string;
+  academicClassification?: string;
+  experienceYears?: number;
   experienceSummary: string;
+  relevantPreviousExperience?: string;
+  languagesAndSkills?: string;
   coverLetter?: string;
+  writtenRequerimento?: string;
+  notarizedConfirmation?: boolean;
   attachments: JobApplicationAttachment[];
+  documentsComplete?: boolean;
+  missingDocuments?: string[];
+  questionnaireAnswers?: JobQuestionnaireAnswer[];
+  evaluation?: JobApplicationEvaluation;
+  interviewSchedule?: JobInterviewSchedule;
+  commissionAuthorizedBy?: string;
+  commissionAuthorizedAt?: string;
   status: JobApplicationStatus;
   internalNotes?: string;
   statusHistory: JobApplicationAuditEntry[];
+  accessAuditLog?: Array<{
+    actorUid: string;
+    actorName: string;
+    actorRole: string;
+    action: string;
+    timestamp: string;
+  }>;
   submittedAt: string;
   updatedAt: string;
   updatedByUid?: string;

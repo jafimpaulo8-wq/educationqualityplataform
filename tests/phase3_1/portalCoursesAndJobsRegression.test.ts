@@ -3,9 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   buildPublicInstitutionFromModel,
+  executePublishPublicInstitutionTransaction,
   getClientDirectWriteOverflowReasons,
   sanitizePublicInstitutionForClientDirectWrite
 } from '../../src/services/publicInstitutionService';
+import { CEU_AZUL_INSTITUTION } from '../../src/data/ceuAzulData';
 import {
   canActorManageJobVacancies,
   canActorReviewJobApplications,
@@ -243,10 +245,111 @@ async function main() {
       'courses.size() <= 30',
       'isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 29, targetCourseId)',
       'function isVerifiedCeuAzulDirector()',
-      'function isActiveCeuAzulDirector(instId)'
+      'function isActiveCeuAzulDirector(instId)',
+      "slug == 'ceu-azul-nacala' &&"
     ]) {
       assert.ok(rootRules.includes(marker), `Missing marker: ${marker}`);
     }
+  });
+
+  await check('5. Ceu Azul payload satisfies all firestore.rules allowlists and limits', () => {
+    const pub = sanitizePublicInstitutionForClientDirectWrite(
+      buildPublicInstitutionFromModel(CEU_AZUL_INSTITUTION as Institution)
+    );
+    assert.deepEqual(getClientDirectWriteOverflowReasons(pub), []);
+    assert.equal(pub.slug, 'ceu-azul-nacala');
+    assert.equal(pub.institutionId, 'ceu-azul-nacala');
+    assert.ok(pub.id === pub.slug || pub.id === pub.institutionId);
+
+    const allowedRootKeys = new Set([
+      'id', 'institutionId', 'slug', 'slugAliases', 'name', 'code', 'sigla', 'type',
+      'nuit', 'licenseNumber', 'phone', 'phoneAlt', 'email', 'whatsapp',
+      'address', 'city', 'province', 'logoUrl', 'emblemUrl', 'faviconUrl',
+      'slogan', 'primaryColor', 'accentColor', 'branches',
+      'onlineRegistrationConfig', 'acceptedChannels', 'paymentMethods',
+      'termsAndConditions', 'privacyPolicy', 'updatedAt'
+    ]);
+    for (const k of Object.keys(pub)) {
+      assert.ok(allowedRootKeys.has(k), `Disallowed root key: ${k}`);
+    }
+
+    const allowedBranchKeys = new Set([
+      'id', 'institutionId', 'name', 'code', 'phone', 'email',
+      'address', 'city', 'province', 'isMainBranch', 'isHeadquarter',
+      'status', 'createdAt'
+    ]);
+    for (const b of pub.branches || []) {
+      for (const k of Object.keys(b)) {
+        assert.ok(allowedBranchKeys.has(k), `Disallowed branch key: ${k}`);
+      }
+    }
+
+    const allowedCourseKeys = new Set([
+      'courseId', 'courseName', 'category', 'active', 'price', 'monthlyFee',
+      'duration', 'requirements', 'vacancies', 'filledVacancies',
+      'regimes', 'shifts', 'documents'
+    ]);
+    for (const c of pub.onlineRegistrationConfig?.coursesConfig || []) {
+      for (const k of Object.keys(c)) {
+        assert.ok(allowedCourseKeys.has(k), `Disallowed coursesConfig key: ${k}`);
+      }
+    }
+  });
+
+  await check('6. executePublishPublicInstitutionTransaction allows legacy Ceu Azul and Super Admin repair while blocking hijack', async () => {
+    const pubData = sanitizePublicInstitutionForClientDirectWrite(
+      buildPublicInstitutionFromModel(CEU_AZUL_INSTITUTION as Institution)
+    );
+    let writtenPub: Record<string, any> | null = null;
+    let writtenIndex: Record<string, any> | null = null;
+
+    await executePublishPublicInstitutionTransaction(
+      {
+        getIndex: async () => ({ exists: () => true, data: () => ({ slugs: ['moztechwave'] }) }),
+        getPub: async () => ({ exists: () => true, data: () => ({ institutionId: 'CEU-AZUL-001', slug: 'ceu-azul-nacala' }) }),
+        getPriv: async () => ({ exists: () => false, data: () => undefined }),
+        setPub: (_s, d) => {
+          writtenPub = d;
+        },
+        deletePub: () => {},
+        setIndex: (d) => {
+          writtenIndex = d;
+        },
+        setPrivPublishedFalse: () => {}
+      },
+      {
+        slug: 'ceu-azul-nacala',
+        institutionId: 'ceu-azul-nacala',
+        publicData: pubData,
+        isSuperAdmin: true,
+        nowIso: '2026-12-04T00:00:00.000Z'
+      }
+    );
+
+    assert.equal(writtenPub?.['institutionId'], 'ceu-azul-nacala');
+    assert.deepEqual(writtenIndex?.['slugs'], ['moztechwave', 'ceu-azul-nacala']);
+
+    await assert.rejects(
+      () =>
+        executePublishPublicInstitutionTransaction(
+          {
+            getIndex: async () => ({ exists: () => true, data: () => ({ slugs: ['moztechwave'] }) }),
+            getPub: async () => ({ exists: () => true, data: () => ({ institutionId: 'inst-1', slug: 'moztechwave' }) }),
+            getPriv: async () => ({ exists: () => false, data: () => undefined }),
+            setPub: () => {},
+            deletePub: () => {},
+            setIndex: () => {},
+            setPrivPublishedFalse: () => {}
+          },
+          {
+            slug: 'moztechwave',
+            institutionId: 'outra-inst',
+            publicData: { ...pubData, institutionId: 'outra-inst', slug: 'moztechwave', id: 'moztechwave' },
+            isSuperAdmin: false
+          }
+        ),
+      /Operação bloqueada/
+    );
   });
 
   console.log('\nAll portal courses & job vacancies regression tests passed.');

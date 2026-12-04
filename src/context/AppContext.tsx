@@ -132,6 +132,7 @@ import {
   CEU_AZUL_STUDENTS, 
   CEU_AZUL_DIRECTOR
 } from '../data/ceuAzulData';
+import { COLEGIO_CEU_AZUL_INSTITUTION } from '../data/colegioCeuAzulRecruitmentData';
 import { bootstrapAndPublishCeuAzul, bootstrapCeuAzul } from '../services/ceuAzulBootstrap';
 import { bootstrapMoztechwaveIfEmpty } from '../services/moztechwaveBootstrap';
 import { generateDigitalSeal, generateVerificationHash, checkUserSignatureAuthorization } from '../utils/signatureSecurity';
@@ -1878,7 +1879,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           let effectiveBranchId = 'todas';
           let allowedInstIds: string[] = [];
 
-          if (user.email === 'moztechwavenacala8@gmail.com' && user.emailVerified === true) {
+          if (user.email?.toLowerCase() === 'moztechwavenacala8@gmail.com' && user.emailVerified === true) {
             // Super Administrador Master Global SIGAR PRO (sem fallback automático de Céu Azul)
             effectiveRole = 'SUPER_ADMIN';
             userAuthRoles = ['SUPER_ADMIN', 'ADMIN_INSTITUICAO', 'DIRETOR', 'SECRETARIA', 'FINANCEIRO', 'PROFESSOR', 'PORTEIRO', 'ALUNO'];
@@ -2041,7 +2042,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           let resolvedInsts: Institution[] = [];
           if (isSuper) {
             const cloudInsts = await getInstitutions();
-            resolvedInsts = deduplicateInstitutions(cloudInsts);
+            resolvedInsts = deduplicateInstitutions([
+              ...cloudInsts,
+              COLEGIO_CEU_AZUL_INSTITUTION as Institution
+            ]);
           } else if (allowedInstIds.length > 0 || effectiveInstId) {
             const cloudAuthorized = await getUserInstitutions(user.uid, effectiveInstId, allowedInstIds);
             resolvedInsts = deduplicateInstitutions(cloudAuthorized);

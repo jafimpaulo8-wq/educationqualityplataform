@@ -1,4 +1,5 @@
 import { CEU_AZUL_INSTITUTION, CEU_AZUL_STUDENTS } from './ceuAzulData';
+import { COLEGIO_CEU_AZUL_INSTITUTION } from './colegioCeuAzulRecruitmentData';
 import { MOZTECHWAVE_COURSES, MOZTECHWAVE_ONLINE_COURSES } from './moztechwaveSeedData';
 import { 
   Course, 
@@ -109,6 +110,7 @@ export const DEFAULT_ONLINE_REGISTRATION_CONFIG: OnlineRegistrationConfig = {
 
 export const INITIAL_INSTITUTIONS: Institution[] = [
   CEU_AZUL_INSTITUTION as Institution,
+  COLEGIO_CEU_AZUL_INSTITUTION,
   {
     id: 'inst-1',
     code: 'MTW-CF-0001',
