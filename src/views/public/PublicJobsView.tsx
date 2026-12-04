@@ -130,6 +130,42 @@ export const PublicJobsView: React.FC = () => {
     const strictResolved = await resolvePublicInstitutionBySlug(slug, allInstitutions);
     if (strictResolved) return strictResolved;
 
+    const canonicalSlugToInstId: Record<string, { id: string; name: string; type: Institution['type'] }> = {
+      moztechwave: { id: 'inst-1', name: 'CFTPM Moztechwave', type: 'centro_formacao' },
+      cftpm: { id: 'inst-1', name: 'CFTPM Moztechwave', type: 'centro_formacao' },
+      'cftpm-moztechwave': { id: 'inst-1', name: 'CFTPM Moztechwave', type: 'centro_formacao' },
+      'cftpm-nacala': { id: 'inst-1', name: 'CFTPM Moztechwave', type: 'centro_formacao' },
+      'inst-1': { id: 'inst-1', name: 'CFTPM Moztechwave', type: 'centro_formacao' },
+      'ceu-azul-nacala': { id: 'ceu-azul-nacala', name: 'Centro Infantil Céu Azul', type: 'centro_infantil' },
+      'ceu-azul': { id: 'ceu-azul-nacala', name: 'Centro Infantil Céu Azul', type: 'centro_infantil' },
+      'centro-infantil-ceu-azul': { id: 'ceu-azul-nacala', name: 'Centro Infantil Céu Azul', type: 'centro_infantil' }
+    };
+
+    const directCandidate = canonicalSlugToInstId[slug];
+    if (directCandidate) {
+      try {
+        const directVacancies = await listAllPublishedJobVacancies(directCandidate.id);
+        if (directVacancies.length > 0) {
+          const first = directVacancies[0];
+          return buildPublicInstitutionFromModel({
+            id: directCandidate.id,
+            name: first.institutionName || directCandidate.name,
+            code: first.institutionSlug || slug,
+            type: directCandidate.type,
+            phone: '',
+            email: '',
+            address: '',
+            city: first.location || '',
+            province: '',
+            logoUrl: first.institutionLogoUrl || '',
+            slug: normalizeSlug(first.institutionSlug || slug) || slug
+          } as Institution);
+        }
+      } catch {
+        // Fallback below
+      }
+    }
+
     // Fallback seguro: caso a instituição já tenha vagas publicadas mesmo antes de publicar o portal de cursos
     const allPublished = await listAllPublishedJobVacancies();
     const matchedVac = allPublished.find((v) => {

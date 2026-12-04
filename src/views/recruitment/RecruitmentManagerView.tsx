@@ -149,7 +149,7 @@ export const RecruitmentManagerView: React.FC = () => {
         isSuperAdmin:
           firebaseUser?.emailVerified === true &&
           (
-            firebaseUser?.email === 'moztechwavenacala8@gmail.com' ||
+            firebaseUser?.email?.toLowerCase() === 'moztechwavenacala8@gmail.com' ||
             firebaseUser?.uid === '2dRLWqnY1zf1MlR9rZYhAKPvGbV2'
           )
       };
@@ -158,9 +158,15 @@ export const RecruitmentManagerView: React.FC = () => {
   );
 
   const canonicalRole = toCanonicalRole(actor.role);
+  const isVerifiedCeuAzulDir = Boolean(
+    firebaseUser?.emailVerified === true &&
+      firebaseUser?.email?.toLowerCase() === 'jafimpaulo8@gmail.com' &&
+      activeInstitution?.id === 'ceu-azul-nacala'
+  );
   const isRouteRoleAuthorized = Boolean(
     firebaseUser &&
-      ['SUPER_ADMIN', 'ADMIN_INSTITUICAO', 'DIRETOR', 'CEO', 'SECRETARIA'].includes(canonicalRole)
+      (isVerifiedCeuAzulDir ||
+        ['SUPER_ADMIN', 'ADMIN_INSTITUICAO', 'DIRETOR', 'CEO', 'SECRETARIA'].includes(canonicalRole))
   );
 
   const canManageVacancies = useMemo(

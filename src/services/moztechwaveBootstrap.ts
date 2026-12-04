@@ -63,12 +63,12 @@ function mergeOnlineCourses(existingCourses?: OnlineCourseConfig[]): OnlineCours
           ...existingMatch,
           filledVacancies: safeFilled
         });
-      } else if (byId.size < 20) {
+      } else if (byId.size < 30) {
         byId.set(c.courseId, clampCourse(c));
       }
     }
   }
-  return Array.from(byId.values()).slice(0, 20);
+  return Array.from(byId.values()).slice(0, 30);
 }
 
 export function buildMoztechwaveInstitutionModel(existingInst?: Institution | null): Institution {
@@ -89,8 +89,8 @@ export function buildMoztechwaveInstitutionModel(existingInst?: Institution | nu
   const existingCfg = existingInst?.onlineRegistrationConfig;
   const mergedCoursesCfg = mergeOnlineCourses(existingCfg?.coursesConfig);
   const safeBranches = Array.isArray(existingInst?.branches) && existingInst.branches.length > 0
-    ? existingInst.branches.slice(0, 6)
-    : (baseMock?.branches || []).slice(0, 6);
+    ? existingInst.branches.slice(0, 15)
+    : (baseMock?.branches || []).slice(0, 15);
 
   return {
     ...baseMock,
@@ -214,7 +214,7 @@ export async function seedMoztechwaveCoursesAndVacancies(
   }
 
   const extraOnlineFromCourses: OnlineCourseConfig[] = firestoreCourses
-    .filter((c) => c.status !== 'Suspenso' && c.status !== 'Em Planejamento')
+    .filter((c) => c.status !== 'Suspenso' && c.status !== 'Em Planejamento' && c.status !== 'Arquivado')
     .map((c) => ({
       courseId: c.id,
       courseName: c.name,

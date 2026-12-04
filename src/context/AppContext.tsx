@@ -1604,7 +1604,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ? extractPublishedPublicCourses([checkRes.institution])
         : [];
       const openLocalCourses = loadedCourses.filter(
-        (c) => c.institutionId === inst.id && c.status !== 'Suspenso' && c.status !== 'Em Planejamento'
+        (c) =>
+          c.institutionId === inst.id &&
+          c.status !== 'Suspenso' &&
+          c.status !== 'Em Planejamento' &&
+          c.status !== 'Arquivado'
       );
       const pubCourseIds = new Set(pubCourses.map((c) => c.courseId));
       const hasMissingCourse = openLocalCourses.some((c) => !pubCourseIds.has(c.id));
@@ -4672,7 +4676,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     mergedMap.forEach((c) => {
-      const isCourseOpen = c.status !== 'Suspenso' && c.status !== 'Em Planejamento';
+      const isCourseOpen =
+        c.status !== 'Suspenso' &&
+        c.status !== 'Em Planejamento' &&
+        c.status !== 'Arquivado';
       const defaultRegimes: ('Laboral' | 'Pós-Laboral' | 'Online EAD' | 'Híbrido')[] =
         c.modality === 'Online EAD'
           ? ['Online EAD']
@@ -4690,12 +4697,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? true
           : prevItem.active !== false;
         nextCoursesConfig[existingIdx] = {
-          ...prevItem,
+          courseId: c.id,
           courseName: c.name,
           category: c.category || prevItem.category || 'Geral',
           price: c.registrationFee ?? prevItem.price ?? 1500,
           monthlyFee: c.monthlyFee ?? c.feeMonthly ?? prevItem.monthlyFee ?? 0,
-          duration: c.duration || prevItem.duration,
+          duration: c.duration || prevItem.duration || '6 Meses',
           requirements: (safeReqs.length > 0 ? safeReqs : prevItem.requirements ?? []).slice(0, 5),
           vacancies: c.totalVacancies ?? prevItem.vacancies ?? 40,
           filledVacancies: c.filledVacancies ?? prevItem.filledVacancies ?? 0,
@@ -4727,7 +4734,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const isPublishingActiveCourse = Boolean(
       courseObj &&
         courseObj.status !== 'Suspenso' &&
-        courseObj.status !== 'Em Planejamento'
+        courseObj.status !== 'Em Planejamento' &&
+        courseObj.status !== 'Arquivado'
     );
     const shouldEnsurePublicPortal = forcePublishAll || isPublishingActiveCourse;
 

@@ -1410,7 +1410,7 @@ export function getClientDirectWriteOverflowReasons(publicData: PublicInstitutio
   return reasons;
 }
 
-function sanitizePublicInstitutionForClientDirectWrite(publicData: PublicInstitution): PublicInstitution {
+export function sanitizePublicInstitutionForClientDirectWrite(publicData: PublicInstitution): PublicInstitution {
   const cfg = publicData.onlineRegistrationConfig;
   const sortedCourses = Array.isArray(cfg?.coursesConfig)
     ? [...cfg.coursesConfig]
@@ -1429,7 +1429,7 @@ function sanitizePublicInstitutionForClientDirectWrite(publicData: PublicInstitu
         }))
     : [];
 
-  return sanitizeFirestoreData({
+  return sanitizePublicInstitutionPayload({
     ...publicData,
     ...(Array.isArray(publicData.slugAliases) ? { slugAliases: publicData.slugAliases.slice(0, 15) } : {}),
     ...(Array.isArray(publicData.acceptedChannels) ? { acceptedChannels: publicData.acceptedChannels.slice(0, 15) } : {}),

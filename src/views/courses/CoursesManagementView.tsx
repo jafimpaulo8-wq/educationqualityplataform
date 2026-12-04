@@ -197,7 +197,11 @@ export const CoursesManagementView: React.FC = () => {
         }
 
         const openLocalCourses = courses.filter(
-          (c) => c.institutionId === instId && c.status !== 'Suspenso' && c.status !== 'Em Planejamento'
+          (c) =>
+            c.institutionId === instId &&
+            c.status !== 'Suspenso' &&
+            c.status !== 'Em Planejamento' &&
+            c.status !== 'Arquivado'
         );
         const cfgCoursesCount = Array.isArray(activeInstitution.onlineRegistrationConfig?.coursesConfig)
           ? activeInstitution.onlineRegistrationConfig.coursesConfig.filter((c) => c.active !== false).length

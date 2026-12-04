@@ -25,7 +25,11 @@ import {
   JobVacancyStatus,
   toCanonicalRole
 } from '../types';
-import { generateSecureInvitationToken, resolveInstitutionSlug } from './publicInstitutionService';
+import {
+  fetchAllPublishedPublicInstitutions,
+  generateSecureInvitationToken,
+  resolveInstitutionSlug
+} from './publicInstitutionService';
 import { maskCandidateName, sanitizeFirestoreData } from '../utils/registrationConfigUtils';
 
 export const ALLOWED_CV_EXTENSIONS = ['.pdf', '.doc', '.docx'] as const;
@@ -142,6 +146,14 @@ function isActorVerifiedSuperAdmin(actor: RecruitmentActor): boolean {
   );
 }
 
+function isActorVerifiedCeuAzulDirector(actor: RecruitmentActor, targetInstitutionId: string): boolean {
+  return (
+    targetInstitutionId === 'ceu-azul-nacala' &&
+    actor.emailVerified !== false &&
+    actor.email?.toLowerCase() === 'jafimpaulo8@gmail.com'
+  );
+}
+
 function actorBelongsToInstitution(actor: RecruitmentActor, targetInstitutionId: string): boolean {
   if (!targetInstitutionId) return false;
   if (actor.institutionId === targetInstitutionId) return true;
@@ -163,7 +175,7 @@ export function canActorManageJobVacancies(
   targetInstitutionId: string
 ): boolean {
   if (!actor || !targetInstitutionId) return false;
-  if (isActorVerifiedSuperAdmin(actor)) {
+  if (isActorVerifiedSuperAdmin(actor) || isActorVerifiedCeuAzulDirector(actor, targetInstitutionId)) {
     return true;
   }
   if (!actorBelongsToInstitution(actor, targetInstitutionId)) {
@@ -180,7 +192,7 @@ export function canActorReviewJobApplications(
   targetInstitutionId: string
 ): boolean {
   if (!actor || !targetInstitutionId) return false;
-  if (isActorVerifiedSuperAdmin(actor)) {
+  if (isActorVerifiedSuperAdmin(actor) || isActorVerifiedCeuAzulDirector(actor, targetInstitutionId)) {
     return true;
   }
   if (!actorBelongsToInstitution(actor, targetInstitutionId)) {
@@ -348,6 +360,19 @@ export async function createOrUpdateJobVacancy(
   const nowIso = new Date().toISOString();
   const vacancyId = existingVacancy?.id || customVacancyId || `vaga-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const slug = resolveInstitutionSlug(institution);
+  const path = `institutions/${institution.id}/jobVacancies/${vacancyId}`;
+
+  let resolvedExisting = existingVacancy || null;
+  if (!resolvedExisting && customVacancyId) {
+    try {
+      const snap = await getDoc(doc(db, 'institutions', institution.id, 'jobVacancies', vacancyId));
+      if (snap.exists()) {
+        resolvedExisting = { ...(snap.data() as JobVacancy), id: snap.id };
+      }
+    } catch {
+      // Ignore preflight lookup errors on new documents
+    }
+  }
 
   const vacancy: JobVacancy = sanitizeFirestoreData({
     id: vacancyId,
@@ -371,20 +396,19 @@ export async function createOrUpdateJobVacancy(
       ? normalizedInput.requiredAttachments
       : ['Currículo (CV)'],
     status: normalizedStatus,
-    ...(!existingVacancy ? { applicationsCount: 0 } : {}),
-    createdAt: existingVacancy?.createdAt || nowIso,
+    ...(!resolvedExisting ? { applicationsCount: 0 } : {}),
+    createdAt: resolvedExisting?.createdAt || nowIso,
     updatedAt: nowIso,
-    publishedAt: normalizedStatus === 'publicada' ? (existingVacancy?.publishedAt || nowIso) : existingVacancy?.publishedAt,
+    publishedAt: normalizedStatus === 'publicada' ? (resolvedExisting?.publishedAt || nowIso) : resolvedExisting?.publishedAt,
     closedAt: normalizedStatus === 'encerrada' ? nowIso : undefined,
-    createdByUid: existingVacancy?.createdByUid || actor.uid,
-    createdByName: existingVacancy?.createdByName || actor.name
+    createdByUid: resolvedExisting?.createdByUid || actor.uid,
+    createdByName: resolvedExisting?.createdByName || actor.name
   });
 
-  const path = `institutions/${institution.id}/jobVacancies/${vacancyId}`;
   try {
     await setDoc(doc(db, 'institutions', institution.id, 'jobVacancies', vacancyId), vacancy, { merge: true });
-    return existingVacancy
-      ? { ...vacancy, applicationsCount: existingVacancy.applicationsCount ?? 0 }
+    return resolvedExisting
+      ? { ...vacancy, applicationsCount: resolvedExisting.applicationsCount ?? 0 }
       : vacancy;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -438,6 +462,45 @@ export async function listInstitutionJobVacancies(institutionId: string): Promis
   }
 }
 
+function isMissingCollectionGroupIndexError(err: unknown): boolean {
+  const code = String((err as any)?.code || '').toLowerCase();
+  const msg = String((err as any)?.message || err || '').toLowerCase();
+  return (
+    code.includes('failed-precondition') ||
+    msg.includes('failed-precondition') ||
+    msg.includes('requires an index') ||
+    msg.includes('requires a collection_group') ||
+    msg.includes('index')
+  );
+}
+
+async function resolvePublishedInstitutionIdsForJobsFallback(): Promise<string[]> {
+  const ids = new Set<string>(['inst-1', 'ceu-azul-nacala']);
+  try {
+    const pubsRes = await fetchAllPublishedPublicInstitutions();
+    for (const pub of pubsRes.institutions || []) {
+      if (pub?.institutionId && pub.institutionId.trim()) {
+        ids.add(pub.institutionId.trim());
+      }
+    }
+  } catch {
+    // Keep core institution IDs even if public index fetch fails
+  }
+  return Array.from(ids);
+}
+
+function deduplicateAndSortPublishedVacancies(items: JobVacancy[]): JobVacancy[] {
+  const byKey = new Map<string, JobVacancy>();
+  for (const item of items) {
+    if (!item?.id || !isVacancyWithinDeadline(item)) continue;
+    const key = `${item.institutionId || ''}::${item.id}`;
+    byKey.set(key, item);
+  }
+  return Array.from(byKey.values()).sort((a, b) =>
+    (b.publishedAt || b.createdAt || '').localeCompare(a.publishedAt || a.createdAt || '')
+  );
+}
+
 export async function listAllPublishedJobVacancies(institutionIdFilter?: string): Promise<JobVacancy[]> {
   const path = institutionIdFilter
     ? `institutions/${institutionIdFilter}/jobVacancies`
@@ -449,19 +512,37 @@ export async function listAllPublishedJobVacancies(institutionIdFilter?: string)
         where('status', '==', 'publicada')
       );
       const snap = await getDocs(q);
-      return snap.docs
-        .map((d) => ({ ...(d.data() as JobVacancy), id: d.id }))
-        .filter((v) => isVacancyWithinDeadline(v))
-        .sort((a, b) => (b.publishedAt || b.createdAt).localeCompare(a.publishedAt || a.createdAt));
+      return deduplicateAndSortPublishedVacancies(
+        snap.docs.map((d) => ({ ...(d.data() as JobVacancy), id: d.id }))
+      );
     }
 
     const q = query(collectionGroup(db, 'jobVacancies'), where('status', '==', 'publicada'));
     const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ ...(d.data() as JobVacancy), id: d.id }))
-      .filter((v) => isVacancyWithinDeadline(v))
-      .sort((a, b) => (b.publishedAt || b.createdAt).localeCompare(a.publishedAt || a.createdAt));
+    return deduplicateAndSortPublishedVacancies(
+      snap.docs.map((d) => ({ ...(d.data() as JobVacancy), id: d.id }))
+    );
   } catch (err) {
+    if (!institutionIdFilter && isMissingCollectionGroupIndexError(err)) {
+      const instIds = await resolvePublishedInstitutionIdsForJobsFallback();
+      const results = await Promise.allSettled(
+        instIds.map(async (instId) => {
+          const q = query(
+            collection(db, 'institutions', instId, 'jobVacancies'),
+            where('status', '==', 'publicada')
+          );
+          const snap = await getDocs(q);
+          return snap.docs.map((d) => ({ ...(d.data() as JobVacancy), id: d.id }));
+        })
+      );
+      const combined: JobVacancy[] = [];
+      for (const r of results) {
+        if (r.status === 'fulfilled') {
+          combined.push(...r.value);
+        }
+      }
+      return deduplicateAndSortPublishedVacancies(combined);
+    }
     handleFirestoreError(err, OperationType.LIST, path);
     throw err;
   }
@@ -768,27 +849,86 @@ export function subscribePublishedJobVacancies(
   onUpdate: (vacancies: JobVacancy[]) => void,
   onError?: (err: unknown) => void
 ): () => void {
-  const q = institutionId
-    ? query(
-        collection(db, 'institutions', institutionId, 'jobVacancies'),
-        where('status', '==', 'publicada')
-      )
-    : query(collectionGroup(db, 'jobVacancies'), where('status', '==', 'publicada'));
+  if (institutionId) {
+    const q = query(
+      collection(db, 'institutions', institutionId, 'jobVacancies'),
+      where('status', '==', 'publicada')
+    );
+    return onSnapshot(
+      q,
+      (snap) => {
+        onUpdate(
+          deduplicateAndSortPublishedVacancies(
+            snap.docs.map((d) => ({ ...(d.data() as JobVacancy), id: d.id }))
+          )
+        );
+      },
+      (err) => {
+        console.warn('[JobRecruitment] onSnapshot vagas publicadas note:', err);
+        onError?.(err);
+      }
+    );
+  }
 
-  return onSnapshot(
+  let disposed = false;
+  const fallbackUnsubs: Array<() => void> = [];
+  const vacanciesByInst = new Map<string, JobVacancy[]>();
+
+  const emitCombined = () => {
+    if (disposed) return;
+    const all: JobVacancy[] = [];
+    vacanciesByInst.forEach((list) => all.push(...list));
+    onUpdate(deduplicateAndSortPublishedVacancies(all));
+  };
+
+  const q = query(collectionGroup(db, 'jobVacancies'), where('status', '==', 'publicada'));
+  const mainUnsub = onSnapshot(
     q,
     (snap) => {
-      const items = snap.docs
-        .map((d) => ({ ...(d.data() as JobVacancy), id: d.id }))
-        .filter((v) => isVacancyWithinDeadline(v))
-        .sort((a, b) => (b.publishedAt || b.createdAt || '').localeCompare(a.publishedAt || a.createdAt || ''));
-      onUpdate(items);
+      onUpdate(
+        deduplicateAndSortPublishedVacancies(
+          snap.docs.map((d) => ({ ...(d.data() as JobVacancy), id: d.id }))
+        )
+      );
     },
     (err) => {
-      console.warn('[JobRecruitment] onSnapshot vagas publicadas note:', err);
-      onError?.(err);
+      if (!isMissingCollectionGroupIndexError(err)) {
+        console.warn('[JobRecruitment] onSnapshot vagas publicadas note:', err);
+        onError?.(err);
+        return;
+      }
+      void (async () => {
+        const instIds = await resolvePublishedInstitutionIdsForJobsFallback();
+        if (disposed) return;
+        for (const instId of instIds) {
+          const instQuery = query(
+            collection(db, 'institutions', instId, 'jobVacancies'),
+            where('status', '==', 'publicada')
+          );
+          const unsub = onSnapshot(
+            instQuery,
+            (snap) => {
+              vacanciesByInst.set(
+                instId,
+                snap.docs.map((d) => ({ ...(d.data() as JobVacancy), id: d.id }))
+              );
+              emitCombined();
+            },
+            () => {
+              // Ignore per-institution snapshot errors during fallback
+            }
+          );
+          fallbackUnsubs.push(unsub);
+        }
+      })();
     }
   );
+
+  return () => {
+    disposed = true;
+    mainUnsub();
+    fallbackUnsubs.forEach((u) => u());
+  };
 }
 
 export async function updateJobApplicationStatusAndNotes(

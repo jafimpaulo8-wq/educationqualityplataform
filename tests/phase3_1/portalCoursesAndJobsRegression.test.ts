@@ -1,0 +1,258 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  buildPublicInstitutionFromModel,
+  getClientDirectWriteOverflowReasons,
+  sanitizePublicInstitutionForClientDirectWrite
+} from '../../src/services/publicInstitutionService';
+import {
+  canActorManageJobVacancies,
+  canActorReviewJobApplications,
+  isVacancyWithinDeadline,
+  validateJobVacancyInput
+} from '../../src/services/jobRecruitmentService';
+import { buildMoztechwaveInstitutionModel } from '../../src/services/moztechwaveBootstrap';
+import { Institution, OnlineCourseConfig } from '../../src/types';
+
+async function check(name: string, fn: () => void | Promise<void>) {
+  try {
+    await fn();
+    console.log(`  [PASS] ${name}`);
+  } catch (err) {
+    console.error(`  [FAIL] ${name}`);
+    throw err;
+  }
+}
+
+async function main() {
+  console.log('Running SIGAR PRO portal courses & job vacancies regression tests...\n');
+
+  await check('1. sanitizePublicInstitutionForClientDirectWrite strips unexpected nested keys and enforces Firestore rules bounds', () => {
+    const manyCourses: OnlineCourseConfig[] = Array.from({ length: 35 }, (_, idx) => ({
+      courseId: `crs-${idx + 1}`,
+      courseName: `Curso ${idx + 1}`,
+      category: 'Formação',
+      active: idx >= 3, // first 3 inactive to test active-first sorting
+      price: 1500,
+      monthlyFee: 2000,
+      duration: '6 Meses',
+      requirements: ['BI'],
+      vacancies: 30,
+      filledVacancies: 0,
+      regimes: ['Laboral'],
+      shifts: ['Manhã'],
+      // Inject unexpected key that would fail firestore.rules keys().hasOnly()
+      ...( { legacyInternalTag: 'should-be-stripped', adminNote: 'secret' } as any )
+    }));
+
+    const dirtyPayload: any = {
+      id: 'centro-teste',
+      institutionId: 'inst-teste-1',
+      slug: 'centro-teste',
+      name: 'Centro Teste Multi-Tenant',
+      code: 'CT-01',
+      type: 'centro_formacao',
+      phone: '+258840000000',
+      email: 'contato@centroteste.mz',
+      address: 'Rua 1',
+      city: 'Nacala',
+      province: 'Nampula',
+      mpesaNumber: '841112223',
+      secretKey: 'should-never-appear',
+      branches: Array.from({ length: 18 }, (_, i) => ({
+        id: `b-${i + 1}`,
+        institutionId: 'inst-teste-1',
+        name: `Polo ${i + 1}`,
+        code: `P-${i + 1}`,
+        phone: '',
+        email: '',
+        address: '',
+        city: 'Nacala',
+        province: 'Nampula',
+        secretBranchPin: '9999'
+      })),
+      onlineRegistrationConfig: {
+        institutionId: 'inst-teste-1',
+        isOpen: true,
+        title: 'Inscrições Abertas',
+        description: 'Portal Teste',
+        startDate: '',
+        endDate: '',
+        academicYear: '2026',
+        semester: '1º Semestre',
+        requiredFields: {
+          email: 'opcional',
+          phone: 'obrigatorio',
+          documentNumber: 'obrigatorio',
+          birthDate: 'obrigatorio',
+          gender: 'obrigatorio',
+          province: 'opcional',
+          city: 'opcional',
+          address: 'opcional',
+          guardianName: 'opcional',
+          guardianPhone: 'opcional',
+          guardianRelationship: 'oculto',
+          authorizedPickupPersons: 'oculto',
+          nuit: 'opcional',
+          previousSchool: 'opcional'
+        },
+        requiredDocuments: Array.from({ length: 30 }, (_, i) => `Doc ${i + 1}`),
+        documentRequirements: {},
+        customQuestions: Array.from({ length: 20 }, (_, i) => ({
+          id: `q-${i + 1}`,
+          question: `Pergunta ${i + 1}`,
+          type: 'text' as const,
+          required: false,
+          extraField: 'strip-me'
+        })),
+        coursesConfig: manyCourses,
+        autoApproveOnPayment: false,
+        confirmationMessageTemplate: 'Obrigado',
+        internalFlag: 'strip-me-too'
+      },
+      acceptedChannels: ['M-Pesa'],
+      paymentMethods: {
+        acceptedChannels: ['M-Pesa'],
+        instructions: 'Pagar na secretaria',
+        privateAccountPin: '1234'
+      },
+      updatedAt: new Date().toISOString()
+    };
+
+    const sanitized = sanitizePublicInstitutionForClientDirectWrite(dirtyPayload);
+    assert.deepEqual(getClientDirectWriteOverflowReasons(sanitized), []);
+    assert.equal((sanitized as any).mpesaNumber, undefined);
+    assert.equal((sanitized as any).secretKey, undefined);
+    assert.equal((sanitized.paymentMethods as any).privateAccountPin, undefined);
+    assert.equal((sanitized.onlineRegistrationConfig as any).internalFlag, undefined);
+    assert.equal(sanitized.branches?.length, 15);
+    assert.equal((sanitized.branches?.[0] as any).secretBranchPin, undefined);
+    assert.equal(sanitized.onlineRegistrationConfig?.customQuestions.length, 15);
+    assert.equal((sanitized.onlineRegistrationConfig?.customQuestions[0] as any).extraField, undefined);
+    assert.equal(sanitized.onlineRegistrationConfig?.requiredDocuments.length, 25);
+    assert.equal(sanitized.onlineRegistrationConfig?.coursesConfig.length, 30);
+    // Active courses sorted first, and unknown keys stripped
+    assert.equal(sanitized.onlineRegistrationConfig?.coursesConfig[0].active, true);
+    assert.equal((sanitized.onlineRegistrationConfig?.coursesConfig[0] as any).legacyInternalTag, undefined);
+  });
+
+  await check('2. Moztechwave bootstrap respects 30 courses / 15 branches and buildPublicInstitutionFromModel passes rules overflow', () => {
+    const extraCourses: OnlineCourseConfig[] = Array.from({ length: 25 }, (_, i) => ({
+      courseId: `crs-custom-${i + 1}`,
+      courseName: `Curso Extra ${i + 1}`,
+      category: 'Geral',
+      active: true,
+      price: 1000,
+      monthlyFee: 1500,
+      duration: '3 Meses',
+      requirements: ['BI'],
+      vacancies: 25,
+      filledVacancies: 0,
+      regimes: ['Laboral'],
+      shifts: ['Manhã']
+    }));
+
+    const moz = buildMoztechwaveInstitutionModel({
+      onlineRegistrationConfig: {
+        institutionId: 'inst-1',
+        isOpen: true,
+        title: 'Inscrições Moztechwave',
+        description: 'Teste',
+        startDate: '',
+        endDate: '',
+        academicYear: '2026',
+        semester: '',
+        requiredFields: {
+          email: 'opcional',
+          phone: 'obrigatorio',
+          documentNumber: 'obrigatorio',
+          birthDate: 'obrigatorio',
+          gender: 'obrigatorio',
+          province: 'opcional',
+          city: 'opcional',
+          address: 'opcional',
+          guardianName: 'opcional',
+          guardianPhone: 'opcional',
+          guardianRelationship: 'oculto',
+          authorizedPickupPersons: 'oculto',
+          nuit: 'opcional',
+          previousSchool: 'opcional'
+        },
+        requiredDocuments: [],
+        customQuestions: [],
+        coursesConfig: extraCourses,
+        autoApproveOnPayment: false,
+        confirmationMessageTemplate: ''
+      }
+    } as Partial<Institution> as Institution);
+
+    assert.equal(moz.onlineRegistrationConfig?.coursesConfig.length, 30);
+    const pub = buildPublicInstitutionFromModel(moz);
+    assert.deepEqual(getClientDirectWriteOverflowReasons(pub), []);
+  });
+
+  await check('3. Job vacancy RBAC enforces multi-institution isolation and allows verified Ceu Azul director', () => {
+    const ceuDirectorNoProfile = {
+      uid: 'uid-ceu-dir',
+      name: 'Jafim Paulo',
+      role: 'DIRETOR',
+      email: 'jafimpaulo8@gmail.com',
+      emailVerified: true
+    };
+    assert.equal(canActorManageJobVacancies(ceuDirectorNoProfile, 'ceu-azul-nacala'), true);
+    assert.equal(canActorReviewJobApplications(ceuDirectorNoProfile, 'ceu-azul-nacala'), true);
+    assert.equal(canActorManageJobVacancies(ceuDirectorNoProfile, 'inst-1'), false);
+    assert.equal(canActorReviewJobApplications(ceuDirectorNoProfile, 'inst-1'), false);
+
+    const instASec = {
+      uid: 'uid-sec-a',
+      name: 'Secretaria A',
+      role: 'SECRETARIA',
+      institutionId: 'inst-a',
+      email: 'sec@insta.mz',
+      emailVerified: true
+    };
+    assert.equal(canActorManageJobVacancies(instASec, 'inst-a'), true);
+    assert.equal(canActorManageJobVacancies(instASec, 'inst-b'), false);
+
+    const validVac = validateJobVacancyInput('inst-a', {
+      title: 'Formador de Informática',
+      description: 'Ministrar módulos práticos de programação web e redes.',
+      requirements: ['Licenciatura em Informática'],
+      location: 'Nacala Porto',
+      contractType: 'Tempo Inteiro',
+      deadline: '2099-12-31',
+      requiredAttachments: ['Currículo (CV)'],
+      status: 'publicada'
+    });
+    assert.equal(validVac.valid, true);
+    assert.equal(isVacancyWithinDeadline({ status: 'publicada', deadline: '2099-12-31' }), true);
+    assert.equal(isVacancyWithinDeadline({ status: 'rascunho', deadline: '2099-12-31' }), false);
+  });
+
+  await check('4. firestore.rules and firebase/firestore.rules are identical and keep all required markers', () => {
+    const rootRules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+    const fbRules = fs.readFileSync(path.resolve(process.cwd(), 'firebase/firestore.rules'), 'utf8');
+    assert.equal(rootRules, fbRules);
+    for (const marker of [
+      'function isActiveUserDoc()',
+      'function canManageCourses(instId)',
+      'function canPublishPublicPortal(instId)',
+      'branches.size() <= 15',
+      'courses.size() <= 30',
+      'isCourseOpenAndAvailableAt(pub.onlineRegistrationConfig.coursesConfig, 29, targetCourseId)',
+      'function isVerifiedCeuAzulDirector()',
+      'function isActiveCeuAzulDirector(instId)'
+    ]) {
+      assert.ok(rootRules.includes(marker), `Missing marker: ${marker}`);
+    }
+  });
+
+  console.log('\nAll portal courses & job vacancies regression tests passed.');
+}
+
+main().catch((err) => {
+  console.error('Regression tests failed:', err);
+  process.exit(1);
+});

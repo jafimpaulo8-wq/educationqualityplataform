@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Globe, 
   Sliders, 
@@ -63,7 +63,18 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
   const { courses: registeredCourses } = useApp();
   const { success, error: toastError, warning: toastWarning, info } = useToast();
 
-  const initialConfig = institution.onlineRegistrationConfig || createEmptyOnlineRegistrationConfig(institution);
+  const initialConfig = useMemo(
+    () => institution.onlineRegistrationConfig || createEmptyOnlineRegistrationConfig(institution),
+    [
+      institution.id,
+      institution.name,
+      institution.type,
+      institution.phone,
+      institution.whatsapp,
+      institution.email,
+      institution.onlineRegistrationConfig
+    ]
+  );
 
   const [activeSection, setActiveSection] = useState<number>(1);
   const [saving, setSaving] = useState(false);
@@ -195,7 +206,7 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
       initialConfig.confirmationMessageTemplate ||
       `Agradecemos a sua candidatura na ${institution.name}! A nossa equipa entrará em contacto para agendamento e formalização da matrícula.`
     );
-  }, [institution.id, initialConfig]);
+  }, [institution.id, institution.slug, institution.name, institution.type, institution.onlineRegistrationConfig]);
 
   const publicUrl = getPublicRegistrationUrl({ ...institution, slug });
 
@@ -314,7 +325,7 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
         courseId: idx >= 0 ? merged[idx].courseId : rc.id,
         courseName: rc.name,
         category: rc.category || (institution.type === 'centro_infantil' ? 'Educação Infantil' : 'Formação'),
-        active: rc.status !== 'Suspenso' && rc.status !== 'Arquivado',
+        active: rc.status !== 'Suspenso' && rc.status !== 'Em Planejamento' && rc.status !== 'Arquivado',
         price: Math.max(0, Number(rc.registrationFee ?? rc.enrollmentFee ?? 0)),
         monthlyFee: Math.max(0, Number(rc.monthlyFee ?? rc.feeMonthly ?? 0)),
         duration: rc.duration || '6 Meses',
@@ -462,6 +473,7 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
         phone: contactPhone.trim() || institution.phone,
         whatsapp: contactWhatsapp.trim(),
         email: contactEmail.trim() || institution.email,
+        ...(isOpen ? { publicPortalPublished: true } : {}),
         financialSettings: {
           fineAmount: institution.financialSettings?.fineAmount ?? 0,
           interestRateDaily: institution.financialSettings?.interestRateDaily ?? 0,
@@ -473,6 +485,13 @@ export const OnlineRegistrationSettingsPanel: React.FC<OnlineRegistrationSetting
           bankInfo: bankInfo.trim()
         }
       };
+
+      if (courses.length > 30) {
+        toastWarning(
+          'Limite do Portal Público',
+          `O portal público exibe até 30 cursos em simultâneo. Os 30 primeiros cursos ativos serão publicados em /i/${cleanSlug}.`
+        );
+      }
 
       const syncRes = await onSave(updatedConfig, cleanSlug, institutionUpdates);
 

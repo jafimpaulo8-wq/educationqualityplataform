@@ -28,7 +28,8 @@ import {
   MapPin,
   KeyRound,
   Briefcase,
-  ChevronRight
+  ChevronRight,
+  Loader2
 } from 'lucide-react';
 import { PORTAL_BACKDROPS, resolveCourseCoverImage } from '../../assets/institutionalMedia';
 import confetti from 'canvas-confetti';
@@ -41,6 +42,7 @@ import { doc, getDoc, onSnapshot, serverTimestamp, writeBatch } from 'firebase/f
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../../services/firebase';
 import {
+  Institution,
   RegistrationApplication,
   PublicInstitution,
   OnlineCourseConfig,
@@ -432,26 +434,63 @@ export const PublicRegistrationView: React.FC = () => {
 
       let publishedOk = false;
       let errMsg = '';
+      const mozSlugs = new Set(['moztechwave', 'cftpm', 'cftpm-moztechwave', 'cftpm-nacala', 'inst-1', 'mtw-cf-0001']);
+      const ceuSlugs = new Set(['ceu-azul-nacala', 'ceu-azul', 'centro-infantil-ceu-azul']);
 
-      if (targetSlug === 'moztechwave' || activeInstitution?.id === 'inst-1' || (isSuper && !targetSlug)) {
-        const res = await seedMoztechwaveCoursesAndVacancies(actor, {
-          force: false,
-          currentInstitution: activeInstitution?.id === 'inst-1' ? activeInstitution : null
-        });
-        publishedOk = res.portalPublished;
-        errMsg = res.portalError || res.warnings[0] || '';
-      }
-      if (targetSlug === 'ceu-azul-nacala' || activeInstitution?.id === 'ceu-azul-nacala' || (isCeuDir && !targetSlug) || (isSuper && !targetSlug)) {
-        const res = await bootstrapAndPublishCeuAzul(firebaseUser.uid, {
-          force: true,
-          currentInstitution: activeInstitution?.id === 'ceu-azul-nacala' ? activeInstitution : null
-        });
-        publishedOk = publishedOk || res.portalPublished;
-        if (!res.portalPublished && res.portalError && !errMsg) errMsg = res.portalError;
-      } else if (activeInstitution?.id && activeInstitution.id !== 'inst-1' && activeInstitution.id !== 'ceu-azul-nacala') {
-        const res = await syncAllCoursesToOnlinePortal(activeInstitution.id);
-        publishedOk = res.status === 'success';
-        errMsg = res.error || res.reason || '';
+      if (targetSlug) {
+        if (mozSlugs.has(targetSlug)) {
+          const res = await seedMoztechwaveCoursesAndVacancies(actor, {
+            force: false,
+            currentInstitution: activeInstitution?.id === 'inst-1' ? activeInstitution : null
+          });
+          publishedOk = res.portalPublished;
+          errMsg = res.portalError || res.warnings[0] || '';
+        } else if (ceuSlugs.has(targetSlug)) {
+          const res = await bootstrapAndPublishCeuAzul(firebaseUser.uid, {
+            force: true,
+            currentInstitution: activeInstitution?.id === 'ceu-azul-nacala' ? activeInstitution : null
+          });
+          publishedOk = res.portalPublished;
+          errMsg = res.portalError || '';
+        } else {
+          const instPool = [activeInstitution, ...allInstitutions].filter((i): i is Institution => Boolean(i?.id));
+          const matchedInst = instPool.find(
+            (inst) =>
+              resolveInstitutionSlug(inst) === targetSlug ||
+              normalizeSlug(inst.id) === targetSlug ||
+              (Array.isArray(inst.slugAliases) && inst.slugAliases.some((a) => normalizeSlug(a) === targetSlug))
+          );
+          const fallbackInstId = matchedInst?.id || resolvedPublicInst?.institutionId || activeInstitution?.id;
+          if (fallbackInstId) {
+            const res = await syncAllCoursesToOnlinePortal(fallbackInstId);
+            publishedOk = res.status === 'success';
+            errMsg = res.error || res.reason || '';
+          }
+        }
+      } else {
+        if (activeInstitution?.id === 'inst-1' || isSuper) {
+          const res = await seedMoztechwaveCoursesAndVacancies(actor, {
+            force: false,
+            currentInstitution: activeInstitution?.id === 'inst-1' ? activeInstitution : null
+          });
+          publishedOk = res.portalPublished;
+          errMsg = res.portalError || res.warnings[0] || '';
+        }
+        if (activeInstitution?.id === 'ceu-azul-nacala' || isCeuDir || isSuper) {
+          const res = await bootstrapAndPublishCeuAzul(firebaseUser.uid, {
+            force: true,
+            currentInstitution: activeInstitution?.id === 'ceu-azul-nacala' ? activeInstitution : null
+          });
+          publishedOk = publishedOk || res.portalPublished;
+          if (!res.portalPublished && res.portalError && !errMsg) errMsg = res.portalError;
+        }
+        if (activeInstitution?.id && activeInstitution.id !== 'inst-1' && activeInstitution.id !== 'ceu-azul-nacala') {
+          const res = await syncAllCoursesToOnlinePortal(activeInstitution.id);
+          publishedOk = publishedOk || res.status === 'success';
+          if (res.status !== 'success' && (res.error || res.reason) && !errMsg) {
+            errMsg = res.error || res.reason || '';
+          }
+        }
       }
 
       if (targetSlug) {
@@ -460,7 +499,10 @@ export const PublicRegistrationView: React.FC = () => {
           setResolvedPublicInst(resolved.institution);
           setSlugNotFound(false);
           setInstLoadError(null);
-          publishedOk = true;
+          const refreshedCourses = extractPublishedPublicCourses([resolved.institution]);
+          if (refreshedCourses.length > 0 || !errMsg) {
+            publishedOk = true;
+          }
         }
       }
 
@@ -2229,13 +2271,30 @@ export const PublicRegistrationView: React.FC = () => {
                   </div>
 
                   {activeCourses.length === 0 ? (
-                    <div className={`p-8 rounded-2xl border text-center space-y-2 ${subPanelClass}`}>
+                    <div className={`p-8 rounded-2xl border text-center space-y-3 ${subPanelClass}`}>
                       <p className={`text-sm font-semibold ${headingTextClass}`}>
                         Nenhuma oferta formativa configurada neste momento
                       </p>
                       <p className={`text-xs ${mutedTextClass}`}>
                         A administração da {resolvedPublicInst.name} ainda não publicou cursos ou salas disponíveis para inscrição online.
                       </p>
+                      {canAuthenticatedStaffPublishPortal && (
+                        <div className="pt-2 flex justify-center">
+                          <button
+                            type="button"
+                            disabled={isPublishingFromPortal}
+                            onClick={() => void handlePublishPortalDirectly(resolvedPublicInst.slug)}
+                            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                          >
+                            {isPublishingFromPortal ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                            )}
+                            <span>{isPublishingFromPortal ? 'A sincronizar cursos...' : 'Publicar / Sincronizar Cursos Agora'}</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <>

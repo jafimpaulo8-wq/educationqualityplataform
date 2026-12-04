@@ -81,7 +81,7 @@ function mergeCeuAzulInstitutionModel(
 
   for (const c of cloudCourses || []) {
     if (!c?.id) continue;
-    const isCourseOpen = c.status !== 'Suspenso' && c.status !== 'Em Planejamento';
+    const isCourseOpen = c.status !== 'Suspenso' && c.status !== 'Em Planejamento' && c.status !== 'Arquivado';
     const prev = byId.get(c.id);
     byId.set(c.id, {
       courseId: c.id,
@@ -114,7 +114,7 @@ function mergeCeuAzulInstitutionModel(
     ])
   ).slice(0, 8);
 
-  const mergedCoursesCfg = Array.from(byId.values()).slice(0, 20);
+  const mergedCoursesCfg = Array.from(byId.values()).slice(0, 30);
 
   return {
     ...(CEU_AZUL_INSTITUTION as Institution),
