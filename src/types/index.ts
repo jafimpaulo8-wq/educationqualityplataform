@@ -1500,6 +1500,12 @@ export interface JobConcursoNotice {
   responsibleDepartment: string;
   location: string;
   concursoType: string;
+  dispatchDate?: string;
+  secretariaAddress?: string;
+  contactPhone?: string;
+  coordinatorName?: string;
+  coordinatorRole?: string;
+  generalRequirements?: string[];
   selectionModalities: string[];
   totalVacancies: number;
   applicationWindowDays: number; // e.g., 20

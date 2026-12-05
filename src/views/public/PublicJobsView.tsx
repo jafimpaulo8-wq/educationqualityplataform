@@ -657,12 +657,22 @@ export const PublicJobsView: React.FC = () => {
                   <div className={`pt-3 border-t flex flex-wrap items-center gap-3 text-[11px] ${isLight ? 'border-slate-200 text-slate-600' : 'border-slate-800 text-slate-300'}`}>
                     <span className="flex items-center gap-1 font-semibold">
                       <MapPin className="w-3.5 h-3.5 text-sky-500" />
-                      Local: {concurso.location}
+                      {concurso.secretariaAddress || `Local: ${concurso.location}`}
                     </span>
+                    {concurso.contactPhone && (
+                      <span className="font-semibold">
+                        Contacto: <strong className="tabular-nums">{concurso.contactPhone}</strong>
+                      </span>
+                    )}
                     <span className="flex items-center gap-1 font-semibold">
                       <Award className="w-3.5 h-3.5 text-emerald-500" />
                       Selecção: {concurso.selectionModalities.join(' · ')}
                     </span>
+                    {concurso.coordinatorName && (
+                      <span className="font-semibold">
+                        {concurso.coordinatorRole || 'Coordenador Geral'}: <strong>{concurso.coordinatorName}</strong>
+                      </span>
+                    )}
                     {!scopedInstitution && (
                       <button
                         type="button"
@@ -673,6 +683,35 @@ export const PublicJobsView: React.FC = () => {
                       </button>
                     )}
                   </div>
+
+                  {(concurso.generalRequirements?.length || concurso.requiredDocuments?.length) ? (
+                    <div className={`pt-3 border-t grid grid-cols-1 md:grid-cols-2 gap-4 text-[11px] ${isLight ? 'border-slate-200 text-slate-600' : 'border-slate-800 text-slate-300'}`}>
+                      {concurso.generalRequirements && concurso.generalRequirements.length > 0 && (
+                        <div className="space-y-1">
+                          <h4 className={`font-bold uppercase tracking-wider text-[10px] ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                            Requisitos Gerais
+                          </h4>
+                          <ul className="space-y-0.5 leading-relaxed">
+                            {concurso.generalRequirements.map((req, idx) => (
+                              <li key={idx}>{req}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {concurso.requiredDocuments && concurso.requiredDocuments.length > 0 && (
+                        <div className="space-y-1">
+                          <h4 className={`font-bold uppercase tracking-wider text-[10px] ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                            Instrução do Pedido — Documentos Exigidos ({concurso.requiredDocuments.length})
+                          </h4>
+                          <ul className="space-y-0.5 leading-relaxed list-disc list-inside">
+                            {concurso.requiredDocuments.map((docLabel, idx) => (
+                              <li key={idx}>{docLabel}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
                 </section>
               );
             })}

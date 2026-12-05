@@ -1912,20 +1912,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               })
               .catch(err => console.warn('Moztechwave bootstrap warning:', err));
           } else if (user.email?.toLowerCase() === 'jafimpaulo8@gmail.com') {
-            // Fase A: Jafim Paulo é exclusivamente DIRETOR de ceu-azul-nacala (sem SUPER_ADMIN)
+            // Jafim Paulo é DIRETOR de ceu-azul-nacala e Coordenador Geral local de colegio-ceu-azul-nacala (sem SUPER_ADMIN)
             effectiveRole = 'DIRETOR';
             userAuthRoles = ['DIRETOR'];
             effectiveInstId = CEU_AZUL_INSTITUTION_ID;
             effectiveBranchId = existing?.branchId || 'branch-ceu-azul-main';
-            allowedInstIds = [CEU_AZUL_INSTITUTION_ID];
+            allowedInstIds = [CEU_AZUL_INSTITUTION_ID, COLEGIO_CEU_AZUL_INSTITUTION.id];
             const jafimProfile: UserProfile & { institutionIds: string[]; roles: string[]; status: string } = {
               id: user.uid,
-              name: existing?.name || 'Jafim Paulo Rupia',
+              name: existing?.name || 'Jafim Paulo Pereira Rupia',
               email: 'jafimpaulo8@gmail.com',
               role: 'DIRETOR',
               roles: ['DIRETOR'],
               institutionId: CEU_AZUL_INSTITUTION_ID,
-              institutionIds: [CEU_AZUL_INSTITUTION_ID],
+              institutionIds: [CEU_AZUL_INSTITUTION_ID, COLEGIO_CEU_AZUL_INSTITUTION.id],
               branchId: effectiveBranchId,
               status: 'Ativo'
             };
@@ -2092,6 +2092,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   ]);
                 }
               }
+            }
+            if (
+              allowedInstIds.includes(COLEGIO_CEU_AZUL_INSTITUTION.id) &&
+              !resolvedInsts.some((i) => i.id === COLEGIO_CEU_AZUL_INSTITUTION.id)
+            ) {
+              resolvedInsts = deduplicateInstitutions([
+                ...resolvedInsts,
+                COLEGIO_CEU_AZUL_INSTITUTION as Institution
+              ]);
             }
           }
 
@@ -2309,7 +2318,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           [
             ...(existing?.institutionId ? [existing.institutionId] : []),
             ...(Array.isArray(existing?.institutionIds) ? existing.institutionIds : []),
-            ...(Array.isArray(existing?.ownedInstitutions) ? existing.ownedInstitutions : [])
+            ...(Array.isArray(existing?.ownedInstitutions) ? existing.ownedInstitutions : []),
+            ...(user.email?.toLowerCase() === 'jafimpaulo8@gmail.com'
+              ? [CEU_AZUL_INSTITUTION_ID, COLEGIO_CEU_AZUL_INSTITUTION.id]
+              : [])
           ].filter(Boolean)
         )
       );
@@ -2361,6 +2373,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ...resolvedInsts
             ]);
           }
+        }
+        if (
+          allowedInstIds.includes(COLEGIO_CEU_AZUL_INSTITUTION.id) &&
+          !resolvedInsts.some((i) => i.id === COLEGIO_CEU_AZUL_INSTITUTION.id)
+        ) {
+          resolvedInsts = deduplicateInstitutions([
+            ...resolvedInsts,
+            COLEGIO_CEU_AZUL_INSTITUTION as Institution
+          ]);
         }
       }
 

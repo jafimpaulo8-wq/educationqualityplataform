@@ -25,38 +25,57 @@ export interface RequiredConcursoDocumentDef {
   helperText: string;
 }
 
+export const COLEGIO_CEU_AZUL_OFFICIAL_AVISO = {
+  dispatchDate: '2026-10-13',
+  dispatchLabel: 'Despacho de 13/10/2026 do Director Geral do COLÉGIO CÉU AZUL S.U. LDA',
+  publicationDate: '2026-11-16',
+  deadline: '2026-12-06',
+  contactPhone: '+258 83 576 8277',
+  contactPhoneShort: '835768277',
+  secretariaAddress: 'Secretaria-Geral, sita no Bairro Mathapuè, próximo do Mercado Endrissa (antiga Escolinha Girassol), Nacala',
+  coordinatorName: 'Jafim Paulo Pereira Rupia',
+  coordinatorRole: 'O Coordenador Geral',
+  generalRequirements: [
+    'a) Nacionalidade moçambicana;',
+    'b) NUIT;',
+    'c) Idade igual ou superior a 18 anos;',
+    'd) Sanidade mental e capacidade física compatível com a actividade;',
+    'e) Possuir nível mínimo de Licenciatura (para corpo directivo), nível mínimo de Médio Profissional (para corpo administrativo), e Básico (para agentes de serviço, cozinheiro(a) e promotores de vendas).'
+  ]
+} as const;
+
 export const COLEGIO_CEU_AZUL_REQUIRED_DOCUMENTS: RequiredConcursoDocumentDef[] = [
   {
     key: 'requerimento_notario',
-    label: 'Requerimento dirigido ao Director (reconhecido no Notário)',
+    label: 'Requerimento de pedido de ingresso dirigido ao Director do Colégio (reconhecido no Notário)',
     shortLabel: 'Requerimento Reconhecido no Notário',
     allowImages: true,
-    helperText: 'Requerimento formal dirigido ao Exmo. Senhor Director do Colégio Céu Azul S.U. LDA, devidamente reconhecido no Notário (PDF, DOC, DOCX, JPG ou PNG).'
+    helperText: 'Requerimento de pedido de ingresso dirigido ao Director do Colégio Céu Azul S.U. LDA, devidamente reconhecido pelo notário, com indicação da área a que concorre (PDF, DOC, DOCX, JPG ou PNG).'
   },
   {
     key: 'cv',
     label: 'Curriculum Vitae (CV)',
     shortLabel: 'Curriculum Vitae (CV)',
     allowImages: false,
-    helperText: 'Currículo actualizado e assinado em formato PDF, DOC ou DOCX.'
+    helperText: 'Curriculum Vitae actualizado e assinado em formato PDF, DOC ou DOCX.'
   },
   {
     key: 'bi',
-    label: 'Fotocópia do Bilhete de Identidade (BI)',
+    label: 'Cópia autenticada do Bilhete de Identidade (BI) / DIRE / Passaporte',
     shortLabel: 'Bilhete de Identidade (BI)',
     allowImages: true,
-    helperText: 'Cópia legível e válida do Bilhete de Identidade (PDF ou imagem nítida).'
+    helperText: 'Cópia autenticada e legível do Bilhete de Identidade / DIRE / Passaporte (PDF ou imagem nítida).'
   },
   {
     key: 'certificado_habilitacoes',
-    label: 'Certificado de Habilitações Literárias',
+    label: 'Cópia autenticada do Certificado de Habilitações Literárias ou de Formação',
     shortLabel: 'Certificado de Habilitações',
     allowImages: true,
-    helperText: 'Cópia legível do certificado ou diploma académico exigido para a função (PDF ou imagem).'
+    helperText: 'Cópia autenticada do certificado de habilitações literárias ou de formação exigido para a função (PDF ou imagem).'
   },
   {
     key: 'nuit',
-    label: 'NUIT',
+    label: 'Comprovativo de NUIT',
     shortLabel: 'Declaração / Cartão de NUIT',
     allowImages: true,
     helperText: 'Comprovativo do Número Único de Identificação Tributária (PDF ou imagem).'
@@ -73,16 +92,16 @@ export const COLEGIO_CEU_AZUL_INSTITUTION: Institution = {
   type: 'instituicao_ensino',
   nuit: '402029013',
   licenseNumber: 'ALV-CCA-NAC-2026/01',
-  representativeName: 'Direcção Geral — Colégio Céu Azul S.U. LDA',
-  representativeRole: 'Administração e Finanças',
-  directorName: 'Director do Colégio Céu Azul S.U. LDA',
-  phone: '+258 85 318 1189',
-  phoneAlt: '+258 86 482 6647',
-  whatsapp: '+258 85 318 1189',
+  representativeName: 'Jafim Paulo Pereira Rupia',
+  representativeRole: 'O Coordenador Geral — Administração e Finanças',
+  directorName: 'Director Geral — Colégio Céu Azul S.U. LDA',
+  phone: '+258 83 576 8277',
+  phoneAlt: '+258 85 318 1189',
+  whatsapp: '+258 83 576 8277',
   email: 'recrutamento@colegioceuazul.co.mz',
   province: 'Nampula',
   city: 'Nacala',
-  address: 'Cidade de Nacala, Província de Nampula, Moçambique',
+  address: 'Bairro Mathapuè, próximo do Mercado Endrissa (antiga Escolinha Girassol), Nacala',
   slogan: 'Excelência Académica, Rigor Pedagógico e Ética Profissional em Nacala.',
   plan: 'Profissional',
   status: 'Ativa',
@@ -105,13 +124,13 @@ export const COLEGIO_CEU_AZUL_INSTITUTION: Institution = {
     isOpen: true,
     title: 'Inscrições & Admissões 2026/2027 — Colégio Céu Azul S.U. LDA',
     description:
-      'Ensino Primário e Secundário Geral com rigor pedagógico em Nacala. Garanta a matrícula escolar ou consulte o portal de recrutamento de docentes e técnicos.',
+      'Ensino Primário e Secundário Geral com rigor pedagógico em Nacala (Bairro Mathapuè, próximo do Mercado Endrissa). Garanta a matrícula escolar ou consulte o portal de recrutamento.',
     startDate: '2026-01-15',
     endDate: '2027-12-31',
     academicYear: '2026/2027',
     semester: 'Ano Lectivo Regular',
-    contactPhone: '+258 85 318 1189',
-    contactWhatsapp: '+258 85 318 1189',
+    contactPhone: '+258 83 576 8277',
+    contactWhatsapp: '+258 83 576 8277',
     contactEmail: 'recrutamento@colegioceuazul.co.mz',
     requiredFields: {
       email: 'opcional',
@@ -198,9 +217,9 @@ export const COLEGIO_CEU_AZUL_INSTITUTION: Institution = {
       institutionId: COLEGIO_CEU_AZUL_INSTITUTION_ID,
       name: 'Sede Principal — Colégio Céu Azul (Nacala)',
       code: 'CCA-NAC',
-      phone: '+258 85 318 1189',
+      phone: '+258 83 576 8277',
       email: 'administracao@colegioceuazul.co.mz',
-      address: 'Cidade de Nacala, Província de Nampula',
+      address: 'Bairro Mathapuè, próximo do Mercado Endrissa (antiga Escolinha Girassol), Nacala',
       city: 'Nacala',
       province: 'Nampula',
       directorName: 'Administração e Finanças',
@@ -302,6 +321,12 @@ export function createColegioCeuAzulConcursoDraft(): JobConcursoNotice {
     responsibleDepartment: 'Administração e Finanças',
     location: 'Nacala',
     concursoType: 'Concurso público de ingresso',
+    dispatchDate: COLEGIO_CEU_AZUL_OFFICIAL_AVISO.dispatchDate,
+    secretariaAddress: COLEGIO_CEU_AZUL_OFFICIAL_AVISO.secretariaAddress,
+    contactPhone: COLEGIO_CEU_AZUL_OFFICIAL_AVISO.contactPhone,
+    coordinatorName: COLEGIO_CEU_AZUL_OFFICIAL_AVISO.coordinatorName,
+    coordinatorRole: COLEGIO_CEU_AZUL_OFFICIAL_AVISO.coordinatorRole,
+    generalRequirements: [...COLEGIO_CEU_AZUL_OFFICIAL_AVISO.generalRequirements],
     selectionModalities: [
       'Avaliação curricular',
       'Entrevista profissional',
@@ -314,10 +339,32 @@ export function createColegioCeuAzulConcursoDraft(): JobConcursoNotice {
     status: 'rascunho',
     validatedByInstitution: false,
     noticeSummary:
-      'Aviso de abertura de concurso público de ingresso do COLÉGIO CÉU AZUL S.U. LDA (Departamento de Administração e Finanças — Nacala) para preenchimento de 40 vagas distribuídas pelos Corpos de Professores, Directivo e Administrativo. Prazo de candidatura de 20 dias a contar da data efectiva de publicação.',
+      'De acordo com o despacho de 13/10/2026, do Director Geral do COLÉGIO CÉU AZUL S.U. LDA (Departamento de Administração e Finanças), está aberto o concurso público de ingresso para 40 vagas (Corpo de Professores, Corpo Directivo e Corpo Administrativo) na modalidade de avaliação curricular, seguida de entrevista profissional. Entrega online ou na Secretaria-Geral (Bairro Mathapuè, próximo do Mercado Endrissa, antiga Escolinha Girassol — Nacala) no período de 20 dias.',
     requiredDocuments: COLEGIO_CEU_AZUL_REQUIRED_DOCUMENTS.map((d) => d.label),
     createdAt: nowIso,
     updatedAt: nowIso
+  };
+}
+
+/**
+ * Instância oficial validada e publicada conforme o Aviso de Abertura de Concurso de Ingresso
+ * assinado em Nacala aos 16 de Novembro de 2026 (Despacho de 13/10/2026).
+ */
+export function createPublishedColegioCeuAzulOfficialConcurso(): JobConcursoNotice {
+  const pubDate = COLEGIO_CEU_AZUL_OFFICIAL_AVISO.publicationDate;
+  const deadline = computeConcursoDeadline(pubDate, CONCURSO_APPLICATION_WINDOW_DAYS);
+  const pubIso = `${pubDate}T08:00:00.000Z`;
+  return {
+    ...createColegioCeuAzulConcursoDraft(),
+    publicationDate: pubDate,
+    deadline,
+    status: 'publicada',
+    validatedByInstitution: true,
+    validatedAt: pubIso,
+    validatedByUid: 'colegio-ceu-azul-coordenador-geral',
+    validatedByName: COLEGIO_CEU_AZUL_OFFICIAL_AVISO.coordinatorName,
+    createdAt: pubIso,
+    updatedAt: pubIso
   };
 }
 

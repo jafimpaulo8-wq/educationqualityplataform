@@ -678,7 +678,7 @@ export const RecruitmentManagerView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {!isColegioCeuAzul && hasColegioAvailableInPool && actor.isSuperAdmin && (
+          {!isColegioCeuAzul && hasColegioAvailableInPool && (actor.isSuperAdmin || isVerifiedCeuAzulDir) && (
             <button
               type="button"
               onClick={() => {
@@ -825,7 +825,15 @@ export const RecruitmentManagerView: React.FC = () => {
                   {baseCatalogValidation.total}/{CONCURSO_EXPECTED_TOTAL_VACANCIES} vagas
                 </strong>{' '}
                 (20 funções)
+                {concursoNotice.dispatchDate ? ` · Despacho: ${concursoNotice.dispatchDate.split('-').reverse().join('/')}` : ''}
+                {concursoNotice.contactPhone ? ` · Tel: ${concursoNotice.contactPhone}` : ''}
               </p>
+              {concursoNotice.secretariaAddress && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Entrega presencial: {concursoNotice.secretariaAddress}
+                  {concursoNotice.coordinatorName ? ` · ${concursoNotice.coordinatorRole || 'Coordenação'}: ${concursoNotice.coordinatorName}` : ''}
+                </p>
+              )}
             </div>
 
             <div

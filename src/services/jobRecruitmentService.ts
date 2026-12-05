@@ -46,11 +46,13 @@ import {
   COLEGIO_CEU_AZUL_CONFIRMATION_MESSAGE,
   COLEGIO_CEU_AZUL_INSTITUTION,
   COLEGIO_CEU_AZUL_INSTITUTION_ID,
+  COLEGIO_CEU_AZUL_OFFICIAL_AVISO,
   COLEGIO_CEU_AZUL_REQUIRED_DOCUMENTS,
   computeConcursoDeadline,
   CONCURSO_APPLICATION_WINDOW_DAYS,
   createColegioCeuAzulConcursoDraft,
   createDefaultEvaluationRubric,
+  createPublishedColegioCeuAzulOfficialConcurso,
   getRoleSpecificQuestionnaire,
   getTodayMaputoDate,
   isConcursoOpenForApplications,
@@ -186,6 +188,7 @@ export interface LocalRecruitmentStoreData {
   trackingByToken: Record<string, JobApplicationTracking>;
   rubricsByInst: Record<string, EvaluationRubric[]>;
   dedupKeys: string[];
+  colegioOfficialPublishedSeeded?: boolean;
 }
 
 function createEmptyLocalStore(): LocalRecruitmentStoreData {
@@ -195,13 +198,16 @@ function createEmptyLocalStore(): LocalRecruitmentStoreData {
     applicationsByInst: {},
     trackingByToken: {},
     rubricsByInst: {},
-    dedupKeys: []
+    dedupKeys: [],
+    colegioOfficialPublishedSeeded: false
   };
 }
 
 let inMemoryLocalStore: LocalRecruitmentStoreData = createEmptyLocalStore();
+let suppressAutoSeedAfterTestReset = false;
 
 export function resetLocalRecruitmentStoreForTests(): void {
+  suppressAutoSeedAfterTestReset = true;
   inMemoryLocalStore = createEmptyLocalStore();
   if (typeof window !== 'undefined' && window.localStorage) {
     try {
@@ -212,7 +218,99 @@ export function resetLocalRecruitmentStoreForTests(): void {
   }
 }
 
-export function loadLocalRecruitmentStore(): LocalRecruitmentStoreData {
+function writeStoreWithoutEvent(next: LocalRecruitmentStoreData): void {
+  inMemoryLocalStore = next;
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.setItem(LOCAL_RECRUITMENT_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore quota/storage errors
+    }
+  }
+}
+
+function ensureColegioCeuAzulOfficialNoticeSeeded(store: LocalRecruitmentStoreData): LocalRecruitmentStoreData {
+  if (suppressAutoSeedAfterTestReset || store.colegioOfficialPublishedSeeded) {
+    return store;
+  }
+
+  const existingConcursos = store.concursosByInst[COLEGIO_CEU_AZUL_INSTITUTION_ID] || [];
+  const existingVacancies = store.vacanciesByInst[COLEGIO_CEU_AZUL_INSTITUTION_ID] || [];
+  const existingApps = store.applicationsByInst[COLEGIO_CEU_AZUL_INSTITUTION_ID] || [];
+
+  const onlyEmptyUnpublishedDraft =
+    existingConcursos.length <= 1 &&
+    existingApps.length === 0 &&
+    (existingConcursos.length === 0 ||
+      (existingConcursos[0].status === 'rascunho' &&
+        !existingConcursos[0].publicationDate &&
+        !existingConcursos[0].validatedByInstitution));
+
+  const hasPublishedOrCustomState =
+    existingConcursos.some((c) => c.status !== 'rascunho' || Boolean(c.publicationDate) || c.validatedByInstitution) ||
+    existingVacancies.some((v) => v.status !== 'rascunho') ||
+    existingApps.length > 0;
+
+  if (hasPublishedOrCustomState || (!onlyEmptyUnpublishedDraft && existingVacancies.length > 0)) {
+    const marked = { ...store, colegioOfficialPublishedSeeded: true };
+    writeStoreWithoutEvent(marked);
+    return marked;
+  }
+
+  const officialConcurso = createPublishedColegioCeuAzulOfficialConcurso();
+  const existingMap = new Map(existingVacancies.map((v) => [v.id, v]));
+  const officialVacancies = buildColegioCeuAzulVacancies({
+    publicationDate: officialConcurso.publicationDate,
+    deadline: officialConcurso.deadline,
+    status: 'publicada',
+    actorUid: 'colegio-ceu-azul-coordenador-geral',
+    actorName: COLEGIO_CEU_AZUL_OFFICIAL_AVISO.coordinatorName,
+    existingById: existingMap
+  });
+
+  const seededStore: LocalRecruitmentStoreData = {
+    ...store,
+    concursosByInst: {
+      ...store.concursosByInst,
+      [COLEGIO_CEU_AZUL_INSTITUTION_ID]: [officialConcurso]
+    },
+    vacanciesByInst: {
+      ...store.vacanciesByInst,
+      [COLEGIO_CEU_AZUL_INSTITUTION_ID]: officialVacancies
+    },
+    colegioOfficialPublishedSeeded: true
+  };
+  writeStoreWithoutEvent(seededStore);
+  return seededStore;
+}
+
+export function seedPublishedColegioCeuAzulOfficialNotice(): {
+  concurso: JobConcursoNotice;
+  vacancies: JobVacancy[];
+} {
+  suppressAutoSeedAfterTestReset = false;
+  const rawStore = readRawLocalRecruitmentStore();
+  const resetFlagStore: LocalRecruitmentStoreData = {
+    ...rawStore,
+    concursosByInst: {
+      ...rawStore.concursosByInst,
+      [COLEGIO_CEU_AZUL_INSTITUTION_ID]: []
+    },
+    vacanciesByInst: {
+      ...rawStore.vacanciesByInst,
+      [COLEGIO_CEU_AZUL_INSTITUTION_ID]: []
+    },
+    colegioOfficialPublishedSeeded: false
+  };
+  const seeded = ensureColegioCeuAzulOfficialNoticeSeeded(resetFlagStore);
+  persistLocalRecruitmentStore(seeded);
+  return {
+    concurso: seeded.concursosByInst[COLEGIO_CEU_AZUL_INSTITUTION_ID][0],
+    vacancies: seeded.vacanciesByInst[COLEGIO_CEU_AZUL_INSTITUTION_ID]
+  };
+}
+
+function readRawLocalRecruitmentStore(): LocalRecruitmentStoreData {
   if (typeof window !== 'undefined' && window.localStorage) {
     try {
       const raw = window.localStorage.getItem(LOCAL_RECRUITMENT_STORAGE_KEY);
@@ -224,7 +322,8 @@ export function loadLocalRecruitmentStore(): LocalRecruitmentStoreData {
           applicationsByInst: parsed.applicationsByInst || {},
           trackingByToken: parsed.trackingByToken || {},
           rubricsByInst: parsed.rubricsByInst || {},
-          dedupKeys: Array.isArray(parsed.dedupKeys) ? parsed.dedupKeys : []
+          dedupKeys: Array.isArray(parsed.dedupKeys) ? parsed.dedupKeys : [],
+          colegioOfficialPublishedSeeded: parsed.colegioOfficialPublishedSeeded === true
         };
       }
     } catch {
@@ -232,6 +331,11 @@ export function loadLocalRecruitmentStore(): LocalRecruitmentStoreData {
     }
   }
   return inMemoryLocalStore;
+}
+
+export function loadLocalRecruitmentStore(): LocalRecruitmentStoreData {
+  const raw = readRawLocalRecruitmentStore();
+  return ensureColegioCeuAzulOfficialNoticeSeeded(raw);
 }
 
 export function persistLocalRecruitmentStore(next: LocalRecruitmentStoreData): void {
@@ -943,7 +1047,10 @@ export function saveAndValidateColegioConcursoLocal(params: {
     vacanciesByInst: {
       ...store.vacanciesByInst,
       [institutionId]: baseVacancies
-    }
+    },
+    ...(institutionId === COLEGIO_CEU_AZUL_INSTITUTION_ID
+      ? { colegioOfficialPublishedSeeded: true }
+      : {})
   });
 
   return { concurso, vacancies: baseVacancies };

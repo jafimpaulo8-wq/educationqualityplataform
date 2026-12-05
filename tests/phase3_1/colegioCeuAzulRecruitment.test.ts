@@ -6,11 +6,13 @@ import {
   COLEGIO_CEU_AZUL_CONFIRMATION_MESSAGE,
   COLEGIO_CEU_AZUL_INSTITUTION,
   COLEGIO_CEU_AZUL_INSTITUTION_ID,
+  COLEGIO_CEU_AZUL_OFFICIAL_AVISO,
   COLEGIO_CEU_AZUL_REQUIRED_DOCUMENTS,
   COLEGIO_CEU_AZUL_VACANCY_DEFINITIONS,
   CONCURSO_EXPECTED_TOTAL_VACANCIES,
   computeConcursoDeadline,
   createColegioCeuAzulConcursoDraft,
+  createPublishedColegioCeuAzulOfficialConcurso,
   getRoleSpecificQuestionnaire,
   isConcursoOpenForApplications,
   validateConcursoTotalVacancies
@@ -25,6 +27,8 @@ import {
   canActorReviewJobApplications,
   exportApplicationsToCsv,
   getInstitutionEvaluationRubric,
+  getLocalInstitutionConcursos,
+  getLocalInstitutionVacancies,
   listAllPublishedJobVacancies,
   listLocalInstitutionJobApplications,
   lookupJobApplicationByToken,
@@ -34,6 +38,7 @@ import {
   saveAndValidateColegioConcursoLocal,
   saveInstitutionEvaluationRubric,
   saveLocalApplicationEvaluationAndSchedule,
+  seedPublishedColegioCeuAzulOfficialNotice,
   submitPublicJobApplicationLocal,
   validateJobApplicationInput
 } from '../../src/services/jobRecruitmentService';
@@ -475,6 +480,48 @@ async function main() {
     for (const marker of ['match /jobConcursos/{concursoId}', 'match /evaluationRubrics/{rubricId}', "'CONVOCADO PARA ENTREVISTA'"]) {
       assert.ok(rootRules.includes(marker), `Marcador em falta nas regras locais: ${marker}`);
     }
+  });
+
+  await check('8. Aviso oficial de 16/11/2026 publica automaticamente as 40 vagas no Colégio Céu Azul com dados fidedignos', () => {
+    assert.equal(COLEGIO_CEU_AZUL_OFFICIAL_AVISO.dispatchDate, '2026-10-13');
+    assert.equal(COLEGIO_CEU_AZUL_OFFICIAL_AVISO.publicationDate, '2026-11-16');
+    assert.equal(COLEGIO_CEU_AZUL_OFFICIAL_AVISO.deadline, '2026-12-06');
+    assert.equal(COLEGIO_CEU_AZUL_OFFICIAL_AVISO.coordinatorName, 'Jafim Paulo Pereira Rupia');
+    assert.ok(COLEGIO_CEU_AZUL_INSTITUTION.phone.includes('83 576 8277'));
+    assert.ok(COLEGIO_CEU_AZUL_INSTITUTION.address.includes('Mathapuè'));
+    assert.ok(COLEGIO_CEU_AZUL_INSTITUTION.address.includes('Endrissa'));
+    assert.ok(COLEGIO_CEU_AZUL_INSTITUTION.address.includes('Girassol'));
+
+    const officialNotice = createPublishedColegioCeuAzulOfficialConcurso();
+    assert.equal(officialNotice.status, 'publicada');
+    assert.equal(officialNotice.validatedByInstitution, true);
+    assert.equal(officialNotice.publicationDate, '2026-11-16');
+    assert.equal(officialNotice.deadline, '2026-12-06');
+    assert.equal(isConcursoOpenForApplications(officialNotice, Date.parse('2026-12-05T12:00:00.000Z')).open, true);
+    assert.equal(isConcursoOpenForApplications(officialNotice, Date.parse('2026-12-08T12:00:00.000Z')).open, false);
+
+    resetLocalRecruitmentStoreForTests();
+    const seeded = seedPublishedColegioCeuAzulOfficialNotice();
+    assert.equal(seeded.concurso.status, 'publicada');
+    assert.equal(seeded.vacancies.length, 20);
+    assert.equal(seeded.vacancies.reduce((s, v) => s + (v.vacanciesCount || 0), 0), 40);
+
+    const storedConcursos = getLocalInstitutionConcursos(COLEGIO_CEU_AZUL_INSTITUTION_ID);
+    const storedVacancies = getLocalInstitutionVacancies(COLEGIO_CEU_AZUL_INSTITUTION_ID);
+    assert.equal(storedConcursos.length, 1);
+    assert.equal(storedVacancies.length, 20);
+    assert.ok(storedVacancies.every((v) => v.status === 'publicada' && v.deadline === '2026-12-06'));
+
+    const jafimActor = {
+      uid: 'uid-jafim',
+      name: 'Jafim Paulo Pereira Rupia',
+      role: 'DIRETOR',
+      institutionId: 'ceu-azul-nacala',
+      email: 'jafimpaulo8@gmail.com',
+      emailVerified: true
+    };
+    assert.equal(canActorManageJobVacancies(jafimActor, COLEGIO_CEU_AZUL_INSTITUTION_ID), true);
+    assert.equal(canActorReviewJobApplications(jafimActor, COLEGIO_CEU_AZUL_INSTITUTION_ID), true);
   });
 
   console.log('\nAll Colégio Céu Azul recruitment & isolation tests passed.');
