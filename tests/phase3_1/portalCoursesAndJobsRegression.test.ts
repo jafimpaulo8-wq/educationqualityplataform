@@ -3,8 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   buildPublicInstitutionFromModel,
+  cachePublishedPublicInstitutionLocal,
   executePublishPublicInstitutionTransaction,
+  extractPublishedPublicCourses,
   getClientDirectWriteOverflowReasons,
+  markPublicPortalUnpublishedLocal,
+  mergePublishedPublicCatalog,
   sanitizePublicInstitutionForClientDirectWrite
 } from '../../src/services/publicInstitutionService';
 import { CEU_AZUL_INSTITUTION } from '../../src/data/ceuAzulData';
@@ -350,6 +354,58 @@ async function main() {
         ),
       /Operação bloqueada/
     );
+  });
+
+  await check('7. Multi-institution public catalog exposes all accredited institutions, handles local sync & unpublish cleanly, and omits empty documentRequirements', () => {
+    const storeMap = new Map<string, string>();
+    const prevStorage = (globalThis as any).localStorage;
+    (globalThis as any).localStorage = {
+      getItem: (k: string) => storeMap.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        storeMap.set(k, v);
+      },
+      removeItem: (k: string) => {
+        storeMap.delete(k);
+      },
+      clear: () => storeMap.clear()
+    };
+
+    try {
+      const merged = mergePublishedPublicCatalog([]);
+      const slugs = merged.map((i) => i.slug);
+      for (const expectedSlug of ['ceu-azul-nacala', 'colegio-ceu-azul', 'moztechwave', 'ctim', 'ipcb', 'apn']) {
+        assert.ok(slugs.includes(expectedSlug), `Slug institucional esperado ausente no catálogo: ${expectedSlug}`);
+      }
+
+      const courses = extractPublishedPublicCourses(merged);
+      assert.ok(courses.length > 0, 'Catálogo público deve expor cursos publicados');
+
+      // Test explicit unpublish removes institution from merged catalog, even if built-in
+      markPublicPortalUnpublishedLocal('ctim', 'inst-2');
+      const afterUnpublish = mergePublishedPublicCatalog([]);
+      assert.equal(afterUnpublish.some((i) => i.slug === 'ctim'), false, 'Instituição despublicada não deve aparecer');
+
+      // Re-publishing restores it into catalog cleanly
+      const ctimBuilt = merged.find((i) => i.slug === 'ctim')!;
+      cachePublishedPublicInstitutionLocal(ctimBuilt);
+      const afterRepublish = mergePublishedPublicCatalog([]);
+      assert.equal(afterRepublish.some((i) => i.slug === 'ctim'), true, 'Instituição republicada deve voltar ao catálogo');
+
+      // Empty documentRequirements must be omitted so older Firestore rules don't reject writes
+      const ceuBuilt = buildPublicInstitutionFromModel(CEU_AZUL_INSTITUTION as Institution);
+      assert.equal('documentRequirements' in (ceuBuilt.onlineRegistrationConfig || {}), false);
+
+      const viewSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/views/public/PublicRegistrationView.tsx'), 'utf8');
+      assert.equal(viewSrc.includes('KNOWN_INSTITUTIONS'), false);
+      assert.ok(viewSrc.includes('fetchPublishedPublicInstitutionStrict'));
+      assert.ok(viewSrc.includes('resolvePublicInstitutionStrictWithAliases'));
+    } finally {
+      if (prevStorage === undefined) {
+        delete (globalThis as any).localStorage;
+      } else {
+        (globalThis as any).localStorage = prevStorage;
+      }
+    }
   });
 
   console.log('\nAll portal courses & job vacancies regression tests passed.');

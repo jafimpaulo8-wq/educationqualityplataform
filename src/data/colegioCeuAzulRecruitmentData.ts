@@ -90,7 +90,7 @@ export const COLEGIO_CEU_AZUL_INSTITUTION: Institution = {
   sivecEnabled: true,
   totalStudents: 0,
   totalTeachers: 0,
-  totalCourses: 0,
+  totalCourses: 3,
   createdAt: '2026-01-15',
   slug: COLEGIO_CEU_AZUL_PORTAL_SLUG,
   slugAliases: [
@@ -99,7 +99,99 @@ export const COLEGIO_CEU_AZUL_INSTITUTION: Institution = {
     'cca-nacala',
     'cca-su-001'
   ],
-  publicPortalPublished: false,
+  publicPortalPublished: true,
+  onlineRegistrationConfig: {
+    institutionId: COLEGIO_CEU_AZUL_INSTITUTION_ID,
+    isOpen: true,
+    title: 'Inscrições & Admissões 2026/2027 — Colégio Céu Azul S.U. LDA',
+    description:
+      'Ensino Primário e Secundário Geral com rigor pedagógico em Nacala. Garanta a matrícula escolar ou consulte o portal de recrutamento de docentes e técnicos.',
+    startDate: '2026-01-15',
+    endDate: '2027-12-31',
+    academicYear: '2026/2027',
+    semester: 'Ano Lectivo Regular',
+    contactPhone: '+258 85 318 1189',
+    contactWhatsapp: '+258 85 318 1189',
+    contactEmail: 'recrutamento@colegioceuazul.co.mz',
+    requiredFields: {
+      email: 'opcional',
+      phone: 'obrigatorio',
+      documentNumber: 'obrigatorio',
+      birthDate: 'obrigatorio',
+      gender: 'obrigatorio',
+      province: 'obrigatorio',
+      city: 'obrigatorio',
+      address: 'opcional',
+      guardianName: 'obrigatorio',
+      guardianPhone: 'obrigatorio',
+      guardianRelationship: 'opcional',
+      authorizedPickupPersons: 'oculto',
+      nuit: 'opcional',
+      previousSchool: 'obrigatorio'
+    },
+    requiredDocuments: [
+      'Cédula de Nascimento ou Bilhete de Identidade',
+      'Certificado de Habilitações ou Declaração com Notas',
+      'Fotografia tipo passe recente',
+      'Bilhete de Identidade do Encarregado de Educação'
+    ],
+    customQuestions: [
+      {
+        id: 'q_cca_turno',
+        question: 'Turno de preferência para frequência das aulas:',
+        type: 'select',
+        options: ['Manhã (07:00 - 12:00)', 'Tarde (12:30 - 17:30)'],
+        required: true
+      }
+    ],
+    coursesConfig: [
+      {
+        courseId: 'cca-ensino-primario',
+        courseName: 'Ensino Primário Completo (1ª à 6ª Classe)',
+        category: 'Ensino Geral',
+        active: true,
+        price: 1500,
+        monthlyFee: 2800,
+        duration: 'Ano Lectivo',
+        requirements: ['Cédula ou BI da Criança', 'Boletim / Declaração Escolar'],
+        vacancies: 80,
+        filledVacancies: 0,
+        regimes: ['Laboral', 'Pós-Laboral'],
+        shifts: ['Manhã', 'Tarde']
+      },
+      {
+        courseId: 'cca-secundario-ciclo1',
+        courseName: 'Ensino Secundário Geral — 1º Ciclo (7ª à 10ª Classe)',
+        category: 'Ensino Geral',
+        active: true,
+        price: 1800,
+        monthlyFee: 3400,
+        duration: 'Ano Lectivo',
+        requirements: ['Certificado / Declaração da Classe Anterior', 'BI ou Cédula'],
+        vacancies: 90,
+        filledVacancies: 0,
+        regimes: ['Laboral', 'Pós-Laboral'],
+        shifts: ['Manhã', 'Tarde']
+      },
+      {
+        courseId: 'cca-secundario-ciclo2',
+        courseName: 'Ensino Secundário Geral — 2º Ciclo (11ª e 12ª Classe)',
+        category: 'Ensino Geral',
+        active: true,
+        price: 2000,
+        monthlyFee: 3900,
+        duration: 'Ano Lectivo',
+        requirements: ['Certificado da 10ª Classe Concluída', 'Bilhete de Identidade (BI)'],
+        vacancies: 60,
+        filledVacancies: 0,
+        regimes: ['Laboral', 'Pós-Laboral'],
+        shifts: ['Manhã', 'Tarde']
+      }
+    ],
+    autoApproveOnPayment: false,
+    confirmationMessageTemplate:
+      'Prezado(a) {NOME}, a sua pré-inscrição para {CURSO} no Colégio Céu Azul S.U. LDA foi registada com sucesso! Código: {CODIGO}.'
+  },
   branches: [
     {
       id: 'branch-colegio-ceu-azul-nacala',

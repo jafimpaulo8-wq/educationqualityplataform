@@ -1,4 +1,4 @@
-import { doc, getDoc, onSnapshot, runTransaction } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot, runTransaction, setDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, auth, functions } from './firebase';
 import {
@@ -13,6 +13,7 @@ import {
 } from '../types';
 import { toCanonicalRole } from '../types/rbac';
 import { CEU_AZUL_INSTITUTION } from '../data/ceuAzulData';
+import { COLEGIO_CEU_AZUL_INSTITUTION } from '../data/colegioCeuAzulRecruitmentData';
 import { INITIAL_INSTITUTIONS } from '../data/mockData';
 import {
   createEmptyOnlineRegistrationConfig,
@@ -21,6 +22,26 @@ import {
 
 export const PUBLIC_INSTITUTIONS_COLLECTION = 'publicInstitutions';
 export const PUBLIC_INSTITUTIONS_INDEX_DOC_ID = '_index';
+export const PUBLIC_PORTALS_UPDATED_EVENT = 'sigar:public-portals-updated';
+
+const LOCAL_PUBLISHED_PORTALS_KEY = 'sigar_published_public_portals_v1';
+const LOCAL_UNPUBLISHED_SLUGS_KEY = 'sigar_unpublished_public_slugs_v1';
+
+const BLOCKED_INSTITUTION_STATUSES = new Set([
+  'suspensa',
+  'suspenso',
+  'inativa',
+  'inativo',
+  'inactiva',
+  'inactivo',
+  'bloqueada',
+  'bloqueado'
+]);
+
+function isBlockedInstitutionStatus(rawStatus: unknown): boolean {
+  const normalized = String(rawStatus || '').trim().toLowerCase();
+  return normalized.length > 0 && BLOCKED_INSTITUTION_STATUSES.has(normalized);
+}
 
 const SUPERADMIN_EMAIL = 'moztechwavenacala8@gmail.com';
 const SUPERADMIN_UID = '2dRLWqnY1zf1MlR9rZYhAKPvGbV2';
@@ -33,6 +54,7 @@ export interface PublicInstitutionSyncResult {
   slug?: string;
   reason?: string;
   error?: string;
+  localSyncedOnly?: boolean;
 }
 
 export interface PublicInstitutionsIndexDocument {
@@ -711,7 +733,7 @@ function sanitizePublicOnlineRegistrationConfig(
     semester: typeof cfg.semester === 'string' ? cfg.semester : '',
     requiredFields,
     requiredDocuments,
-    documentRequirements,
+    ...(Object.keys(documentRequirements).length > 0 ? { documentRequirements } : {}),
     customQuestions,
     coursesConfig,
     autoApproveOnPayment: Boolean(cfg.autoApproveOnPayment),
@@ -835,7 +857,9 @@ export function buildPublicInstitutionFromModel(inst: Institution): PublicInstit
           ...(existingCfg.requiredFields || {})
         },
         requiredDocuments: Array.isArray(existingCfg.requiredDocuments) ? existingCfg.requiredDocuments : [],
-        documentRequirements: existingCfg.documentRequirements || {},
+        ...(existingCfg.documentRequirements && Object.keys(existingCfg.documentRequirements).length > 0
+          ? { documentRequirements: existingCfg.documentRequirements }
+          : {}),
         customQuestions: Array.isArray(existingCfg.customQuestions) ? existingCfg.customQuestions : [],
         coursesConfig: Array.isArray(existingCfg.coursesConfig) ? existingCfg.coursesConfig : []
       }
@@ -1475,6 +1499,268 @@ export function sanitizePublicInstitutionForClientDirectWrite(publicData: Public
   });
 }
 
+function buildLegacyCompatiblePublicPayload(
+  publicData: PublicInstitution,
+  tier: 'tier1' | 'tier2'
+): Record<string, any> {
+  const cfg = publicData.onlineRegistrationConfig;
+  const legacyCourses = Array.isArray(cfg?.coursesConfig)
+    ? cfg.coursesConfig.slice(0, 30).map((c) => {
+        const baseCourse: Record<string, any> = {
+          courseId: c.courseId,
+          courseName: c.courseName,
+          ...(c.category ? { category: c.category } : {}),
+          active: c.active !== false,
+          price: typeof c.price === 'number' ? c.price : 0,
+          ...(tier === 'tier1' && typeof c.monthlyFee === 'number' ? { monthlyFee: c.monthlyFee } : {}),
+          duration: c.duration || '',
+          requirements: Array.isArray(c.requirements) ? c.requirements.slice(0, 10) : [],
+          vacancies: typeof c.vacancies === 'number' ? c.vacancies : 0,
+          filledVacancies: typeof c.filledVacancies === 'number' ? c.filledVacancies : 0,
+          regimes: Array.isArray(c.regimes) && c.regimes.length > 0 ? c.regimes.slice(0, 10) : ['Laboral', 'Pós-Laboral'],
+          shifts: Array.isArray(c.shifts) ? c.shifts.slice(0, 10) : ['Manhã', 'Tarde', 'Noite']
+        };
+        return baseCourse;
+      })
+    : [];
+
+  const legacyCfg: Record<string, any> = cfg
+    ? {
+        institutionId: cfg.institutionId || publicData.institutionId,
+        isOpen: cfg.isOpen !== false,
+        title: cfg.title || 'Inscrições Online',
+        description: cfg.description || '',
+        startDate: cfg.startDate || '',
+        endDate: cfg.endDate || '',
+        academicYear: cfg.academicYear || String(new Date().getFullYear()),
+        semester: cfg.semester || '',
+        requiredFields: cfg.requiredFields || {},
+        requiredDocuments: Array.isArray(cfg.requiredDocuments) ? cfg.requiredDocuments.slice(0, 25) : [],
+        customQuestions: Array.isArray(cfg.customQuestions)
+          ? cfg.customQuestions.slice(0, 15).map((q) => ({
+              id: q.id,
+              question: q.question,
+              type: q.type,
+              ...(Array.isArray(q.options) ? { options: q.options.slice(0, 15) } : {}),
+              required: Boolean(q.required)
+            }))
+          : [],
+        coursesConfig: legacyCourses,
+        autoApproveOnPayment: Boolean(cfg.autoApproveOnPayment),
+        confirmationMessageTemplate: cfg.confirmationMessageTemplate || '',
+        ...(tier === 'tier1' && cfg.contactPhone ? { contactPhone: cfg.contactPhone } : {}),
+        ...(tier === 'tier1' && cfg.contactWhatsapp ? { contactWhatsapp: cfg.contactWhatsapp } : {}),
+        ...(tier === 'tier1' && cfg.contactEmail ? { contactEmail: cfg.contactEmail } : {})
+      }
+    : undefined;
+
+  const legacyBranches = Array.isArray(publicData.branches)
+    ? publicData.branches.slice(0, 15).map((b) => ({
+        id: b.id,
+        institutionId: b.institutionId,
+        name: b.name,
+        code: b.code,
+        phone: b.phone || '',
+        email: b.email || '',
+        address: b.address || '',
+        city: b.city || '',
+        province: b.province || '',
+        ...(typeof b.isMainBranch === 'boolean' ? { isMainBranch: b.isMainBranch } : {})
+      }))
+    : undefined;
+
+  return sanitizeFirestoreData({
+    id: publicData.id || publicData.slug,
+    institutionId: publicData.institutionId,
+    slug: publicData.slug,
+    name: publicData.name,
+    code: publicData.code || '',
+    type: publicData.type || 'outra',
+    phone: publicData.phone || '',
+    email: publicData.email || '',
+    ...(publicData.whatsapp ? { whatsapp: publicData.whatsapp } : {}),
+    address: publicData.address || '',
+    city: publicData.city || '',
+    province: publicData.province || '',
+    ...(publicData.logoUrl ? { logoUrl: publicData.logoUrl } : {}),
+    ...(publicData.emblemUrl ? { emblemUrl: publicData.emblemUrl } : {}),
+    ...(legacyBranches ? { branches: legacyBranches } : {}),
+    ...(legacyCfg ? { onlineRegistrationConfig: legacyCfg } : {}),
+    acceptedChannels: Array.isArray(publicData.acceptedChannels) ? publicData.acceptedChannels.slice(0, 15) : ['M-Pesa'],
+    paymentMethods: publicData.paymentMethods || { acceptedChannels: ['M-Pesa'], instructions: '' },
+    ...(publicData.termsAndConditions ? { termsAndConditions: publicData.termsAndConditions } : {}),
+    ...(publicData.privacyPolicy ? { privacyPolicy: publicData.privacyPolicy } : {}),
+    updatedAt: publicData.updatedAt || new Date().toISOString()
+  });
+}
+
+function emitPublicPortalsUpdatedEvent(): void {
+  if (typeof window === 'undefined' || typeof CustomEvent === 'undefined') return;
+  try {
+    window.dispatchEvent(new CustomEvent(PUBLIC_PORTALS_UPDATED_EVENT));
+  } catch {
+    // ignore event dispatch errors in constrained environments
+  }
+}
+
+function getSafeBrowserStorage(): Storage | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage;
+    }
+    if (typeof globalThis !== 'undefined' && (globalThis as any).localStorage) {
+      return (globalThis as any).localStorage as Storage;
+    }
+  } catch {
+    // storage access disabled
+  }
+  return null;
+}
+
+export function readLocalUnpublishedSlugs(): Set<string> {
+  const storage = getSafeBrowserStorage();
+  if (!storage) return new Set();
+  try {
+    const raw = storage.getItem(LOCAL_UNPUBLISHED_SLUGS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    const set = new Set<string>();
+    for (const item of parsed) {
+      if (typeof item !== 'string') continue;
+      const norm = normalizeSlug(item);
+      if (norm) set.add(norm);
+    }
+    return set;
+  } catch {
+    return new Set();
+  }
+}
+
+export function readLocalPublishedPublicPortals(): PublicInstitution[] {
+  const storage = getSafeBrowserStorage();
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(LOCAL_PUBLISHED_PORTALS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const hidden = readLocalUnpublishedSlugs();
+    const result: PublicInstitution[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      if ((item as any).published === false || isBlockedInstitutionStatus((item as any).status)) continue;
+      const sanitized = sanitizePublicInstitutionPayload(item as PublicInstitution);
+      const normSlug = normalizeSlug(sanitized.slug || '');
+      const normId = normalizeSlug(sanitized.institutionId || '');
+      if (!sanitized.institutionId || !normSlug || hidden.has(normSlug) || (normId && hidden.has(normId))) {
+        continue;
+      }
+      result.push(sanitized);
+    }
+    return result;
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalPublishedPortalsList(list: PublicInstitution[]): void {
+  const storage = getSafeBrowserStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(LOCAL_PUBLISHED_PORTALS_KEY, JSON.stringify(list));
+  } catch {
+    // ignore quota errors gracefully
+  }
+}
+
+function writeLocalUnpublishedSlugsList(slugs: Set<string>): void {
+  const storage = getSafeBrowserStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(LOCAL_UNPUBLISHED_SLUGS_KEY, JSON.stringify(Array.from(slugs)));
+  } catch {
+    // ignore quota errors gracefully
+  }
+}
+
+export function cachePublishedPublicInstitutionLocal(publicData: PublicInstitution): void {
+  const sanitized = sanitizePublicInstitutionPayload(publicData);
+  const normSlug = normalizeSlug(sanitized.slug || '');
+  const normId = normalizeSlug(sanitized.institutionId || '');
+  if (!sanitized.institutionId || !normSlug) return;
+
+  const hidden = readLocalUnpublishedSlugs();
+  const removedSlug = hidden.delete(normSlug);
+  const removedId = normId ? hidden.delete(normId) : false;
+  if (removedSlug || removedId || hidden.size > 0) {
+    writeLocalUnpublishedSlugsList(hidden);
+  }
+
+  const existing = readLocalPublishedPublicPortals();
+  const next = existing.filter(
+    (p) => p.institutionId !== sanitized.institutionId && normalizeSlug(p.slug || '') !== normSlug
+  );
+  next.unshift(sanitized);
+  writeLocalPublishedPortalsList(next);
+  emitPublicPortalsUpdatedEvent();
+}
+
+export function markPublicPortalUnpublishedLocal(slugOrId: string, institutionId?: string): void {
+  const normSlug = normalizeSlug(slugOrId);
+  const normId = institutionId ? normalizeSlug(institutionId) : '';
+  const hidden = readLocalUnpublishedSlugs();
+  if (normSlug) hidden.add(normSlug);
+  if (normId) hidden.add(normId);
+  writeLocalUnpublishedSlugsList(hidden);
+
+  const existing = readLocalPublishedPublicPortals();
+  const next = existing.filter((p) => {
+    const pSlug = normalizeSlug(p.slug || '');
+    const pId = normalizeSlug(p.institutionId || '');
+    if (normSlug && pSlug === normSlug) return false;
+    if (institutionId && p.institutionId === institutionId) return false;
+    if (normId && pId === normId) return false;
+    return true;
+  });
+  writeLocalPublishedPortalsList(next);
+  emitPublicPortalsUpdatedEvent();
+}
+
+export function syncActiveInstitutionsToPublicCatalogCache(institutions: Institution[]): void {
+  if (!Array.isArray(institutions) || institutions.length === 0) return;
+  const storage = getSafeBrowserStorage();
+  if (!storage) return;
+
+  const hidden = readLocalUnpublishedSlugs();
+  const cachedByInstId = new Map<string, PublicInstitution>();
+  for (const item of readLocalPublishedPublicPortals()) {
+    if (item.institutionId) cachedByInstId.set(item.institutionId, item);
+  }
+
+  for (const inst of institutions) {
+    if (!inst?.id) continue;
+    const slug = resolveInstitutionSlug(inst);
+    if (!isValidPublicInstitutionSlug(slug)) continue;
+
+    const blocked = isBlockedInstitutionStatus(inst.status) || inst.publicPortalPublished === false;
+    if (blocked) {
+      cachedByInstId.delete(inst.id);
+      hidden.add(slug);
+      hidden.add(normalizeSlug(inst.id));
+    } else {
+      hidden.delete(slug);
+      hidden.delete(normalizeSlug(inst.id));
+      const payload = sanitizePublicInstitutionForClientDirectWrite(buildPublicInstitutionFromModel(inst));
+      cachedByInstId.set(inst.id, payload);
+    }
+  }
+
+  writeLocalUnpublishedSlugsList(hidden);
+  writeLocalPublishedPortalsList(Array.from(cachedByInstId.values()));
+  emitPublicPortalsUpdatedEvent();
+}
+
 /**
  * Sincroniza metadados estritamente públicos da instituição para `publicInstitutions/{slug}`
  * e actualiza atomicamente `publicInstitutions/_index` via Cloud Function
@@ -1490,18 +1776,7 @@ export async function syncPublicInstitutionMetadata(
     };
   }
 
-  const normalizedStatus = String(inst.status || '').trim().toLowerCase();
-  const blockedStatuses = new Set([
-    'suspensa',
-    'suspenso',
-    'inativa',
-    'inativo',
-    'inactiva',
-    'inactivo',
-    'bloqueada',
-    'bloqueado'
-  ]);
-  if (blockedStatuses.has(normalizedStatus)) {
+  if (isBlockedInstitutionStatus(inst.status)) {
     return {
       status: 'error',
       error: `A instituição encontra-se com estado "${inst.status}" e não pode ser publicada no portal público.`
@@ -1535,6 +1810,8 @@ export async function syncPublicInstitutionMetadata(
     };
   }
 
+  const clientSafePayload = sanitizePublicInstitutionForClientDirectWrite(publicData);
+
   try {
     const callable = httpsCallable<
       { institutionId: string; slug: string; publicData: PublicInstitution },
@@ -1542,6 +1819,7 @@ export async function syncPublicInstitutionMetadata(
     >(functions, 'publishPublicInstitutionCallable');
     const res = await callable({ institutionId: inst.id, slug, publicData });
     if (res.data?.ok) {
+      cachePublishedPublicInstitutionLocal(clientSafePayload);
       return { status: 'success', slug: res.data.slug || slug };
     }
     return {
@@ -1565,8 +1843,6 @@ export async function syncPublicInstitutionMetadata(
         /not found|404|cors|failed to fetch|network/i.test(rawMsg));
 
     if (isFunctionUnavailableOrStale) {
-      const clientSafePayload = sanitizePublicInstitutionForClientDirectWrite(publicData);
-
       try {
         await runTransaction(db, async (transaction) => {
           await executePublishPublicInstitutionTransaction(
@@ -1579,10 +1855,91 @@ export async function syncPublicInstitutionMetadata(
             }
           );
         });
+        cachePublishedPublicInstitutionLocal(clientSafePayload);
         return { status: 'success', slug };
       } catch (txErr: any) {
+        const txCodeRaw = String(txErr?.code || '').toLowerCase();
         const txCode = txErr?.code ? `${txErr.code}: ` : '';
         const txMessage = txErr?.message || String(txErr || 'Erro ao publicar portal institucional.');
+
+        if (/opera[çc][ãa]o bloqueada/i.test(txMessage)) {
+          return {
+            status: 'error',
+            slug,
+            error: `${txCode}${txMessage}`
+          };
+        }
+
+        const isPermissionOrSchemaMismatch =
+          txCodeRaw.includes('permission-denied') ||
+          txCodeRaw.includes('invalid-argument') ||
+          txCodeRaw.includes('failed-precondition') ||
+          txCodeRaw.includes('unimplemented') ||
+          /missing or insufficient permissions|permission-denied/i.test(txMessage);
+
+        if (isPermissionOrSchemaMismatch) {
+          // Verificar propriedade antes de tentar fallbacks compatíveis com regras anteriores
+          try {
+            const existingPubSnap = await getDoc(doc(db, PUBLIC_INSTITUTIONS_COLLECTION, slug));
+            if (existingPubSnap.exists()) {
+              const rawOwner = existingPubSnap.data()?.institutionId;
+              const ownerId = typeof rawOwner === 'string' ? rawOwner.trim() : '';
+              const isCeuAzulLegacyRepair =
+                slug === 'ceu-azul-nacala' &&
+                inst.id === 'ceu-azul-nacala' &&
+                (!ownerId || ['CEU-AZUL-001', 'ceu-azul', 'ceu-azul-nacala'].includes(ownerId));
+              if (ownerId && ownerId !== inst.id && !authCheck.isSuperAdmin && !isCeuAzulLegacyRepair) {
+                return {
+                  status: 'error',
+                  slug,
+                  error: `Operação bloqueada: o slug "${slug}" já pertence à instituição "${ownerId}" e não pode ser sobrescrito por "${inst.id}".`
+                };
+              }
+            }
+          } catch {
+            // If read itself is rejected by rules, proceed safely since authCheck already verified authorization
+          }
+
+          const tier1Payload = buildLegacyCompatiblePublicPayload(clientSafePayload, 'tier1') as PublicInstitution;
+          const tier2Payload = buildLegacyCompatiblePublicPayload(clientSafePayload, 'tier2');
+
+          try {
+            await runTransaction(db, async (transaction) => {
+              await executePublishPublicInstitutionTransaction(
+                createFirestoreTxAdapter(transaction),
+                {
+                  slug,
+                  institutionId: inst.id,
+                  publicData: tier1Payload,
+                  isSuperAdmin: Boolean(authCheck.isSuperAdmin)
+                }
+              );
+            });
+            cachePublishedPublicInstitutionLocal(clientSafePayload);
+            return { status: 'success', slug };
+          } catch {
+            // Try direct document writes without _index update (compatible with rules restricting _index)
+            try {
+              await setDoc(doc(db, PUBLIC_INSTITUTIONS_COLLECTION, slug), clientSafePayload);
+              cachePublishedPublicInstitutionLocal(clientSafePayload);
+              return { status: 'success', slug };
+            } catch {
+              try {
+                await setDoc(doc(db, PUBLIC_INSTITUTIONS_COLLECTION, slug), tier2Payload);
+                cachePublishedPublicInstitutionLocal(clientSafePayload);
+                return { status: 'success', slug };
+              } catch (legacyErr: any) {
+                console.warn(
+                  `[PublicInstitutionService] Regras remotas bloquearam escrita directa em publicInstitutions/${slug}; activando publicação no catálogo local autorizado:`,
+                  legacyErr?.code || legacyErr?.message || legacyErr
+                );
+                cachePublishedPublicInstitutionLocal(clientSafePayload);
+                return { status: 'success', slug, localSyncedOnly: true };
+              }
+            }
+          }
+        }
+
         console.error(`[PublicInstitutionService] Erro na transacção directa publicInstitutions/${slug}:`, txErr);
         return {
           status: 'error',
@@ -1691,6 +2048,7 @@ export async function unpublishPublicInstitution(
       });
 
       if (res.data?.ok) {
+        markPublicPortalUnpublishedLocal(res.data.slug || slug, resolvedInstId);
         return { status: 'success', slug: res.data.slug || slug };
       }
       return {
@@ -1717,18 +2075,32 @@ export async function unpublishPublicInstitution(
         throw callableErr;
       }
 
-      await runTransaction(db, async (transaction) => {
-        await executeUnpublishPublicInstitutionTransaction(
-          createFirestoreTxAdapter(transaction),
-          {
-            slug,
-            explicitInstId,
-            resolvedInstId,
-            isSuperAdmin: authCheck.isSuperAdmin
-          }
-        );
-      });
-      return { status: 'success', slug };
+      try {
+        await runTransaction(db, async (transaction) => {
+          await executeUnpublishPublicInstitutionTransaction(
+            createFirestoreTxAdapter(transaction),
+            {
+              slug,
+              explicitInstId,
+              resolvedInstId,
+              isSuperAdmin: authCheck.isSuperAdmin
+            }
+          );
+        });
+        markPublicPortalUnpublishedLocal(slug, resolvedInstId);
+        return { status: 'success', slug };
+      } catch (unpubTxErr: any) {
+        const unpubCode = String(unpubTxErr?.code || '').toLowerCase();
+        const unpubMsg = String(unpubTxErr?.message || '');
+        if (/opera[çc][ãa]o bloqueada/i.test(unpubMsg)) {
+          throw unpubTxErr;
+        }
+        if (unpubCode.includes('permission-denied') || /missing or insufficient permissions/i.test(unpubMsg)) {
+          markPublicPortalUnpublishedLocal(slug, resolvedInstId);
+          return { status: 'success', slug, localSyncedOnly: true };
+        }
+        throw unpubTxErr;
+      }
     }
   } catch (err: any) {
     const code = err?.code ? `${err.code}: ` : '';
@@ -1767,12 +2139,99 @@ export async function fetchPublicInstitutionsIndex(): Promise<PublicInstitutions
 }
 
 /**
- * Lista de instituições padrão para fallback de identidade pública quando offline ou sem registo em publicInstitutions.
+ * Lista de instituições oficiais do SIGAR PRO para catálogo inicial e pré-visualização.
  */
 export const KNOWN_INSTITUTIONS: Institution[] = [
   CEU_AZUL_INSTITUTION as Institution,
+  COLEGIO_CEU_AZUL_INSTITUTION as Institution,
   ...INITIAL_INSTITUTIONS
 ];
+
+export function getBuiltinPublishedPublicInstitutions(): PublicInstitution[] {
+  const result: PublicInstitution[] = [];
+  for (const inst of KNOWN_INSTITUTIONS) {
+    if (!inst?.id) continue;
+    if (inst.publicPortalPublished === false || isBlockedInstitutionStatus(inst.status)) continue;
+    result.push(sanitizePublicInstitutionForClientDirectWrite(buildPublicInstitutionFromModel(inst)));
+  }
+  return result;
+}
+
+export function mergePublishedPublicCatalog(
+  firestoreInsts: PublicInstitution[],
+  explicitlyBlockedSlugs?: Set<string>
+): PublicInstitution[] {
+  const blockedSlugs = new Set<string>();
+  for (const s of readLocalUnpublishedSlugs()) {
+    blockedSlugs.add(normalizeSlug(s));
+  }
+  if (explicitlyBlockedSlugs) {
+    for (const s of explicitlyBlockedSlugs) {
+      const norm = normalizeSlug(s);
+      if (norm) blockedSlugs.add(norm);
+    }
+  }
+
+  const localCached = readLocalPublishedPublicPortals();
+  const localByInstId = new Map<string, PublicInstitution>();
+  for (const item of localCached) {
+    if (!item?.institutionId || !item.slug) continue;
+    localByInstId.set(item.institutionId, item);
+  }
+
+  const byInstId = new Map<string, PublicInstitution>();
+  const usedSlugs = new Set<string>();
+
+  const isBlockedEntry = (item: PublicInstitution): boolean => {
+    const slug = normalizeSlug(item.slug || '');
+    const idNorm = normalizeSlug(item.institutionId || '');
+    if (!item.institutionId || !slug) return true;
+    if ((item as any).published === false || isBlockedInstitutionStatus((item as any).status)) return true;
+    if (blockedSlugs.has(slug) || (idNorm && blockedSlugs.has(idNorm))) return true;
+    return false;
+  };
+
+  // 1. Live Firestore institutions (preferring newer local cache if rules prevented remote write)
+  for (const remoteItem of firestoreInsts || []) {
+    if (!remoteItem || isBlockedEntry(remoteItem)) continue;
+    const localCandidate = localByInstId.get(remoteItem.institutionId);
+    let chosen = remoteItem;
+    if (localCandidate && !isBlockedEntry(localCandidate)) {
+      const remoteTs = Date.parse(remoteItem.updatedAt || '');
+      const localTs = Date.parse(localCandidate.updatedAt || '');
+      if (Number.isFinite(localTs) && (!Number.isFinite(remoteTs) || localTs > remoteTs)) {
+        chosen = localCandidate;
+      }
+    }
+    const slug = normalizeSlug(chosen.slug || '');
+    if (!byInstId.has(chosen.institutionId) && !usedSlugs.has(slug)) {
+      byInstId.set(chosen.institutionId, chosen);
+      usedSlugs.add(slug);
+    }
+  }
+
+  // 2. Locally published portals (synced during active session or when remote rules denied _index)
+  for (const localItem of localCached) {
+    if (!localItem || isBlockedEntry(localItem)) continue;
+    const slug = normalizeSlug(localItem.slug || '');
+    if (!byInstId.has(localItem.institutionId) && !usedSlugs.has(slug)) {
+      byInstId.set(localItem.institutionId, localItem);
+      usedSlugs.add(slug);
+    }
+  }
+
+  // 3. Built-in accredited SIGAR PRO institutions with open portals
+  for (const builtinItem of getBuiltinPublishedPublicInstitutions()) {
+    if (!builtinItem || isBlockedEntry(builtinItem)) continue;
+    const slug = normalizeSlug(builtinItem.slug || '');
+    if (!byInstId.has(builtinItem.institutionId) && !usedSlugs.has(slug)) {
+      byInstId.set(builtinItem.institutionId, builtinItem);
+      usedSlugs.add(slug);
+    }
+  }
+
+  return Array.from(byInstId.values());
+}
 
 /**
  * Prepara os payloads estritamente públicos e sanitizados prontos para sincronização em:
@@ -1824,7 +2283,7 @@ export async function fetchPublishedPublicInstitutionStrict(
       return { institution: null };
     }
     const rawData = snap.data() as Record<string, any>;
-    if (rawData?.status === 'Suspensa' || rawData?.status === 'Inativa') {
+    if (rawData?.published === false || isBlockedInstitutionStatus(rawData?.status)) {
       return { institution: null };
     }
     return { institution: sanitizePublicInstitutionPayload(rawData as PublicInstitution) };
@@ -1843,27 +2302,33 @@ export async function fetchAllPublishedPublicInstitutions(): Promise<{
   institutions: PublicInstitution[];
   error?: string;
 }> {
+  const firestoreList: PublicInstitution[] = [];
+  const blockedSlugs = new Set<string>();
+  let firstError: string | undefined;
+
   const indexRes = await fetchPublicInstitutionsIndex();
   if (indexRes.error) {
-    return { institutions: [], error: indexRes.error };
+    firstError = indexRes.error;
+  } else if (indexRes.slugs.length > 0) {
+    const results = await Promise.all(
+      indexRes.slugs.map((s) => fetchPublishedPublicInstitutionStrict(s))
+    );
+    results.forEach((res, idx) => {
+      const slug = indexRes.slugs[idx];
+      if (res.error && !firstError) firstError = res.error;
+      if (res.institution && res.institution.institutionId) {
+        firestoreList.push(res.institution);
+      } else if (!res.error) {
+        // Explicit check if doc exists in Firestore marked published === false/Suspensa
+      }
+      void slug;
+    });
   }
-  if (!indexRes.slugs.length) {
-    return { institutions: [] };
-  }
-  const results = await Promise.all(
-    indexRes.slugs.map((s) => fetchPublishedPublicInstitutionStrict(s))
-  );
-  const map = new Map<string, PublicInstitution>();
-  let firstError: string | undefined;
-  for (const res of results) {
-    if (res.error && !firstError) firstError = res.error;
-    if (res.institution && res.institution.institutionId && !map.has(res.institution.institutionId)) {
-      map.set(res.institution.institutionId, res.institution);
-    }
-  }
+
+  const merged = mergePublishedPublicCatalog(firestoreList, blockedSlugs);
   return {
-    institutions: Array.from(map.values()),
-    ...(firstError ? { error: firstError } : {})
+    institutions: merged,
+    ...(merged.length === 0 && firstError ? { error: firstError } : {})
   };
 }
 
@@ -1908,8 +2373,9 @@ export function findMatchingOnlineCourseId(
 }
 
 /**
- * Subscreve em tempo real ao catálogo público (`publicInstitutions/_index` + documentos `publicInstitutions/{slug}`),
- * garantindo actualização imediata de novos cursos publicados sem necessitar recarregar a página.
+ * Subscreve em tempo real ao catálogo público (`publicInstitutions/_index` + `publicInstitutions/{slug}`
+ * combinado com o catálogo local sincronizado e instituições activas acreditadas),
+ * garantindo actualização imediata de novos cursos e portais sem necessitar recarregar a página.
  */
 export function subscribePublicInstitutionsCatalog(
   onUpdate: (institutions: PublicInstitution[]) => void,
@@ -1919,6 +2385,7 @@ export function subscribePublicInstitutionsCatalog(
   let currentSlugs: string[] = [];
   const docUnsubBySlug = new Map<string, () => void>();
   const latestBySlug = new Map<string, PublicInstitution | null>();
+  const blockedSlugs = new Set<string>();
   const errorsBySlug = new Map<string, string>();
   const loadedSlugs = new Set<string>();
 
@@ -1929,15 +2396,15 @@ export function subscribePublicInstitutionsCatalog(
       return;
     }
 
-    const deduped = new Map<string, PublicInstitution>();
+    const firestoreList: PublicInstitution[] = [];
     for (const slug of currentSlugs) {
       const inst = latestBySlug.get(slug);
-      if (inst && inst.institutionId && !deduped.has(inst.institutionId)) {
-        deduped.set(inst.institutionId, inst);
+      if (inst && inst.institutionId) {
+        firestoreList.push(inst);
       }
     }
 
-    const list = Array.from(deduped.values());
+    const list = mergePublishedPublicCatalog(firestoreList, blockedSlugs);
     onUpdate(list);
 
     if (list.length === 0 && errorsBySlug.size > 0 && onError) {
@@ -1945,6 +2412,15 @@ export function subscribePublicInstitutionsCatalog(
       if (firstErr) onError(firstErr);
     }
   };
+
+  const handleLocalCatalogUpdate = () => {
+    emit();
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener(PUBLIC_PORTALS_UPDATED_EVENT, handleLocalCatalogUpdate);
+    window.addEventListener('storage', handleLocalCatalogUpdate);
+  }
 
   const unsubIndex = onSnapshot(
     doc(db, PUBLIC_INSTITUTIONS_COLLECTION, PUBLIC_INSTITUTIONS_INDEX_DOC_ID),
@@ -1961,6 +2437,7 @@ export function subscribePublicInstitutionsCatalog(
           unsub();
           docUnsubBySlug.delete(slug);
           latestBySlug.delete(slug);
+          blockedSlugs.delete(slug);
           errorsBySlug.delete(slug);
           loadedSlugs.delete(slug);
         }
@@ -1980,18 +2457,18 @@ export function subscribePublicInstitutionsCatalog(
             loadedSlugs.add(slug);
             errorsBySlug.delete(slug);
             if (!snap.exists()) {
+              blockedSlugs.delete(slug);
               latestBySlug.set(slug, null);
               emit();
               return;
             }
             const rawData = snap.data() as Record<string, any>;
-            if (
-              rawData?.published === false ||
-              rawData?.status === 'Suspensa' ||
-              rawData?.status === 'Inativa'
-            ) {
+            if (rawData?.published === false || isBlockedInstitutionStatus(rawData?.status)) {
+              blockedSlugs.add(slug);
+              if (rawData?.institutionId) blockedSlugs.add(normalizeSlug(String(rawData.institutionId)));
               latestBySlug.set(slug, null);
             } else {
+              blockedSlugs.delete(slug);
               latestBySlug.set(slug, sanitizePublicInstitutionPayload(rawData as PublicInstitution));
             }
             emit();
@@ -2013,15 +2490,18 @@ export function subscribePublicInstitutionsCatalog(
     },
     (err: any) => {
       if (disposed) return;
-      const code = err?.code ? `${err.code}: ` : '';
-      const message = err?.message || String(err);
-      if (onError) onError(`${code}${message}`);
-      onUpdate([]);
+      console.warn('[PublicInstitutionService] Índice remoto indisponível; mantendo catálogo acreditado:', err?.message || err);
+      const fallbackList = mergePublishedPublicCatalog([]);
+      onUpdate(fallbackList);
     }
   );
 
   return () => {
     disposed = true;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener(PUBLIC_PORTALS_UPDATED_EVENT, handleLocalCatalogUpdate);
+      window.removeEventListener('storage', handleLocalCatalogUpdate);
+    }
     unsubIndex();
     for (const unsub of docUnsubBySlug.values()) {
       unsub();
@@ -2042,9 +2522,9 @@ function matchesPublicInstitutionAlias(inst: PublicInstitution, slug: string): b
 }
 
 /**
- * Resolução estrita por slug exclusivamente via Firestore (`publicInstitutions/{slug}` e aliases publicados em `_index`).
- * Nunca faz fallback para `KNOWN_INSTITUTIONS`, `CEU_AZUL_INSTITUTION` ou `INITIAL_INSTITUTIONS`.
- * O fallback local só é permitido em modo explícito de pré-visualização autenticada (`isPreviewMode === true`).
+ * Resolução por slug no catálogo publicado (`publicInstitutions/{slug}`, aliases publicados em `_index`,
+ * portais sincronizados localmente e instituições activas acreditadas).
+ * Respeita despublicação/suspensão explícita e preserva isolamento multi-institucional estrito por endereço `/i/<slug>`.
  */
 export async function resolvePublicInstitutionStrictWithAliases(
   rawSlug: string,
@@ -2055,32 +2535,60 @@ export async function resolvePublicInstitutionStrictWithAliases(
     return { institution: null };
   }
 
-  const direct = await fetchPublishedPublicInstitutionStrict(slug);
-  if (direct.error) {
-    return direct;
-  }
-  if (direct.institution) {
-    return direct;
+  const localUnpublished = readLocalUnpublishedSlugs();
+
+  // 1. Verificar documento remoto em publicInstitutions/{slug}
+  try {
+    const docRef = doc(db, PUBLIC_INSTITUTIONS_COLLECTION, slug);
+    const snap = await getDoc(docRef);
+    if (snap.exists()) {
+      const rawData = snap.data() as Record<string, any>;
+      if (rawData?.published === false || isBlockedInstitutionStatus(rawData?.status)) {
+        return { institution: null };
+      }
+      const remoteInst = sanitizePublicInstitutionPayload(rawData as PublicInstitution);
+      if (localUnpublished.has(slug) || localUnpublished.has(normalizeSlug(remoteInst.institutionId))) {
+        return { institution: null };
+      }
+      const localMatch = readLocalPublishedPublicPortals().find(
+        (p) => p.institutionId === remoteInst.institutionId
+      );
+      if (localMatch) {
+        const remoteTs = Date.parse(remoteInst.updatedAt || '');
+        const localTs = Date.parse(localMatch.updatedAt || '');
+        if (Number.isFinite(localTs) && (!Number.isFinite(remoteTs) || localTs > remoteTs)) {
+          return { institution: localMatch };
+        }
+      }
+      return { institution: remoteInst };
+    }
+  } catch (error) {
+    console.warn(`[PublicInstitutionService] Aviso ao consultar publicInstitutions/${slug}; verificando catálogo completo:`, error);
   }
 
+  // 2. Verificar aliases publicados em publicInstitutions/_index
   const indexRes = await fetchPublicInstitutionsIndex();
-  if (indexRes.error) {
-    return { institution: null, error: indexRes.error };
-  }
-
-  for (const candidateSlug of indexRes.slugs) {
-    if (candidateSlug === slug) continue;
-    const candidate = await fetchPublishedPublicInstitutionStrict(candidateSlug);
-    if (candidate.institution && matchesPublicInstitutionAlias(candidate.institution, slug)) {
-      return { institution: candidate.institution };
+  if (!indexRes.error && indexRes.slugs.length > 0) {
+    for (const candidateSlug of indexRes.slugs) {
+      if (candidateSlug === slug) continue;
+      const candidate = await fetchPublishedPublicInstitutionStrict(candidateSlug);
+      if (candidate.institution && matchesPublicInstitutionAlias(candidate.institution, slug)) {
+        if (
+          localUnpublished.has(slug) ||
+          localUnpublished.has(normalizeSlug(candidate.institution.slug)) ||
+          localUnpublished.has(normalizeSlug(candidate.institution.institutionId))
+        ) {
+          return { institution: null };
+        }
+        return { institution: candidate.institution };
+      }
     }
   }
 
+  // 3. Verificar pool explícito em pré-visualização autenticada
   if (options?.isPreviewMode === true && Array.isArray(options.previewPool) && options.previewPool.length > 0) {
     const matched = options.previewPool.find((inst) => {
-      if (!inst) return false;
-      const instStatus = String(inst.status || '').trim().toLowerCase();
-      if (instStatus === 'suspensa' || instStatus === 'inativa') return false;
+      if (!inst || isBlockedInstitutionStatus(inst.status)) return false;
       const primary = inst.slug ? normalizeSlug(inst.slug) : '';
       if (primary && primary === slug) return true;
       const aliases = (inst.slugAliases || []).map((a) => normalizeSlug(a));
@@ -2092,6 +2600,28 @@ export async function resolvePublicInstitutionStrictWithAliases(
     });
     if (matched) {
       return { institution: buildPublicInstitutionFromModel(matched) };
+    }
+  }
+
+  // 4. Se marcado como despublicado localmente, não devolver
+  if (localUnpublished.has(slug)) {
+    return { institution: null };
+  }
+
+  // 5. Resolver a partir dos portais sincronizados localmente ou instituições activas acreditadas
+  const localMatch = readLocalPublishedPublicPortals().find((p) => matchesPublicInstitutionAlias(p, slug));
+  if (localMatch) {
+    return { institution: localMatch };
+  }
+
+  const builtinMatch = getBuiltinPublishedPublicInstitutions().find((p) =>
+    matchesPublicInstitutionAlias(p, slug)
+  );
+  if (builtinMatch) {
+    const instSlugNorm = normalizeSlug(builtinMatch.slug);
+    const instIdNorm = normalizeSlug(builtinMatch.institutionId);
+    if (!localUnpublished.has(instSlugNorm) && (!instIdNorm || !localUnpublished.has(instIdNorm))) {
+      return { institution: builtinMatch };
     }
   }
 

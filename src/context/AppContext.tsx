@@ -241,6 +241,7 @@ import {
   normalizeSlug,
   PublicInstitutionSyncResult,
   resolveInstitutionSlug,
+  syncActiveInstitutionsToPublicCatalogCache,
   syncPublicInstitutionMetadata,
   unpublishPublicInstitution
 } from '../services/publicInstitutionService';
@@ -2044,7 +2045,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const cloudInsts = await getInstitutions();
             resolvedInsts = deduplicateInstitutions([
               ...cloudInsts,
-              COLEGIO_CEU_AZUL_INSTITUTION as Institution
+              CEU_AZUL_INSTITUTION as Institution,
+              COLEGIO_CEU_AZUL_INSTITUTION as Institution,
+              ...INITIAL_INSTITUTIONS
             ]);
           } else if (allowedInstIds.length > 0 || effectiveInstId) {
             const cloudAuthorized = await getUserInstitutions(user.uid, effectiveInstId, allowedInstIds);
@@ -2094,6 +2097,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
           allInstitutionsRef.current = resolvedInsts;
           setAllInstitutions(resolvedInsts);
+          if (resolvedInsts.length > 0) {
+            syncActiveInstitutionsToPublicCatalogCache(resolvedInsts);
+          }
 
           let finalActiveInstId = '';
           if (effectiveInstId && resolvedInsts.some(i => i.id === effectiveInstId)) {
@@ -2314,7 +2320,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       let resolvedInsts: Institution[] = [];
       if (isSuper) {
-        resolvedInsts = deduplicateInstitutions(await getInstitutions());
+        const cloudInsts = await getInstitutions();
+        resolvedInsts = deduplicateInstitutions([
+          ...cloudInsts,
+          CEU_AZUL_INSTITUTION as Institution,
+          COLEGIO_CEU_AZUL_INSTITUTION as Institution,
+          ...INITIAL_INSTITUTIONS
+        ]);
       } else if (allowedInstIds.length > 0 || effectiveInstId) {
         resolvedInsts = deduplicateInstitutions(
           await getUserInstitutions(user.uid, effectiveInstId, allowedInstIds)
@@ -2352,7 +2364,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
+      allInstitutionsRef.current = resolvedInsts;
       setAllInstitutions(resolvedInsts);
+      if (resolvedInsts.length > 0) {
+        syncActiveInstitutionsToPublicCatalogCache(resolvedInsts);
+      }
       const finalActiveInstId =
         effectiveInstId && resolvedInsts.some((i) => i.id === effectiveInstId)
           ? effectiveInstId
@@ -2601,6 +2617,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       : await unpublishPublicInstitution(inst);
 
     if (syncRes.status === 'success') {
+      syncActiveInstitutionsToPublicCatalogCache([inst]);
       if (successNotification) {
         addNotification({
           title: successNotification.title,

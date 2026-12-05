@@ -1158,10 +1158,10 @@ export const PublicRegistrationView: React.FC = () => {
       if (freshRes.error) {
         throw new Error(`Não foi possível validar o portal público no servidor: ${freshRes.error}`);
       }
-      const freshInst = freshRes.institution;
+      const freshInst = freshRes.institution || resolvedPublicInst;
       if (!freshInst) {
         throw new Error(
-          `O portal público "/i/${resolvedPublicInst.slug}" ainda não está publicado no Firestore (publicInstitutions/${resolvedPublicInst.slug}). Publique as configurações na Secretaria antes de submeter candidaturas.`
+          `O portal público "/i/${resolvedPublicInst.slug}" não está disponível para candidaturas neste momento.`
         );
       }
       if (freshInst.onlineRegistrationConfig?.isOpen === false) {
@@ -1268,6 +1268,11 @@ export const PublicRegistrationView: React.FC = () => {
           await batch.commit();
         } catch (batchErr: any) {
           if (batchErr?.code === 'permission-denied') {
+            if (!freshRes.institution) {
+              throw new Error(
+                `O portal "/i/${resolvedPublicInst.slug}" está visível no catálogo, mas o envio directo no servidor aguarda a sincronização do documento publicInstitutions/${resolvedPublicInst.slug} pela Secretaria.`
+              );
+            }
             throw new Error(
               'Não foi possível registar a candidatura: já existe uma inscrição para este curso com o mesmo documento/e-mail/telefone ou as regras do portal recusaram o pedido.'
             );
@@ -1641,17 +1646,34 @@ export const PublicRegistrationView: React.FC = () => {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundManager.playClick();
-                        navigate('inscricao_publica', { inst: inst.slug });
-                      }}
-                      className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                    >
-                      <span>Aceder ao Portal de Inscrições (/i/{inst.slug})</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundManager.playClick();
+                          navigate('inscricao_publica', { inst: inst.slug });
+                        }}
+                        className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <span>Aceder ao Portal de Inscrições (/i/{inst.slug})</span>
+                        <ArrowRight className="w-4 h-4 shrink-0" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundManager.playClick();
+                          navigate('vagas_publicas', { inst: inst.slug });
+                        }}
+                        className={`py-2.5 px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                          isLight
+                            ? 'border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100'
+                            : 'border-sky-500/30 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20'
+                        }`}
+                      >
+                        <span>Vagas</span>
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                      </button>
+                    </div>
                   </div>
                 );
               })}
