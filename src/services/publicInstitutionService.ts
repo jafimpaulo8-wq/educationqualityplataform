@@ -19,6 +19,7 @@ import {
   createEmptyOnlineRegistrationConfig,
   sanitizeFirestoreData
 } from '../utils/registrationConfigUtils';
+import { resolveDefaultInstitutionLogo } from '../assets/institutionLogos';
 
 export const PUBLIC_INSTITUTIONS_COLLECTION = 'publicInstitutions';
 export const PUBLIC_INSTITUTIONS_INDEX_DOC_ID = '_index';
@@ -249,7 +250,7 @@ export function getUtf8ByteLength(value: string): number {
 }
 
 const SAFE_DATA_IMAGE_RE =
-  /^data:image\/(png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon|svg\+xml)(;charset=[^;,]+)?(;base64)?,(.+)$/i;
+  /^data:image\/(png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon|svg\+xml)(;charset=[^;,]+|;utf8)?(;base64)?,(.+)$/i;
 
 function isSafeSvgContent(svgText: string): boolean {
   const lower = svgText.toLowerCase();
@@ -409,6 +410,9 @@ export interface PublishedPublicCourseItem {
   instCode: string;
   instCity: string;
   instProvince: string;
+  instLogoUrl?: string;
+  instEmblemUrl?: string;
+  instPrimaryColor?: string;
   instWhatsapp?: string;
   instPhone?: string;
   name: string;
@@ -462,6 +466,9 @@ export function extractPublishedPublicCourses(publicInsts: PublicInstitution[]):
         instCode: inst.code || '',
         instCity: inst.city || '',
         instProvince: inst.province || '',
+        instLogoUrl: inst.logoUrl || resolveDefaultInstitutionLogo(inst.institutionId || inst.slug) || undefined,
+        instEmblemUrl: inst.emblemUrl || resolveDefaultInstitutionLogo(inst.institutionId || inst.slug) || undefined,
+        instPrimaryColor: inst.primaryColor,
         instWhatsapp: cfg.contactWhatsapp || inst.whatsapp,
         instPhone: cfg.contactPhone || inst.phone,
         name: c.courseName,
@@ -873,6 +880,14 @@ export function buildPublicInstitutionFromModel(inst: Institution): PublicInstit
   const resolvedWhatsapp = effectiveConfig.contactWhatsapp || inst.whatsapp || resolvedPhone;
   const resolvedEmail = effectiveConfig.contactEmail || inst.email || '';
 
+  const fallbackLogo = resolveDefaultInstitutionLogo(inst.id || primarySlug);
+  const rawLogo = inst.logoUrl && !inst.logoUrl.includes('unsplash.com') ? inst.logoUrl : fallbackLogo;
+  const rawEmblem = inst.emblemUrl && !inst.emblemUrl.includes('unsplash.com') ? inst.emblemUrl : rawLogo;
+  const rawFavicon =
+    inst.faviconUrl && !inst.faviconUrl.includes('unsplash.com')
+      ? inst.faviconUrl
+      : rawLogo || rawEmblem;
+
   return sanitizePublicInstitutionPayload({
     id: primarySlug,
     institutionId: inst.id,
@@ -891,9 +906,9 @@ export function buildPublicInstitutionFromModel(inst: Institution): PublicInstit
     address: inst.address,
     city: inst.city,
     province: inst.province,
-    logoUrl: inst.logoUrl,
-    emblemUrl: inst.emblemUrl,
-    faviconUrl: inst.faviconUrl || inst.logoUrl || inst.emblemUrl,
+    logoUrl: rawLogo || undefined,
+    emblemUrl: rawEmblem || undefined,
+    faviconUrl: rawFavicon || undefined,
     slogan: inst.slogan,
     primaryColor: inst.institutionalColors?.primary,
     accentColor: inst.institutionalColors?.accent,

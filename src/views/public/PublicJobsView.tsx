@@ -14,10 +14,12 @@ import {
   GraduationCap,
   RefreshCw,
   Award,
-  Layers
+  Layers,
+  CreditCard
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { soundManager } from '../../utils/audio';
+import { InstitutionLogoBadge } from '../../components/common/InstitutionLogoBadge';
 import {
   Institution,
   JobApplicationStatus,
@@ -51,7 +53,7 @@ import {
   getTodayMaputoDate,
   isConcursoOpenForApplications
 } from '../../data/colegioCeuAzulRecruitmentData';
-import { PORTAL_BACKDROPS } from '../../assets/institutionalMedia';
+import { PORTAL_BACKDROPS, resolveDefaultInstitutionLogo } from '../../assets/institutionalMedia';
 import { PublicJobApplicationWizardModal } from '../../components/recruitment/PublicJobApplicationWizardModal';
 
 const STATUS_BADGE: Record<JobApplicationStatus, string> = {
@@ -82,7 +84,7 @@ function computeRemainingDays(deadline: string): number | null {
 }
 
 export const PublicJobsView: React.FC = () => {
-  const { allInstitutions, firebaseUser, navigate, routeParams, themeMode } = useApp();
+  const { allInstitutions, firebaseUser, navigate, routeParams, setPublicPortalIdentity, themeMode } = useApp();
 
   const isLight = themeMode === 'branco';
   const [activeTab, setActiveTab] = useState<'vagas' | 'acompanhar'>('vagas');
@@ -149,6 +151,31 @@ export const PublicJobsView: React.FC = () => {
     return () => window.removeEventListener(LOCAL_RECRUITMENT_EVENT, handler);
   }, [scopedInstitution?.institutionId]);
 
+  useEffect(() => {
+    if (scopedInstitution && !slugNotFound && !loadError) {
+      const fallbackLogo = resolveDefaultInstitutionLogo(
+        scopedInstitution.institutionId || scopedInstitution.slug
+      );
+      setPublicPortalIdentity({
+        officialName: scopedInstitution.name,
+        logoUrl: scopedInstitution.logoUrl || fallbackLogo,
+        emblemUrl: scopedInstitution.emblemUrl || scopedInstitution.logoUrl || fallbackLogo,
+        faviconUrl:
+          scopedInstitution.faviconUrl ||
+          scopedInstitution.logoUrl ||
+          scopedInstitution.emblemUrl ||
+          fallbackLogo,
+        institutionId: scopedInstitution.institutionId,
+        slug: scopedInstitution.slug
+      });
+    } else {
+      setPublicPortalIdentity(null);
+    }
+    return () => {
+      setPublicPortalIdentity(null);
+    };
+  }, [scopedInstitution, slugNotFound, loadError, setPublicPortalIdentity]);
+
   const resolveScopedInstitutionForJobs = async (slug: string): Promise<PublicInstitution | null> => {
     if (
       ['colegio-ceu-azul', 'colegio-ceu-azul-nacala', 'cca-nacala', 'cca-su-001'].includes(slug)
@@ -172,6 +199,7 @@ export const PublicJobsView: React.FC = () => {
 
     const directCandidate = canonicalSlugToInstId[slug];
     if (directCandidate) {
+      const defaultLogo = resolveDefaultInstitutionLogo(directCandidate.id);
       try {
         const directVacancies = await listAllPublishedJobVacancies(directCandidate.id);
         if (directVacancies.length > 0) {
@@ -186,13 +214,30 @@ export const PublicJobsView: React.FC = () => {
             address: '',
             city: first.location || '',
             province: '',
-            logoUrl: first.institutionLogoUrl || '',
+            logoUrl: first.institutionLogoUrl || defaultLogo,
+            emblemUrl: defaultLogo,
+            faviconUrl: defaultLogo,
             slug: normalizeSlug(first.institutionSlug || slug) || slug
           } as Institution);
         }
       } catch {
         // Fallback below
       }
+      return buildPublicInstitutionFromModel({
+        id: directCandidate.id,
+        name: directCandidate.name,
+        code: slug,
+        type: directCandidate.type,
+        phone: '',
+        email: '',
+        address: '',
+        city: 'Nacala',
+        province: 'Nampula',
+        logoUrl: defaultLogo,
+        emblemUrl: defaultLogo,
+        faviconUrl: defaultLogo,
+        slug
+      } as Institution);
     }
 
     const allPublished = await listAllPublishedJobVacancies();
@@ -203,6 +248,7 @@ export const PublicJobsView: React.FC = () => {
       return candidates.includes(slug);
     });
     if (matchedVac) {
+      const matchedLogo = matchedVac.institutionLogoUrl || resolveDefaultInstitutionLogo(matchedVac.institutionId);
       return buildPublicInstitutionFromModel({
         id: matchedVac.institutionId,
         name: matchedVac.institutionName || slug,
@@ -213,7 +259,9 @@ export const PublicJobsView: React.FC = () => {
         address: '',
         city: matchedVac.location || '',
         province: '',
-        logoUrl: matchedVac.institutionLogoUrl || '',
+        logoUrl: matchedLogo,
+        emblemUrl: matchedLogo,
+        faviconUrl: matchedLogo,
         slug: normalizeSlug(matchedVac.institutionSlug || slug) || slug
       } as Institution);
     }
@@ -495,9 +543,26 @@ export const PublicJobsView: React.FC = () => {
       >
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 shrink-0">
-              <Briefcase className="w-5 h-5" />
-            </div>
+            {scopedInstitution ? (
+              <InstitutionLogoBadge
+                institution={{
+                  id: scopedInstitution.institutionId,
+                  name: scopedInstitution.name,
+                  sigla: scopedInstitution.sigla,
+                  logoUrl: scopedInstitution.logoUrl,
+                  emblemUrl: scopedInstitution.emblemUrl,
+                  institutionalColors: scopedInstitution.primaryColor
+                    ? { primary: scopedInstitution.primaryColor, accent: scopedInstitution.accentColor }
+                    : undefined
+                }}
+                size="md"
+                rounded="xl"
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 shrink-0">
+                <Briefcase className="w-5 h-5" />
+              </div>
+            )}
             <div className="min-w-0">
               <h1 className="font-bold text-sm sm:text-base truncate">
                 {scopedInstitution
@@ -505,12 +570,14 @@ export const PublicJobsView: React.FC = () => {
                   : 'Portal de Vagas & Recrutamento SIGAR PRO'}
               </h1>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                Concursos públicos de ingresso, oportunidades docentes e equipa administrativa
+                {scopedInstitution
+                  ? `/i/${scopedInstitution.slug}/vagas · Recrutamento Oficial`
+                  : 'Concursos públicos de ingresso, oportunidades docentes e equipa administrativa'}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
             <button
               type="button"
               onClick={() => setActiveTab('vagas')}
@@ -538,22 +605,40 @@ export const PublicJobsView: React.FC = () => {
               Acompanhar
             </button>
             {scopedInstitution && (
-              <button
-                type="button"
-                onClick={() =>
-                  navigate('inscricao_publica', {
-                    inst: resolveInstitutionSlug({
-                      id: scopedInstitution.institutionId,
-                      slug: scopedInstitution.slug,
-                      name: scopedInstitution.name
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate('inscricao_publica', {
+                      inst: resolveInstitutionSlug({
+                        id: scopedInstitution.institutionId,
+                        slug: scopedInstitution.slug,
+                        name: scopedInstitution.name
+                      })
                     })
-                  })
-                }
-                className="flex px-3 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-xs font-bold items-center gap-1 cursor-pointer whitespace-nowrap"
-              >
-                <GraduationCap className="w-3.5 h-3.5" />
-                <span>Cursos</span>
-              </button>
+                  }
+                  className="flex px-3 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-xs font-bold items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <GraduationCap className="w-3.5 h-3.5" />
+                  <span>Inscrições</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate('portal_pagamentos', {
+                      inst: resolveInstitutionSlug({
+                        id: scopedInstitution.institutionId,
+                        slug: scopedInstitution.slug,
+                        name: scopedInstitution.name
+                      })
+                    })
+                  }
+                  className="hidden sm:flex px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-xs font-bold items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <CreditCard className="w-3.5 h-3.5" />
+                  <span>Pagamentos</span>
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -588,18 +673,46 @@ export const PublicJobsView: React.FC = () => {
             aria-hidden="true"
             className="absolute inset-0 bg-gradient-to-r from-slate-950/92 via-slate-950/80 to-slate-950/55"
           />
-          <div className="relative z-10 p-6 sm:p-10 max-w-2xl space-y-2.5">
-            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-sky-300">
-              {scopedInstitution ? scopedInstitution.name : 'Rede de Instituições SIGAR PRO'} · Recrutamento Oficial
-            </p>
-            <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-              {scopedInstitution
-                ? `Oportunidades de Carreira — ${scopedInstitution.name}`
-                : 'Portal de Vagas de Emprego e Concursos Institucionais'}
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
-              Consulte editais abertos para docência, direcção pedagógica, contabilidade, secretaria, nutrição, apoio administrativo e vendas com acompanhamento transparente por token.
-            </p>
+          <div className="relative z-10 p-6 sm:p-10 flex flex-col sm:flex-row sm:items-end justify-between gap-6">
+            <div className="max-w-2xl space-y-2.5">
+              <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-sky-300">
+                {scopedInstitution ? scopedInstitution.name : 'Rede de Instituições SIGAR PRO'} · Recrutamento Oficial
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+                {scopedInstitution
+                  ? `Oportunidades de Carreira — ${scopedInstitution.name}`
+                  : 'Portal de Vagas de Emprego e Concursos Institucionais'}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                Consulte editais abertos para docência, direcção pedagógica, contabilidade, secretaria, nutrição, apoio administrativo e vendas com acompanhamento transparente por token.
+              </p>
+            </div>
+            {scopedInstitution && (
+              <div className="hidden sm:flex items-center gap-3 p-3.5 rounded-2xl bg-white/95 text-slate-900 border border-white/40 shadow-lg shrink-0 max-w-xs">
+                <InstitutionLogoBadge
+                  institution={{
+                    id: scopedInstitution.institutionId,
+                    name: scopedInstitution.name,
+                    sigla: scopedInstitution.sigla,
+                    logoUrl: scopedInstitution.logoUrl,
+                    emblemUrl: scopedInstitution.emblemUrl,
+                    institutionalColors: scopedInstitution.primaryColor
+                      ? { primary: scopedInstitution.primaryColor, accent: scopedInstitution.accentColor }
+                      : undefined
+                  }}
+                  size="md"
+                  rounded="xl"
+                />
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-sky-700 block">
+                    Recursos Humanos · /i/{scopedInstitution.slug}/vagas
+                  </span>
+                  <span className="text-xs font-bold text-slate-900 block truncate">
+                    {scopedInstitution.name}
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
         </section>
 
@@ -618,19 +731,33 @@ export const PublicJobsView: React.FC = () => {
                   }`}
                 >
                   <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
-                          Concurso Aberto
-                        </span>
-                        <span className="text-xs font-semibold text-sky-700 dark:text-sky-400">
-                          {concurso.institutionName} · {concurso.responsibleDepartment}
-                        </span>
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      <InstitutionLogoBadge
+                        institution={{
+                          id: concurso.institutionId,
+                          name: concurso.institutionName,
+                          logoUrl:
+                            scopedInstitution?.institutionId === concurso.institutionId
+                              ? scopedInstitution.logoUrl
+                              : resolveDefaultInstitutionLogo(concurso.institutionId)
+                        }}
+                        size="lg"
+                        rounded="2xl"
+                      />
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                            Concurso Aberto
+                          </span>
+                          <span className="text-xs font-semibold text-sky-700 dark:text-sky-400">
+                            {concurso.institutionName} · {concurso.responsibleDepartment}
+                          </span>
+                        </div>
+                        <h3 className="text-lg sm:text-xl font-bold">{concurso.title}</h3>
+                        <p className={`text-xs leading-relaxed max-w-3xl ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
+                          {concurso.noticeSummary}
+                        </p>
                       </div>
-                      <h3 className="text-lg sm:text-xl font-bold">{concurso.title}</h3>
-                      <p className={`text-xs leading-relaxed max-w-3xl ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
-                        {concurso.noticeSummary}
-                      </p>
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 shrink-0">
@@ -845,22 +972,36 @@ export const PublicJobsView: React.FC = () => {
                     <div className="space-y-3">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0 overflow-hidden">
-                            {vacancy.institutionLogoUrl ? (
-                              <img
-                                src={vacancy.institutionLogoUrl}
-                                alt={vacancy.institutionName}
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <Building2 className="w-5 h-5 text-sky-400" />
-                            )}
-                          </div>
+                          <InstitutionLogoBadge
+                            institution={{
+                              id: vacancy.institutionId,
+                              name: vacancy.institutionName,
+                              logoUrl:
+                                vacancy.institutionLogoUrl ||
+                                resolveDefaultInstitutionLogo(vacancy.institutionId)
+                            }}
+                            size="md"
+                            rounded="xl"
+                          />
                           <div className="min-w-0">
-                            <span className={`text-[11px] font-bold truncate block ${isLight ? 'text-sky-700' : 'text-sky-400'}`}>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                navigate('vagas_publicas', {
+                                  inst:
+                                    vacancy.institutionSlug ||
+                                    resolveInstitutionSlug({
+                                      id: vacancy.institutionId,
+                                      name: vacancy.institutionName
+                                    })
+                                })
+                              }
+                              className={`text-[11px] font-bold truncate block text-left hover:underline cursor-pointer ${isLight ? 'text-sky-700' : 'text-sky-400'}`}
+                              title={`Abrir portal de vagas de ${vacancy.institutionName}`}
+                            >
                               {vacancy.institutionName}
                               {vacancy.categoryGroup ? ` · ${vacancy.categoryGroup}` : ''}
-                            </span>
+                            </button>
                             <h3 className={`text-base font-bold leading-snug ${isLight ? 'text-slate-900' : 'text-white'}`}>
                               {vacancy.title}
                             </h3>
@@ -1040,13 +1181,26 @@ export const PublicJobsView: React.FC = () => {
               isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-slate-900 border-slate-700 text-white'
             }`}
           >
-            <div className={`p-5 border-b flex items-center justify-between ${isLight ? 'border-slate-200' : 'border-slate-800/70'}`}>
-              <div>
-                <span className={`text-[11px] font-bold ${isLight ? 'text-sky-700' : 'text-sky-400'}`}>
-                  {detailVacancy.institutionName}
-                  {detailVacancy.categoryGroup ? ` · ${detailVacancy.categoryGroup}` : ''}
-                </span>
-                <h3 className="text-lg font-bold">{detailVacancy.title}</h3>
+            <div className={`p-5 border-b flex items-center justify-between gap-3 ${isLight ? 'border-slate-200' : 'border-slate-800/70'}`}>
+              <div className="flex items-center gap-3 min-w-0">
+                <InstitutionLogoBadge
+                  institution={{
+                    id: detailVacancy.institutionId,
+                    name: detailVacancy.institutionName,
+                    logoUrl:
+                      detailVacancy.institutionLogoUrl ||
+                      resolveDefaultInstitutionLogo(detailVacancy.institutionId)
+                  }}
+                  size="sm"
+                  rounded="xl"
+                />
+                <div className="min-w-0">
+                  <span className={`text-[11px] font-bold block truncate ${isLight ? 'text-sky-700' : 'text-sky-400'}`}>
+                    {detailVacancy.institutionName}
+                    {detailVacancy.categoryGroup ? ` · ${detailVacancy.categoryGroup}` : ''}
+                  </span>
+                  <h3 className="text-lg font-bold truncate">{detailVacancy.title}</h3>
+                </div>
               </div>
               <button
                 type="button"

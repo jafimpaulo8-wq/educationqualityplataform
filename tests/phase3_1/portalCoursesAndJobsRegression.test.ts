@@ -9,9 +9,14 @@ import {
   getClientDirectWriteOverflowReasons,
   markPublicPortalUnpublishedLocal,
   mergePublishedPublicCatalog,
-  sanitizePublicInstitutionForClientDirectWrite
+  sanitizePublicInstitutionForClientDirectWrite,
+  validateInstitutionalImageInput
 } from '../../src/services/publicInstitutionService';
 import { CEU_AZUL_INSTITUTION } from '../../src/data/ceuAzulData';
+import { COLEGIO_CEU_AZUL_INSTITUTION } from '../../src/data/colegioCeuAzulRecruitmentData';
+import { INITIAL_INSTITUTIONS } from '../../src/data/mockData';
+import { resolveDefaultInstitutionLogo } from '../../src/assets/institutionLogos';
+import { resolveInstitutionIdentity } from '../../src/utils/institutionIdentity';
 import {
   canActorManageJobVacancies,
   canActorReviewJobApplications,
@@ -406,6 +411,70 @@ async function main() {
         (globalThis as any).localStorage = prevStorage;
       }
     }
+  });
+
+  await check('8. All built-in institutions, courses, portal views, links and browser tabs expose institution-specific logos and names', () => {
+    const knownModels: Institution[] = [
+      CEU_AZUL_INSTITUTION,
+      COLEGIO_CEU_AZUL_INSTITUTION,
+      ...INITIAL_INSTITUTIONS
+    ];
+
+    for (const inst of knownModels) {
+      const identity = resolveInstitutionIdentity(inst);
+      assert.equal(identity.hasInstitution, true);
+      assert.equal(identity.isLogoConfigured, true, `Logo ausente para ${inst.name}`);
+      assert.ok(identity.logoUrl.startsWith('data:image/svg+xml;'), `SVG crest esperado para ${inst.name}`);
+      const imgCheck = validateInstitutionalImageInput(identity.logoUrl, { label: 'Logótipo' });
+      assert.equal(imgCheck.valid, true, imgCheck.error || `Logo inválido para ${inst.name}`);
+
+      const pub = sanitizePublicInstitutionForClientDirectWrite(buildPublicInstitutionFromModel(inst));
+      assert.ok(pub.logoUrl?.startsWith('data:image/svg+xml;'), `Public logo ausente para ${pub.slug}`);
+      assert.ok(pub.faviconUrl?.startsWith('data:image/svg+xml;'), `Public favicon ausente para ${pub.slug}`);
+      assert.deepEqual(getClientDirectWriteOverflowReasons(pub), []);
+    }
+
+    // Even if a known built-in model arrives without logoUrl, fallback resolves its official crest
+    const strippedCeuIdentity = resolveInstitutionIdentity({ id: 'ceu-azul-nacala', name: 'Centro Infantil Céu Azul' });
+    assert.ok(strippedCeuIdentity.logoUrl.startsWith('data:image/svg+xml;'));
+    assert.equal(resolveDefaultInstitutionLogo('colegio-ceu-azul').startsWith('data:image/svg+xml;'), true);
+
+    // Arbitrary custom empty institution preserves isLogoConfigured: false
+    const arbitraryEmpty = resolveInstitutionIdentity({ id: 'custom-empty-99', name: 'Escola Nova' });
+    assert.equal(arbitraryEmpty.isLogoConfigured, false);
+
+    // Published public courses include instLogoUrl for cards/modals
+    const builtPublicList = knownModels.map((m) => buildPublicInstitutionFromModel(m));
+    const courses = extractPublishedPublicCourses(builtPublicList);
+    assert.ok(courses.length > 0);
+    for (const course of courses) {
+      assert.ok(course.instLogoUrl && course.instLogoUrl.startsWith('data:image/'), `Curso ${course.name} sem instLogoUrl`);
+    }
+
+    // Verify all portals and link hubs wire InstitutionLogoBadge and browser tab sync
+    const docSyncSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/common/DocumentIdentitySync.tsx'), 'utf8');
+    assert.ok(docSyncSrc.includes('isPublicJobsPath'));
+    assert.ok(docSyncSrc.includes('Portal de Vagas —'));
+    assert.ok(docSyncSrc.includes('Portal de Inscrições —'));
+    assert.ok(docSyncSrc.includes('Portal de Pagamentos —'));
+
+    for (const relPath of [
+      'src/components/public/PublicPortalLanding.tsx',
+      'src/views/public/PublicRegistrationView.tsx',
+      'src/views/public/PublicJobsView.tsx',
+      'src/views/finance/IndependentPaymentPortalView.tsx',
+      'src/views/courses/CoursesManagementView.tsx',
+      'src/views/recruitment/RecruitmentManagerView.tsx',
+      'src/views/secretariat/PrivateRegistrationView.tsx',
+      'src/views/student_portal/StudentPortalView.tsx',
+      'src/views/teachers/TeacherPortalView.tsx'
+    ]) {
+      const content = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
+      assert.ok(content.includes('InstitutionLogoBadge'), `${relPath} deve usar InstitutionLogoBadge`);
+    }
+
+    const jobsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/views/public/PublicJobsView.tsx'), 'utf8');
+    assert.ok(jobsSrc.includes('setPublicPortalIdentity'), 'PublicJobsView deve sincronizar publicPortalIdentity para separador/favicon');
   });
 
   console.log('\nAll portal courses & job vacancies regression tests passed.');

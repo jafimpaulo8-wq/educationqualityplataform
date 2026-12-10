@@ -138,24 +138,26 @@ export const AnnouncementPrintModal: React.FC<AnnouncementPrintModalProps> = ({
           {announcement.scheduleChangeDetails && (
             <div className="my-4 p-4 border border-slate-400 bg-slate-50 font-sans text-xs space-y-2">
               <h4 className="font-bold uppercase tracking-wider text-slate-800">Quadro de Alteração de Horário:</h4>
-              <table className="w-full text-left border-collapse border border-slate-300">
-                <thead>
-                  <tr className="bg-slate-200">
-                    <th className="border border-slate-300 p-1.5">Disciplina</th>
-                    <th className="border border-slate-300 p-1.5">Horário Anterior</th>
-                    <th className="border border-slate-300 p-1.5">Novo Horário</th>
-                    <th className="border border-slate-300 p-1.5">Sala/Lab</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td className="border border-slate-300 p-1.5 font-medium">{announcement.scheduleChangeDetails.subject || 'Geral'}</td>
-                    <td className="border border-slate-300 p-1.5 line-through">{announcement.scheduleChangeDetails.previousSchedule}</td>
-                    <td className="border border-slate-300 p-1.5 font-bold">{announcement.scheduleChangeDetails.newSchedule}</td>
-                    <td className="border border-slate-300 p-1.5">{announcement.scheduleChangeDetails.roomOrLab || 'Normal'}</td>
-                  </tr>
-                </tbody>
-              </table>
+              <div className="overflow-x-auto print:overflow-visible">
+                <table className="w-full text-left border-collapse border border-slate-300">
+                  <thead>
+                    <tr className="bg-slate-200">
+                      <th className="border border-slate-300 p-1.5">Disciplina</th>
+                      <th className="border border-slate-300 p-1.5">Horário Anterior</th>
+                      <th className="border border-slate-300 p-1.5">Novo Horário</th>
+                      <th className="border border-slate-300 p-1.5">Sala/Lab</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td className="border border-slate-300 p-1.5 font-medium">{announcement.scheduleChangeDetails.subject || 'Geral'}</td>
+                      <td className="border border-slate-300 p-1.5 line-through">{announcement.scheduleChangeDetails.previousSchedule}</td>
+                      <td className="border border-slate-300 p-1.5 font-bold">{announcement.scheduleChangeDetails.newSchedule}</td>
+                      <td className="border border-slate-300 p-1.5">{announcement.scheduleChangeDetails.roomOrLab || 'Normal'}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
               {announcement.scheduleChangeDetails.effectiveDate && (
                 <p className="pt-1 text-[11px] text-slate-600">Vigorante a partir de: <strong>{announcement.scheduleChangeDetails.effectiveDate}</strong></p>
               )}

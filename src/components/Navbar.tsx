@@ -63,7 +63,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </a>
 
           {/* Zone 2: Clean typographic single-line navigation links */}
-          <nav className="hidden lg:flex items-center gap-6 text-sm font-medium">
+          <nav className="hidden xl:flex items-center gap-6 text-sm font-medium">
             {onOpenOnlineRegistration && (
               <button
                 type="button"
@@ -120,7 +120,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </nav>
 
           {/* Zone 3: Theme/Language subtle utility + Primary CTA */}
-          <div className="hidden lg:flex items-center gap-2.5 shrink-0">
+          <div className="hidden xl:flex items-center gap-2.5 shrink-0">
             <button
               type="button"
               onClick={toggleThemeMode}
@@ -194,7 +194,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Mobile Actions */}
-          <div className="lg:hidden flex items-center gap-2">
+          <div className="xl:hidden flex items-center gap-2">
             <button
               type="button"
               onClick={toggleThemeMode}
@@ -230,7 +230,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Mobile Dropdown */}
         {mobileMenuOpen && (
           <div
-            className={`lg:hidden py-4 border-t space-y-1.5 ${
+            className={`xl:hidden py-4 border-t space-y-1.5 ${
               isLight ? 'border-slate-200 bg-white' : 'border-slate-800 bg-[#0B1120]'
             }`}
           >

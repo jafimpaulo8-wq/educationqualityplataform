@@ -26,11 +26,18 @@ import {
   BarChart3,
   Printer,
   ShieldCheck,
-  MessageSquare
+  MessageSquare,
+  GraduationCap,
+  CreditCard
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { soundManager } from '../../utils/audio';
+import { InstitutionLogoBadge } from '../../components/common/InstitutionLogoBadge';
+import {
+  getPublicPaymentPortalUrl,
+  getPublicRegistrationUrl
+} from '../../services/publicInstitutionService';
 import {
   EvaluationRubric,
   JobApplication,
@@ -647,27 +654,21 @@ export const RecruitmentManagerView: React.FC = () => {
   const totalRubricWeight = rubric.criteria.reduce((s, c) => s + Number(c.weightPercent || 0), 0);
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+    <div className="p-3 sm:p-6 lg:p-8 w-full max-w-[1600px] mx-auto space-y-6 min-w-0">
       {/* Header */}
       <div
-        className={`p-6 rounded-2xl border flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+        className={`p-4 sm:p-6 rounded-2xl border flex flex-col xl:flex-row xl:items-center justify-between gap-4 min-w-0 ${
           isLight ? 'bg-white border-slate-200 shadow-xs' : 'bg-slate-900/90 border-slate-800'
         }`}
       >
-        <div className="space-y-1">
-          <div className="flex items-center gap-3">
-            <div
-              className={`w-10 h-10 rounded-xl border flex items-center justify-center ${
-                isLight ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-sky-500/15 border-sky-500/30 text-sky-400'
-              }`}
-            >
-              <Briefcase className="w-5 h-5" />
-            </div>
-            <div>
+        <div className="space-y-1 min-w-0 flex-1">
+          <div className="flex items-center gap-3 min-w-0">
+            <InstitutionLogoBadge institution={activeInstitution} size="md" rounded="xl" className="shrink-0" />
+            <div className="min-w-0 flex-1">
               <span className={`text-xs font-semibold block ${isLight ? 'text-blue-700' : 'text-sky-400'}`}>
                 Recrutamento &amp; Concursos Institucionais
               </span>
-              <h1 className={`text-xl sm:text-2xl font-bold tracking-tight ${isLight ? 'text-slate-900' : 'text-white'}`}>
+              <h1 className={`text-lg sm:text-2xl font-bold tracking-tight break-words ${isLight ? 'text-slate-900' : 'text-white'}`}>
                 Vagas de Emprego, Triagem &amp; Entrevistas
               </h1>
             </div>
@@ -739,6 +740,36 @@ export const RecruitmentManagerView: React.FC = () => {
               {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
             </button>
           </div>
+
+          <a
+            href={getPublicRegistrationUrl(activeInstitution)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`px-3 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
+              isLight
+                ? 'bg-sky-50 border-sky-200 text-sky-700 hover:bg-sky-100'
+                : 'bg-sky-950/40 border-sky-800/70 text-sky-300 hover:bg-sky-900/40'
+            }`}
+            title={`Abrir Portal de Inscrições de ${activeInstitution.name}`}
+          >
+            <GraduationCap className="w-3.5 h-3.5" />
+            <span>Inscrições</span>
+          </a>
+
+          <a
+            href={getPublicPaymentPortalUrl(activeInstitution)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`px-3 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
+              isLight
+                ? 'bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100'
+                : 'bg-amber-950/40 border-amber-800/70 text-amber-300 hover:bg-amber-900/40'
+            }`}
+            title={`Abrir Portal de Pagamentos de ${activeInstitution.name}`}
+          >
+            <CreditCard className="w-3.5 h-3.5" />
+            <span>Pagamentos</span>
+          </a>
 
           {canManageVacancies && (
             <div className="flex flex-wrap items-center gap-2">
@@ -1059,7 +1090,7 @@ export const RecruitmentManagerView: React.FC = () => {
                   <option value="completas">Docs Completos (5/5)</option>
                   <option value="incompletas">Docs Incompletos</option>
                 </select>
-                <div className="flex gap-1.5">
+                <div className="flex flex-wrap sm:flex-nowrap gap-1.5 min-w-0 sm:col-span-2 lg:col-span-1">
                   <input
                     type="number"
                     min={0}
@@ -1067,8 +1098,8 @@ export const RecruitmentManagerView: React.FC = () => {
                     step={0.5}
                     value={minScoreFilter}
                     onChange={(e) => setMinScoreFilter(e.target.value)}
-                    placeholder="Nota >= ..."
-                    className={`w-full px-2.5 py-2 rounded-xl border text-xs tabular-nums ${
+                    placeholder="Nota >="
+                    className={`min-w-0 flex-1 px-2.5 py-2 rounded-xl border text-xs tabular-nums ${
                       isLight ? 'bg-slate-50 border-slate-300 text-slate-800' : 'bg-slate-950 border-slate-700 text-slate-200'
                     }`}
                   />
@@ -1077,7 +1108,7 @@ export const RecruitmentManagerView: React.FC = () => {
                     value={dateFromFilter}
                     onChange={(e) => setDateFromFilter(e.target.value)}
                     title="Data inicial de submissão"
-                    className={`w-full px-2 py-2 rounded-xl border text-xs ${
+                    className={`min-w-0 flex-1 px-2 py-2 rounded-xl border text-xs ${
                       isLight ? 'bg-slate-50 border-slate-300 text-slate-800' : 'bg-slate-950 border-slate-700 text-slate-200'
                     }`}
                   />
@@ -1086,7 +1117,7 @@ export const RecruitmentManagerView: React.FC = () => {
                     value={dateToFilter}
                     onChange={(e) => setDateToFilter(e.target.value)}
                     title="Data final de submissão"
-                    className={`w-full px-2 py-2 rounded-xl border text-xs ${
+                    className={`min-w-0 flex-1 px-2 py-2 rounded-xl border text-xs ${
                       isLight ? 'bg-slate-50 border-slate-300 text-slate-800' : 'bg-slate-950 border-slate-700 text-slate-200'
                     }`}
                   />

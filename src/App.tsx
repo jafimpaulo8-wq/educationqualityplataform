@@ -603,15 +603,15 @@ const MainAppContent: React.FC = () => {
       />
 
       {/* Main Administrative Container */}
-      <div className="flex-1 flex flex-col min-w-0 lg:pl-72">
+      <div className="flex-1 flex flex-col min-w-0 overflow-x-clip xl:pl-72">
         <AppHeader
           onOpenMobileMenu={() => setMobileSidebarOpen(true)}
           onOpenNotificationCenter={() => setNotificationCenterOpen(!notificationCenterOpen)}
           onOpenAuthModal={() => setAuthModalOpen(true)}
         />
 
-        {/* Dynamic Route View (with safe bottom padding for MobileBottomNav) */}
-        <main className={`flex-1 overflow-y-auto pb-20 lg:pb-6 ${
+        {/* Dynamic Route View (with safe bottom padding for MobileBottomNav on mobile) */}
+        <main className={`flex-1 min-w-0 overflow-y-auto overflow-x-clip pb-20 md:pb-6 ${
           themeMode === 'branco' ? 'bg-[#F7F8FA] text-slate-900' : 'bg-[#0B1120] text-slate-100'
         }`}>
           {renderActiveView()}

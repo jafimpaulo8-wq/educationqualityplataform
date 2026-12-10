@@ -256,9 +256,9 @@ export function ProfessionalDataTable<T extends Record<string, any>>({
   const activeFilterCount = Object.values(activeFilters).filter(v => v && v !== 'all').length;
 
   return (
-    <div className="bg-[#0b1120] border border-slate-800 rounded-2xl shadow-xl overflow-hidden flex flex-col space-y-0">
+    <div className="w-full min-w-0 bg-[#0b1120] border border-slate-800 rounded-2xl shadow-xl overflow-hidden flex flex-col space-y-0">
       {/* 1. Header Toolbar */}
-      <div className="p-4 sm:p-5 border-b border-slate-800 bg-[#0d1527]/90 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="p-4 sm:p-5 border-b border-slate-800 bg-[#0d1527]/90 flex flex-col lg:flex-row lg:items-center justify-between gap-4 min-w-0">
         <div>
           <div className="flex items-center gap-2.5">
             {title && (
@@ -350,7 +350,7 @@ export function ProfessionalDataTable<T extends Record<string, any>>({
         </div>
 
         {/* Filters and Controls */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           {filters && filters.map(f => (
             <select
               key={f.id}
@@ -359,7 +359,7 @@ export function ProfessionalDataTable<T extends Record<string, any>>({
                 setActiveFilters(prev => ({ ...prev, [f.id]: e.target.value }));
                 setCurrentPage(1);
               }}
-              className="bg-[#0d1527] border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-hidden focus:border-blue-500 font-medium"
+              className="max-w-full min-w-0 bg-[#0d1527] border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-hidden focus:border-blue-500 font-medium"
             >
               <option value="all">Todos ({f.label})</option>
               {f.options.map(opt => (

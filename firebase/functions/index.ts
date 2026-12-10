@@ -867,7 +867,7 @@ export const submitPublicCourseApplicationCallable = onCall(async (request) => {
   const appId = `app-${nowMs}-${crypto.randomBytes(4).toString('hex')}`;
   const trackingToken = crypto.randomBytes(16).toString('hex');
   const year = new Date(nowMs).getUTCFullYear();
-  const appCode = `CAND-${year}-${crypto.randomInt(1000, 9999)}`;
+  const appCode = `CAND-${year}-${crypto.randomInt(10000000, 99999999)}`;
   const dedupKeys = buildCourseApplicationDedupKeys({
     institutionId: clean.institutionId,
     courseId: clean.courseId,

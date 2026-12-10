@@ -96,3 +96,11 @@ export function resolveCourseCoverImage(
 
   return portalCampusHero;
 }
+
+export {
+  createInstitutionCrestDataUri,
+  OFFICIAL_INSTITUTION_LOGOS,
+  resolveDefaultInstitutionLogo
+} from './institutionLogos';
+
+

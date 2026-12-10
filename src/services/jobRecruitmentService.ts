@@ -40,6 +40,7 @@ import {
   sanitizeFirestoreData,
   validateAndFormatInternationalPhone
 } from '../utils/registrationConfigUtils';
+import { resolveDefaultInstitutionLogo } from '../assets/institutionLogos';
 import {
   buildColegioCeuAzulVacancies,
   COLEGIO_CEU_AZUL_CONCURSO_ID,
@@ -335,7 +336,26 @@ function readRawLocalRecruitmentStore(): LocalRecruitmentStoreData {
 
 export function loadLocalRecruitmentStore(): LocalRecruitmentStoreData {
   const raw = readRawLocalRecruitmentStore();
-  return ensureColegioCeuAzulOfficialNoticeSeeded(raw);
+  const store = ensureColegioCeuAzulOfficialNoticeSeeded(raw);
+  let upgraded = false;
+  const patchedVacanciesByInst: Record<string, JobVacancy[]> = {};
+
+  for (const [instId, list] of Object.entries(store.vacanciesByInst || {})) {
+    patchedVacanciesByInst[instId] = (list || []).map((vac) => {
+      const currentLogo = (vac.institutionLogoUrl || '').trim();
+      const needsLogo = !currentLogo || currentLogo.includes('unsplash.com');
+      if (!needsLogo) return vac;
+      const defaultLogo = resolveDefaultInstitutionLogo(vac.institutionId || vac.institutionSlug || instId);
+      if (!defaultLogo) return vac;
+      upgraded = true;
+      return { ...vac, institutionLogoUrl: defaultLogo };
+    });
+  }
+
+  if (!upgraded) return store;
+  const next = { ...store, vacanciesByInst: patchedVacanciesByInst };
+  writeStoreWithoutEvent(next);
+  return next;
 }
 
 export function persistLocalRecruitmentStore(next: LocalRecruitmentStoreData): void {

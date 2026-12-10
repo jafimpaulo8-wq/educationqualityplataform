@@ -679,17 +679,19 @@ export function validateCourseApplicationServerPayload(
 
   const email = typeof input.email === 'string' ? input.email.trim().toLowerCase().slice(0, 180) : '';
   const phone = typeof input.phone === 'string' ? input.phone.trim().slice(0, 40) : '';
+  const guardianPhone = typeof input.guardianPhone === 'string' ? input.guardianPhone.trim().slice(0, 40) : '';
   const documentNumber = typeof input.documentNumber === 'string' ? input.documentNumber.trim().slice(0, 60) : '';
 
   const hasValidDoc = documentNumber.replace(/[^A-Za-z0-9]/g, '').length >= 4;
   const hasValidEmail = email.length >= 5 && email.includes('@');
   const hasValidPhone = phone.replace(/\D/g, '').length >= 6;
-  if (!hasValidDoc && !hasValidEmail && !hasValidPhone) {
+  const hasValidGuardianPhone = guardianPhone.replace(/\D/g, '').length >= 6;
+  if (!hasValidDoc && !hasValidEmail && !hasValidPhone && !hasValidGuardianPhone) {
     return {
       ok: false,
       error: {
         code: 'invalid-argument',
-        message: 'Informe pelo menos um contacto ou documento válido (telefone, e-mail ou BI/Passaporte).'
+        message: 'Informe pelo menos um contacto ou documento válido (telefone, encarregado, e-mail ou BI/Passaporte).'
       }
     };
   }

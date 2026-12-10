@@ -38,7 +38,11 @@ import { useApp } from '../../context/AppContext';
 import { PaymentRecord, ContaReceber, ContaPagar } from '../../types';
 import { InstitutionLogoBadge } from '../../components/common/InstitutionLogoBadge';
 import { resolveInstitutionIdentity } from '../../utils/institutionIdentity';
-import { getPublicPaymentPortalUrl } from '../../services/publicInstitutionService';
+import {
+  getPublicJobsUrl,
+  getPublicPaymentPortalUrl,
+  getPublicRegistrationUrl
+} from '../../services/publicInstitutionService';
 import { RealQRCode } from '../../components/common/RealQRCode';
 
 export const FinanceExperienceView: React.FC = () => {
@@ -332,15 +336,35 @@ export const FinanceExperienceView: React.FC = () => {
 
         <div className="flex items-center gap-3 flex-wrap">
           {activeInstitution?.id && (
-            <a
-              href={getPublicPaymentPortalUrl(activeInstitution)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>Abrir Portal de Pagamentos</span>
-            </a>
+            <>
+              <a
+                href={getPublicRegistrationUrl(activeInstitution)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-xs font-semibold flex items-center gap-1.5"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Inscrições</span>
+              </a>
+              <a
+                href={getPublicJobsUrl(activeInstitution)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-indigo-300 text-xs font-semibold flex items-center gap-1.5"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Vagas</span>
+              </a>
+              <a
+                href={getPublicPaymentPortalUrl(activeInstitution)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Abrir Portal de Pagamentos</span>
+              </a>
+            </>
           )}
           <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5">
             <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-amber-500 to-emerald-500 flex items-center justify-center text-slate-950 font-bold text-xs">

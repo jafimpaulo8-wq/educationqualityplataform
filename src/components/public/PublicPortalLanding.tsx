@@ -88,7 +88,7 @@ export const PublicPortalLanding: React.FC<PublicPortalLandingProps> = ({
     userProfile,
     syncAllCoursesToOnlinePortal
   } = useApp();
-  const { success: toastSuccess, error: toastError } = useToast();
+  const { success: toastSuccess, error: toastError, warning: toastWarning } = useToast();
   const [isPublishingCatalog, setIsPublishingCatalog] = useState(false);
 
   const canStaffPublishFromLanding = useMemo(() => {
@@ -128,20 +128,49 @@ export const PublicPortalLanding: React.FC<PublicPortalLandingProps> = ({
         emailVerified: firebaseUser.emailVerified === true,
         isSuperAdmin: isSuper
       };
+      let publishedOk = false;
+      let localOnly = false;
+      let errMsg = '';
+
       if (isSuper || activeInstitution?.id === 'inst-1') {
-        await seedMoztechwaveCoursesAndVacancies(actor, { force: false });
+        const res = await seedMoztechwaveCoursesAndVacancies(actor, { force: false });
+        if (res.portalPublished) publishedOk = true;
+        if (res.localSyncedOnly) localOnly = true;
+        if (!res.portalPublished && (res.portalError || res.warnings[0])) {
+          errMsg = res.portalError || res.warnings[0] || '';
+        }
       }
       if (
         isSuper ||
         activeInstitution?.id === 'ceu-azul-nacala' ||
         (firebaseUser.emailVerified === true && firebaseUser.email?.toLowerCase() === 'jafimpaulo8@gmail.com')
       ) {
-        await bootstrapAndPublishCeuAzul(firebaseUser.uid);
+        const res = await bootstrapAndPublishCeuAzul(firebaseUser.uid);
+        if (res.portalPublished) publishedOk = true;
+        if (res.localSyncedOnly) localOnly = true;
+        if (!res.portalPublished && res.portalError && !errMsg) {
+          errMsg = res.portalError;
+        }
       }
       if (activeInstitution?.id && activeInstitution.id !== 'inst-1' && activeInstitution.id !== 'ceu-azul-nacala') {
-        await syncAllCoursesToOnlinePortal(activeInstitution.id);
+        const res = await syncAllCoursesToOnlinePortal(activeInstitution.id);
+        if (res.status === 'success') publishedOk = true;
+        if (res.localSyncedOnly) localOnly = true;
+        if (res.status !== 'success' && (res.error || res.reason) && !errMsg) {
+          errMsg = res.error || res.reason || '';
+        }
       }
-      toastSuccess('Catálogo Publicado', 'Os cursos e o portal da instituição foram sincronizados com o portal público.');
+
+      if (publishedOk && localOnly) {
+        toastWarning(
+          'Sincronizado Apenas no Catálogo Local',
+          'Os cursos ficaram apenas no catálogo local porque o servidor Firestore bloqueou a escrita remota em publicInstitutions.'
+        );
+      } else if (publishedOk) {
+        toastSuccess('Catálogo Publicado', 'Os cursos e o portal da instituição foram sincronizados com o portal público.');
+      } else {
+        toastError('Erro ao Publicar', errMsg || 'Não foi possível publicar os cursos no portal público.');
+      }
     } catch (err: any) {
       toastError('Erro ao Publicar', err?.message || 'Não foi possível publicar os cursos no portal.');
     } finally {
@@ -459,8 +488,22 @@ export const PublicPortalLanding: React.FC<PublicPortalLandingProps> = ({
                     
                     {/* Badge do Centro / Instituição */}
                     <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/60 backdrop-blur-md text-white text-[11px] font-bold border border-white/20 truncate max-w-[200px]">
-                        <Building2 className="w-3 h-3 text-sky-400 shrink-0" />
+                      <span className="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-lg bg-black/70 backdrop-blur-md text-white text-[11px] font-bold border border-white/20 truncate max-w-[215px]">
+                        <InstitutionLogoBadge
+                          institution={{
+                            id: c.institutionId,
+                            name: c.instName,
+                            sigla: c.instCode,
+                            logoUrl: c.instLogoUrl,
+                            emblemUrl: c.instEmblemUrl,
+                            institutionalColors: c.instPrimaryColor
+                              ? { primary: c.instPrimaryColor }
+                              : undefined
+                          }}
+                          size="xs"
+                          rounded="lg"
+                          className="!w-5 !h-5"
+                        />
                         <span className="truncate">{c.instName}</span>
                       </span>
 
@@ -886,9 +929,42 @@ export const PublicPortalLanding: React.FC<PublicPortalLandingProps> = ({
                       }}
                       className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-xs"
                     >
-                      <span>Abrir Portal de Inscrições (/i/{inst.slug})</span>
-                      <ArrowRight className="w-4 h-4" />
+                      <span>Portal de Inscrições (/i/{inst.slug})</span>
+                      <ArrowRight className="w-4 h-4 shrink-0" />
                     </button>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundManager.playClick();
+                          navigate('vagas_publicas', { inst: inst.slug });
+                        }}
+                        className={`py-2 px-3 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                          isLight
+                            ? 'bg-sky-50 hover:bg-sky-100 text-sky-800 border-sky-200'
+                            : 'bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border-sky-500/30'
+                        }`}
+                      >
+                        <Briefcase className="w-3.5 h-3.5 shrink-0" />
+                        <span>Vagas</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundManager.playClick();
+                          navigate('portal_pagamentos', { inst: inst.slug });
+                        }}
+                        className={`py-2 px-3 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                          isLight
+                            ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                            : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border-amber-500/30'
+                        }`}
+                      >
+                        <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                        <span>Pagamentos</span>
+                      </button>
+                    </div>
 
                     {centerCourses.length > 0 && (
                       <button
@@ -1051,9 +1127,26 @@ export const PublicPortalLanding: React.FC<PublicPortalLandingProps> = ({
                 <h3 className="text-xl font-black mt-1 text-white">
                   {selectedCourseDetails.name}
                 </h3>
-                <p className="text-xs text-slate-200 mt-0.5">
-                  Oferecido por: <strong>{selectedCourseDetails.instName}</strong>
-                </p>
+                <div className="flex items-center gap-2 text-xs text-slate-200 mt-1">
+                  <InstitutionLogoBadge
+                    institution={{
+                      id: selectedCourseDetails.institutionId,
+                      name: selectedCourseDetails.instName,
+                      sigla: selectedCourseDetails.instCode,
+                      logoUrl: selectedCourseDetails.instLogoUrl,
+                      emblemUrl: selectedCourseDetails.instEmblemUrl,
+                      institutionalColors: selectedCourseDetails.instPrimaryColor
+                        ? { primary: selectedCourseDetails.instPrimaryColor }
+                        : undefined
+                    }}
+                    size="xs"
+                    rounded="lg"
+                    className="!w-5 !h-5"
+                  />
+                  <span>
+                    Oferecido por: <strong>{selectedCourseDetails.instName}</strong>
+                  </span>
+                </div>
               </div>
             </div>
 

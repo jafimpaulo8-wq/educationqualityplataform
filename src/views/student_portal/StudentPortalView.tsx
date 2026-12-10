@@ -266,13 +266,16 @@ export const StudentPortalView: React.FC = () => {
                   </div>
 
                   <div className="flex flex-col sm:flex-row lg:flex-col items-start lg:items-end gap-3 lg:border-l lg:border-slate-700/60 lg:pl-6">
-                    <div className="hidden lg:block text-right max-w-xs">
-                      <p className="text-xs text-slate-300 italic leading-relaxed">
-                        &ldquo;O conhecimento é o primeiro passo para grandes conquistas.&rdquo;
-                      </p>
-                      <span className="text-[10px] text-amber-400 font-mono mt-1 block">
-                        SIGAR PRO{identity.hasInstitution ? ` • ${identity.officialName}` : ''}
-                      </span>
+                    <div className="hidden lg:flex items-center gap-3 bg-slate-950/60 border border-slate-700/70 rounded-2xl px-3.5 py-2.5 max-w-xs">
+                      <InstitutionLogoBadge institution={activeInstitution} size="sm" rounded="xl" />
+                      <div className="text-left min-w-0">
+                        <span className="text-[10px] text-amber-400 font-mono block truncate">
+                          {identity.hasInstitution ? identity.officialName : 'SIGAR PRO'}
+                        </span>
+                        <p className="text-[11px] text-slate-300 italic leading-snug line-clamp-2">
+                          &ldquo;O conhecimento é o primeiro passo para grandes conquistas.&rdquo;
+                        </p>
+                      </div>
                     </div>
                     <button
                       type="button"

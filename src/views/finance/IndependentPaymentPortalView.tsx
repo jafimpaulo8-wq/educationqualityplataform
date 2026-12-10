@@ -26,11 +26,14 @@ import {
   XCircle,
   AlertTriangle,
   ArrowLeft,
-  Info
+  Info,
+  GraduationCap,
+  Briefcase
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { SigarAuthModal } from '../../components/common/SigarAuthModal';
+import { InstitutionLogoBadge } from '../../components/common/InstitutionLogoBadge';
 import { PaymentReceiptModal } from './PaymentReceiptModal';
 import { PaymentProofModal } from './PaymentProofModal';
 import {
@@ -792,20 +795,20 @@ export const IndependentPaymentPortalView: React.FC = () => {
       >
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
-            {publicInst.logoUrl || publicInst.emblemUrl ? (
-              <img
-                src={publicInst.logoUrl || publicInst.emblemUrl}
-                alt={publicInst.name}
-                className="w-12 h-12 rounded-xl object-contain bg-white p-1 border border-slate-200/30 shadow-sm shrink-0"
-              />
-            ) : (
-              <div
-                className="w-12 h-12 rounded-xl flex items-center justify-center text-white font-black text-lg shrink-0"
-                style={{ backgroundColor: brandPrimary }}
-              >
-                {publicInst.sigla || publicInst.name.slice(0, 2).toUpperCase()}
-              </div>
-            )}
+            <InstitutionLogoBadge
+              institution={{
+                id: publicInst.institutionId,
+                name: publicInst.name,
+                sigla: publicInst.sigla,
+                logoUrl: publicInst.logoUrl,
+                emblemUrl: publicInst.emblemUrl,
+                institutionalColors: publicInst.primaryColor
+                  ? { primary: publicInst.primaryColor, accent: publicInst.accentColor }
+                  : undefined
+              }}
+              size="lg"
+              rounded="xl"
+            />
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
@@ -826,7 +829,33 @@ export const IndependentPaymentPortalView: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            <button
+              type="button"
+              onClick={() => navigate('inscricao_publica', { inst: publicInst.slug })}
+              className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                isLight
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                  : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+              }`}
+              title={`Abrir Portal de Inscrições de ${publicInst.name}`}
+            >
+              <GraduationCap className="w-3.5 h-3.5" />
+              <span>Inscrições</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('vagas_publicas', { inst: publicInst.slug })}
+              className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                isLight
+                  ? 'border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100'
+                  : 'border-sky-500/30 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20'
+              }`}
+              title={`Abrir Portal de Vagas de ${publicInst.name}`}
+            >
+              <Briefcase className="w-3.5 h-3.5" />
+              <span>Vagas</span>
+            </button>
             {firebaseUser ? (
               <>
                 <div className={`px-3 py-1.5 rounded-xl border text-xs flex items-center gap-2 ${

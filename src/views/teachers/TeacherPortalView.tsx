@@ -285,10 +285,15 @@ export const TeacherPortalView: React.FC = () => {
                   {activeTeacher?.code || 'DOC-2026'}
                 </span>
               </div>
-              <p className="text-sm text-slate-300 mt-1">
-                Especialidade: <span className="text-emerald-400 font-medium">{activeTeacher?.specialty || 'Docência Geral'}</span>
-                {identity.officialName ? ` • ${identity.officialName}` : ''}
-              </p>
+              <div className="flex items-center gap-2 mt-1.5">
+                {identity.hasInstitution && (
+                  <InstitutionLogoBadge institution={activeInstitution} size="xs" rounded="lg" />
+                )}
+                <p className="text-sm text-slate-300">
+                  Especialidade: <span className="text-emerald-400 font-medium">{activeTeacher?.specialty || 'Docência Geral'}</span>
+                  {identity.officialName ? ` • ${identity.officialName}` : ''}
+                </p>
+              </div>
               <p className="text-xs text-slate-500 mt-0.5">
                 Regra de Acesso: Acesso estrito apenas às turmas, alunos e diários sob sua responsabilidade.
               </p>

@@ -25,6 +25,7 @@ import {
   RecruitmentActor
 } from './jobRecruitmentService';
 import { sanitizeFirestoreData } from '../utils/registrationConfigUtils';
+import { OFFICIAL_INSTITUTION_LOGOS } from '../assets/institutionLogos';
 
 export interface MoztechwaveSeedResult {
   ok: boolean;
@@ -32,6 +33,7 @@ export interface MoztechwaveSeedResult {
   coursesSeeded: number;
   vacanciesSeeded: number;
   portalPublished: boolean;
+  localSyncedOnly?: boolean;
   portalError?: string;
   warnings: string[];
 }
@@ -104,6 +106,18 @@ export function buildMoztechwaveInstitutionModel(existingInst?: Institution | nu
     address: existingInst?.address || baseMock.address,
     city: existingInst?.city || baseMock.city,
     province: existingInst?.province || baseMock.province,
+    logoUrl:
+      existingInst?.logoUrl && !existingInst.logoUrl.includes('unsplash.com')
+        ? existingInst.logoUrl
+        : baseMock.logoUrl || OFFICIAL_INSTITUTION_LOGOS['inst-1'],
+    emblemUrl:
+      existingInst?.emblemUrl && !existingInst.emblemUrl.includes('unsplash.com')
+        ? existingInst.emblemUrl
+        : baseMock.emblemUrl || OFFICIAL_INSTITUTION_LOGOS['inst-1'],
+    faviconUrl:
+      existingInst?.faviconUrl && !existingInst.faviconUrl.includes('unsplash.com')
+        ? existingInst.faviconUrl
+        : baseMock.faviconUrl || OFFICIAL_INSTITUTION_LOGOS['inst-1'],
     branches: safeBranches,
     totalCourses: mergedCoursesCfg.length,
     status: 'Ativa',
@@ -334,6 +348,7 @@ export async function seedMoztechwaveCoursesAndVacancies(
 
   // 3. Publicação no Portal Público /publicInstitutions/moztechwave e _index
   let portalPublished = false;
+  let localSyncedOnly = false;
   let portalError: string | undefined;
   let shouldPublishPortal = force;
 
@@ -368,6 +383,7 @@ export async function seedMoztechwaveCoursesAndVacancies(
     const syncRes = await syncPublicInstitutionMetadata(instModel);
     if (syncRes.status === 'success') {
       portalPublished = true;
+      localSyncedOnly = Boolean(syncRes.localSyncedOnly);
     } else {
       portalError = syncRes.error || syncRes.reason || 'Falha ao publicar portal público.';
       warnings.push(portalError);
@@ -408,6 +424,7 @@ export async function seedMoztechwaveCoursesAndVacancies(
     coursesSeeded,
     vacanciesSeeded,
     portalPublished,
+    ...(localSyncedOnly ? { localSyncedOnly: true } : {}),
     portalError,
     warnings
   };

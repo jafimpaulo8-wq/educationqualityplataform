@@ -1,7 +1,12 @@
 import React, { useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { resolveInstitutionIdentity } from '../../utils/institutionIdentity';
-import { isPublicRegistrationPath } from '../../services/publicInstitutionService';
+import {
+  isPublicJobsPath,
+  isPublicRegistrationPath
+} from '../../services/publicInstitutionService';
+import { resolveDefaultInstitutionLogo } from '../../assets/institutionalMedia';
+import { AppRoute } from '../../types';
 
 const NEUTRAL_FAVICON_DATA_URI =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23090d16'/%3E%3Cpath d='M18 42V22h10c6 0 10 3.5 10 8.5S34 39 28 39h-4v3H18zm6-8h4c2.8 0 4.5-1.3 4.5-3.5S30.8 27 28 27h-4v7z' fill='%2338bdf8'/%3E%3C/svg%3E";
@@ -33,9 +38,63 @@ function isValidImageUrl(url?: string): boolean {
   );
 }
 
+function getAuthenticatedRouteLabel(route: AppRoute): string {
+  switch (route) {
+    case 'centro_dashboard':
+      return 'Painel Institucional';
+    case 'cursos_gestao':
+      return 'Gestão de Cursos';
+    case 'vagas_gestao':
+      return 'Vagas & Recrutamento';
+    case 'candidatos_gestao':
+      return 'Inscrições & Candidaturas';
+    case 'inscricao_privada':
+      return 'Inscrição Privada & Links';
+    case 'alunos_list':
+      return 'Alunos';
+    case 'alunos_cadastrar':
+      return 'Nova Matrícula';
+    case 'alunos_perfil':
+      return 'Perfil do Aluno';
+    case 'turmas_gestao':
+      return 'Turmas & Horários';
+    case 'professores_gestao':
+      return 'Professores';
+    case 'avaliacoes':
+    case 'pautas':
+      return 'Pautas & Avaliações';
+    case 'pagamentos':
+    case 'financial_manager':
+    case 'caixa_escolar':
+    case 'financeiro_modulo29':
+      return 'Finanças & Pagamentos';
+    case 'studio':
+    case 'studio_editor':
+      return 'Certificados & Documentos';
+    case 'contratos':
+    case 'contratos_editor':
+      return 'Contratos';
+    case 'portal_aluno':
+      return 'Portal do Estudante';
+    case 'portal_professor':
+      return 'Portal do Professor';
+    case 'experiencia_secretaria':
+      return 'Portal da Secretaria';
+    case 'experiencia_financeiro':
+      return 'Portal Financeiro';
+    case 'experiencia_porteiro':
+      return 'Portal do Porteiro';
+    case 'configuracoes_instituicao':
+    case 'configuracoes_financeiras':
+      return 'Definições Institucionais';
+    default:
+      return '';
+  }
+}
+
 /**
  * Mantém o título da aba (`document.title`) e o favicon (`<link rel="icon">`)
- * sincronizados com a instituição ativa ou portal público por slug (Inscrições e Pagamentos),
+ * sincronizados com a instituição ativa ou portal público por slug (Inscrições, Vagas e Pagamentos),
  * revertendo de forma limpa após logout, troca de instituição ou rotas neutras.
  */
 export const DocumentIdentitySync: React.FC = () => {
@@ -55,34 +114,50 @@ export const DocumentIdentitySync: React.FC = () => {
       (hasInstPrefix && (pathname.includes('/pagamentos') || hash.includes('/pagamentos'))) ||
       currentRoute === 'portal_pagamentos';
 
+    const isJobsPortalRoute =
+      isPublicJobsPath(pathname, hash) ||
+      currentRoute === 'vagas_publicas';
+
     const isRegistrationPortalRoute =
       isPublicRegistrationPath(pathname, hash) ||
       currentRoute === 'inscricao_publica';
 
-    // 1. Portal público / independente por slug institucional (Inscrições ou Pagamentos)
-    if ((isPaymentPortalRoute || isRegistrationPortalRoute) && publicPortalIdentity?.officialName) {
-      document.title = isPaymentPortalRoute
-        ? `Portal de Pagamentos — ${publicPortalIdentity.officialName} | SIGAR PRO`
-        : `${publicPortalIdentity.officialName} | SIGAR PRO`;
+    // 1. Portal público / independente por slug institucional (Inscrições, Vagas ou Pagamentos)
+    if ((isPaymentPortalRoute || isJobsPortalRoute || isRegistrationPortalRoute) && publicPortalIdentity?.officialName) {
+      if (isPaymentPortalRoute) {
+        document.title = `Portal de Pagamentos — ${publicPortalIdentity.officialName} | SIGAR PRO`;
+      } else if (isJobsPortalRoute) {
+        document.title = `Portal de Vagas — ${publicPortalIdentity.officialName} | SIGAR PRO`;
+      } else {
+        document.title = `Portal de Inscrições — ${publicPortalIdentity.officialName} | SIGAR PRO`;
+      }
       const iconCandidate =
         publicPortalIdentity.faviconUrl ||
         publicPortalIdentity.logoUrl ||
-        publicPortalIdentity.emblemUrl;
+        publicPortalIdentity.emblemUrl ||
+        resolveDefaultInstitutionLogo(publicPortalIdentity.institutionId || publicPortalIdentity.slug);
       setDocumentFavicon(isValidImageUrl(iconCandidate) ? iconCandidate! : NEUTRAL_FAVICON_DATA_URI);
       return;
     }
 
-    // 2. Rotas públicas neutras ou utilizador sem sessão autenticada
+    // 2. Rotas públicas neutras (sem slug institucional) ou utilizador sem sessão autenticada
     if (
       !firebaseUser ||
       currentRoute === 'public_portal' ||
       currentRoute === 'public_verify' ||
-      currentRoute === 'sivec_verify_public'
+      currentRoute === 'sivec_verify_public' ||
+      currentRoute === 'vagas_publicas' ||
+      currentRoute === 'inscricao_publica'
     ) {
-      document.title =
-        currentRoute === 'public_verify' || currentRoute === 'sivec_verify_public'
-          ? 'Verificação Pública SIVEC | SIGAR PRO'
-          : 'SIGAR PRO | Plataforma Integrada de Gestão Académica';
+      if (currentRoute === 'public_verify' || currentRoute === 'sivec_verify_public') {
+        document.title = 'Verificação Pública SIVEC | SIGAR PRO';
+      } else if (currentRoute === 'vagas_publicas') {
+        document.title = 'Portal de Vagas & Recrutamento | SIGAR PRO';
+      } else if (currentRoute === 'inscricao_publica') {
+        document.title = 'Portais de Inscrição Online | SIGAR PRO';
+      } else {
+        document.title = 'SIGAR PRO | Plataforma Integrada de Gestão Académica';
+      }
       setDocumentFavicon(NEUTRAL_FAVICON_DATA_URI);
       return;
     }
@@ -90,7 +165,10 @@ export const DocumentIdentitySync: React.FC = () => {
     // 3. Sessão autenticada com instituição ativa
     const identity = resolveInstitutionIdentity(activeInstitution);
     if (identity.hasInstitution && identity.officialName) {
-      document.title = `${identity.officialName} | SIGAR PRO`;
+      const routeLabel = getAuthenticatedRouteLabel(currentRoute);
+      document.title = routeLabel
+        ? `${routeLabel} — ${identity.officialName} | SIGAR PRO`
+        : `${identity.officialName} | SIGAR PRO`;
       const iconCandidate = identity.faviconUrl || identity.logoUrl || identity.emblemUrl;
       setDocumentFavicon(isValidImageUrl(iconCandidate) ? iconCandidate : NEUTRAL_FAVICON_DATA_URI);
       return;
@@ -103,3 +181,4 @@ export const DocumentIdentitySync: React.FC = () => {
 
   return null;
 };
+

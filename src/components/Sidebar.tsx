@@ -279,18 +279,20 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
 
   return (
     <>
-      {/* Mobile Backdrop */}
+      {/* Drawer Backdrop (<1280px) */}
       {mobileOpen && (
-        <div 
+        <div
           onClick={onCloseMobile}
-          className="fixed inset-0 bg-black/70 backdrop-blur-xs z-40 lg:hidden"
+          aria-hidden="true"
+          className="fixed inset-0 bg-black/70 backdrop-blur-xs z-40 xl:hidden"
         />
       )}
 
       {/* Main Sidebar Element */}
-      <aside 
-        className={`fixed top-0 bottom-0 left-0 w-72 flex flex-col z-50 transition-transform duration-300 ease-in-out lg:translate-x-0 ${sidebarBg} ${
-          mobileOpen ? 'translate-x-0' : '-translate-x-full'
+      <aside
+        aria-label="Menu Lateral de Módulos"
+        className={`fixed top-0 bottom-0 left-0 w-72 max-w-[85vw] flex flex-col z-50 transition-transform duration-300 ease-in-out xl:translate-x-0 ${sidebarBg} ${
+          mobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
         }`}
       >
         {/* Brand & Institution Header */}
@@ -309,11 +311,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
               </p>
             </div>
           </div>
-          
-          <button 
+
+          <button
+            type="button"
             onClick={onCloseMobile}
-            className="p-1 rounded-lg lg:hidden text-slate-300 hover:text-white transition-colors cursor-pointer"
-            aria-label="Fechar navegação móvel"
+            className={`p-1.5 rounded-lg xl:hidden transition-colors cursor-pointer ${
+              isLight ? 'text-slate-600 hover:bg-slate-200 hover:text-slate-900' : 'text-slate-300 hover:bg-white/10 hover:text-white'
+            }`}
+            aria-label="Fechar Menu Lateral"
           >
             <X className="w-5 h-5" />
           </button>

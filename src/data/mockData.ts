@@ -1,6 +1,7 @@
 import { CEU_AZUL_INSTITUTION, CEU_AZUL_STUDENTS } from './ceuAzulData';
 import { COLEGIO_CEU_AZUL_INSTITUTION } from './colegioCeuAzulRecruitmentData';
 import { MOZTECHWAVE_COURSES, MOZTECHWAVE_ONLINE_COURSES } from './moztechwaveSeedData';
+import { OFFICIAL_INSTITUTION_LOGOS } from '../assets/institutionLogos';
 import { 
   Course, 
   RegistrationApplication, 
@@ -136,7 +137,14 @@ export const INITIAL_INSTITUTIONS: Institution[] = [
     totalTeachers: 31,
     totalCourses: 15,
     createdAt: '2024-01-15',
-    logoUrl: 'https://images.unsplash.com/photo-1546410531-bb4caa6b424d?w=120&auto=format&fit=crop&q=80',
+    logoUrl: OFFICIAL_INSTITUTION_LOGOS['inst-1'],
+    emblemUrl: OFFICIAL_INSTITUTION_LOGOS['inst-1'],
+    faviconUrl: OFFICIAL_INSTITUTION_LOGOS['inst-1'],
+    institutionalColors: {
+      primary: '#1d4ed8',
+      secondary: '#0f172a',
+      accent: '#22d3ee'
+    },
     subscription: {
       planId: 'enterprise',
       planName: 'ENTERPRISE',
@@ -300,6 +308,16 @@ export const INITIAL_INSTITUTIONS: Institution[] = [
     totalTeachers: 14,
     totalCourses: 4,
     createdAt: '2025-02-10',
+    shortName: 'CTIM Matola',
+    sigla: 'CTIM',
+    logoUrl: OFFICIAL_INSTITUTION_LOGOS['inst-2'],
+    emblemUrl: OFFICIAL_INSTITUTION_LOGOS['inst-2'],
+    faviconUrl: OFFICIAL_INSTITUTION_LOGOS['inst-2'],
+    institutionalColors: {
+      primary: '#059669',
+      secondary: '#064e3b',
+      accent: '#fbbf24'
+    },
     subscription: {
       planId: 'profissional',
       planName: 'PROFISSIONAL',
@@ -477,6 +495,16 @@ export const INITIAL_INSTITUTIONS: Institution[] = [
     totalTeachers: 8,
     totalCourses: 2,
     createdAt: '2024-06-01',
+    shortName: 'IPCB Beira',
+    sigla: 'IPCB',
+    logoUrl: OFFICIAL_INSTITUTION_LOGOS['inst-3'],
+    emblemUrl: OFFICIAL_INSTITUTION_LOGOS['inst-3'],
+    faviconUrl: OFFICIAL_INSTITUTION_LOGOS['inst-3'],
+    institutionalColors: {
+      primary: '#4338ca',
+      secondary: '#1e1b4b',
+      accent: '#f59e0b'
+    },
     subscription: {
       planId: 'basico',
       planName: 'BÁSICO',
@@ -637,7 +665,16 @@ export const INITIAL_INSTITUTIONS: Institution[] = [
     totalTeachers: 45,
     totalCourses: 8,
     createdAt: '2023-09-01',
-    logoUrl: 'https://images.unsplash.com/photo-1523240795612-9a054b0db644?w=120&auto=format&fit=crop&q=80',
+    shortName: 'APN Nampula',
+    sigla: 'APN',
+    logoUrl: OFFICIAL_INSTITUTION_LOGOS['inst-4'],
+    emblemUrl: OFFICIAL_INSTITUTION_LOGOS['inst-4'],
+    faviconUrl: OFFICIAL_INSTITUTION_LOGOS['inst-4'],
+    institutionalColors: {
+      primary: '#b91c1c',
+      secondary: '#1e293b',
+      accent: '#fbbf24'
+    },
     subscription: {
       planId: 'empresarial',
       planName: 'EMPRESARIAL',

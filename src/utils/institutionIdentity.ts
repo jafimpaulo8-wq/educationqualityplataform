@@ -1,4 +1,5 @@
 import { Institution } from '../types';
+import { resolveDefaultInstitutionLogo } from '../assets/institutionLogos';
 
 export interface InstitutionalColors {
   primary: string;
@@ -72,7 +73,8 @@ function sanitizeImageUrl(url: unknown): string {
     trimmed.includes('images.unsplash.com/photo-1579783900882-c0d3dad7b119') ||
     trimmed.includes('images.unsplash.com/photo-1618005182384-a83a8bd57fbe') ||
     trimmed.includes('images.unsplash.com/photo-1546410531-bb4caa6b424d') ||
-    trimmed.includes('images.unsplash.com/photo-1522202176988-66273c2fd55f')
+    trimmed.includes('images.unsplash.com/photo-1522202176988-66273c2fd55f') ||
+    trimmed.includes('images.unsplash.com/photo-1523240795612-9a054b0db644')
   ) {
     return '';
   }
@@ -122,9 +124,18 @@ export function resolveInstitutionIdentity(inst?: Partial<Institution> | null): 
   const code = hasInstitution ? ((inst?.code || '').trim() || id) : '';
   const sigla = hasInstitution ? ((inst?.sigla || inst?.shortName || code || '').trim()) : '';
 
-  const logoUrl = hasInstitution ? sanitizeImageUrl(inst?.logoUrl || inst?.logo) : '';
-  const emblemUrl = hasInstitution ? sanitizeImageUrl(inst?.emblemUrl || logoUrl) : '';
-  const faviconUrl = hasInstitution ? sanitizeImageUrl(inst?.faviconUrl || logoUrl || emblemUrl) : '';
+  const defaultCrest = hasInstitution
+    ? resolveDefaultInstitutionLogo(id || inst?.slug || code)
+    : '';
+  const logoUrl = hasInstitution
+    ? (sanitizeImageUrl(inst?.logoUrl || inst?.logo) || defaultCrest)
+    : '';
+  const emblemUrl = hasInstitution
+    ? (sanitizeImageUrl(inst?.emblemUrl || logoUrl) || defaultCrest)
+    : '';
+  const faviconUrl = hasInstitution
+    ? (sanitizeImageUrl(inst?.faviconUrl || logoUrl || emblemUrl) || defaultCrest)
+    : '';
 
   const anyInst = inst as any;
   const colors: InstitutionalColors = {

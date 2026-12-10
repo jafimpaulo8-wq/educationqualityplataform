@@ -30,7 +30,8 @@ import {
   Clock, 
   RefreshCw,
   Lock,
-  Globe
+  Globe,
+  Briefcase
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useApp } from '../../context/AppContext';
@@ -38,12 +39,17 @@ import { useToast } from '../../context/ToastContext';
 import { soundManager } from '../../utils/audio';
 import { PROVINCES_MOZAMBIQUE } from '../../data/mockData';
 import { RealQRCode } from '../../components/common/RealQRCode';
+import { InstitutionLogoBadge } from '../../components/common/InstitutionLogoBadge';
 import { StudentStatus, RegistrationApplication, PrivateInvite } from '../../types';
 import { 
   getOrCreateActivePrivateInvite, 
   revokeAndRegeneratePrivateInvite 
 } from '../../services/privateInviteService';
-import { resolveInstitutionSlug } from '../../services/publicInstitutionService';
+import {
+  getPublicJobsUrl,
+  getPublicPaymentPortalUrl,
+  resolveInstitutionSlug
+} from '../../services/publicInstitutionService';
 import { getRemainingVacancies, isCourseSoldOut } from '../../utils/registrationConfigUtils';
 
 export const PrivateRegistrationView: React.FC = () => {
@@ -166,8 +172,10 @@ export const PrivateRegistrationView: React.FC = () => {
     : 'https://educationqualityplataform.vercel.app';
 
   // URLs oficiais formatadas (Requisito 3 e 4)
-  const publicRegistrationUrl = `${appBaseUrl}#instituicoes/${institutionSlug}/inscricoes`;
+  const publicRegistrationUrl = `${appBaseUrl}/i/${institutionSlug}`;
   const privateRegistrationUrl = `${appBaseUrl}#instituicoes/${institutionSlug}/inscricoes?token=${encodeURIComponent(privateToken)}&tipo=privado`;
+  const publicJobsUrl = getPublicJobsUrl(activeInstitution);
+  const publicPaymentPortalUrl = getPublicPaymentPortalUrl(activeInstitution);
 
   // Handler para regerar token (revoga o anterior e cria novo com >= 128 bits de entropia)
   const handleRegenerateToken = async () => {
@@ -404,41 +412,62 @@ export const PrivateRegistrationView: React.FC = () => {
       
       {/* Platform Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-5">
-        <div>
-          <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center gap-1.5">
-              <Lock className="w-3 h-3 text-amber-400" />
-              Plataforma de Inscrição Privada &amp; Balcão
-            </span>
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700/60 flex items-center gap-1">
-              <Building2 className="w-3 h-3 text-sky-400" />
-              {activeInstitution.name}
-            </span>
-            {activeBranch && (
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-800/80 text-slate-400 border border-slate-700/40">
-                Polo: {activeBranch.name}
+        <div className="flex items-start gap-3.5">
+          <InstitutionLogoBadge institution={activeInstitution} size="lg" rounded="xl" />
+          <div>
+            <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center gap-1.5">
+                <Lock className="w-3 h-3 text-amber-400" />
+                Plataforma de Inscrição Privada &amp; Balcão
               </span>
-            )}
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700/60 flex items-center gap-1">
+                <Building2 className="w-3 h-3 text-sky-400" />
+                {activeInstitution.name}
+              </span>
+              {activeBranch && (
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-800/80 text-slate-400 border border-slate-700/40">
+                  Polo: {activeBranch.name}
+                </span>
+              )}
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white flex items-center gap-2.5">
+              <GraduationCap className="w-7 h-7 text-amber-400" />
+              Admissões &amp; Inscrições Privadas da Instituição
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-3xl">
+              Atendimento presencial no balcão da secretaria, gestão de links exclusivos institucionais, geração de QR Code de divulgação e matrícula imediata.
+            </p>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white flex items-center gap-2.5">
-            <GraduationCap className="w-7 h-7 text-amber-400" />
-            Admissões &amp; Inscrições Privadas da Instituição
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-3xl">
-            Atendimento presencial no balcão da secretaria, gestão de links exclusivos institucionais, geração de QR Code de divulgação e matrícula imediata.
-          </p>
         </div>
 
         {/* Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => navigate('inscricao_publica', { inst: resolveInstitutionSlug(activeInstitution) })}
-            className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-xs font-semibold text-sky-400 hover:text-sky-300 flex items-center gap-1.5 transition-all cursor-pointer shadow-sm hover:border-sky-500/40"
-            title="Aceder ao portal de inscrição pública online"
+            onClick={() => navigate('inscricao_publica', { inst: institutionSlug })}
+            className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-xs font-semibold text-emerald-400 hover:text-emerald-300 flex items-center gap-1.5 transition-all cursor-pointer shadow-sm hover:border-emerald-500/40"
+            title={`Aceder ao portal de inscrições de ${activeInstitution.name}`}
           >
-            <Globe className="w-3.5 h-3.5 text-sky-400" />
-            <span>Portal Público</span>
+            <Globe className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Inscrições</span>
             <ExternalLink className="w-3 h-3 text-slate-400" />
+          </button>
+
+          <button
+            onClick={() => navigate('vagas_publicas', { inst: institutionSlug })}
+            className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-xs font-semibold text-sky-400 hover:text-sky-300 flex items-center gap-1.5 transition-all cursor-pointer shadow-sm hover:border-sky-500/40"
+            title={`Aceder ao portal de vagas de ${activeInstitution.name}`}
+          >
+            <Briefcase className="w-3.5 h-3.5 text-sky-400" />
+            <span>Vagas</span>
+          </button>
+
+          <button
+            onClick={() => navigate('portal_pagamentos', { inst: institutionSlug })}
+            className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-xs font-semibold text-amber-400 hover:text-amber-300 flex items-center gap-1.5 transition-all cursor-pointer shadow-sm hover:border-amber-500/40"
+            title={`Aceder ao portal de pagamentos de ${activeInstitution.name}`}
+          >
+            <CreditCard className="w-3.5 h-3.5 text-amber-400" />
+            <span>Pagamentos</span>
           </button>
 
           <button
@@ -446,7 +475,7 @@ export const PrivateRegistrationView: React.FC = () => {
             className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-xs font-semibold text-slate-200 hover:text-white flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
           >
             <Users className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Gestão de Candidaturas</span>
+            <span>Candidaturas</span>
           </button>
         </div>
       </div>
@@ -947,11 +976,14 @@ export const PrivateRegistrationView: React.FC = () => {
       {activeTab === 'links' && (
         <div className="space-y-6">
           
-          <div className="max-w-3xl">
-            <h2 className="text-lg font-bold text-white">Central de Links Oficiais de Inscrição</h2>
-            <p className="text-xs text-slate-400 mt-1">
-              Cada instituição possui canais distintos de admissão. Partilhe o link público para campanhas abertas ou o link privado para parcerias e turmas com acesso restrito.
-            </p>
+          <div className="flex items-center gap-3.5 p-4 rounded-2xl bg-slate-900/90 border border-slate-800 max-w-4xl">
+            <InstitutionLogoBadge institution={activeInstitution} size="md" rounded="xl" />
+            <div>
+              <h2 className="text-lg font-bold text-white">Central de Links Oficiais — {activeInstitution.name}</h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Cada instituição possui canais independentes de inscrição, vagas de emprego e pagamentos com identidade visual própria (/i/{institutionSlug}).
+              </p>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -1064,6 +1096,86 @@ export const PrivateRegistrationView: React.FC = () => {
               </div>
             </div>
 
+            {/* Link 3: Portal de Vagas de Emprego */}
+            <div className="p-6 rounded-2xl bg-slate-900/80 border border-sky-500/30 space-y-4 relative overflow-hidden">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <InstitutionLogoBadge institution={activeInstitution} size="sm" rounded="xl" />
+                  <div>
+                    <h3 className="text-base font-bold text-white">3. Link do Portal de Vagas — {activeInstitution.name}</h3>
+                    <p className="text-[11px] text-sky-400 font-medium">Recrutamento e concursos oficiais da instituição</p>
+                  </div>
+                </div>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/10 text-sky-400 border border-sky-500/20 uppercase">
+                  Carreiras
+                </span>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-sky-300 break-all select-all">
+                {publicJobsUrl}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleCopyLink(publicJobsUrl, 'Portal de Vagas')}
+                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-md"
+                >
+                  {copiedLinkType === 'Portal de Vagas' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedLinkType === 'Portal de Vagas' ? 'Copiado!' : 'Copiar Link'}</span>
+                </button>
+                <a
+                  href={publicJobsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer border border-slate-700"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Abrir Portal de Vagas</span>
+                </a>
+              </div>
+            </div>
+
+            {/* Link 4: Portal de Pagamentos */}
+            <div className="p-6 rounded-2xl bg-slate-900/80 border border-emerald-500/30 space-y-4 relative overflow-hidden">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <InstitutionLogoBadge institution={activeInstitution} size="sm" rounded="xl" />
+                  <div>
+                    <h3 className="text-base font-bold text-white">4. Link de Pagamentos — {activeInstitution.name}</h3>
+                    <p className="text-[11px] text-emerald-400 font-medium">Submissão de talões e recibos oficiais</p>
+                  </div>
+                </div>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 uppercase">
+                  Tesouraria
+                </span>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-emerald-300 break-all select-all">
+                {publicPaymentPortalUrl}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleCopyLink(publicPaymentPortalUrl, 'Portal de Pagamentos')}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-md"
+                >
+                  {copiedLinkType === 'Portal de Pagamentos' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedLinkType === 'Portal de Pagamentos' ? 'Copiado!' : 'Copiar Link'}</span>
+                </button>
+                <a
+                  href={publicPaymentPortalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer border border-slate-700"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Abrir Pagamentos</span>
+                </a>
+              </div>
+            </div>
+
           </div>
 
           {/* Quick Domain Notice */}
@@ -1110,13 +1222,16 @@ export const PrivateRegistrationView: React.FC = () => {
             </div>
 
             {/* Institution Header */}
-            <div className="space-y-1">
-              <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-                {activeInstitution.name}
-              </h1>
-              <p className="text-xs text-slate-400">
-                {activeInstitution.address || 'Nacala-Porto, Nampula • Moçambique'}
-              </p>
+            <div className="space-y-3">
+              <InstitutionLogoBadge institution={activeInstitution} size="xl" rounded="2xl" className="mx-auto" />
+              <div className="space-y-1">
+                <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
+                  {activeInstitution.name}
+                </h1>
+                <p className="text-xs text-slate-400">
+                  {activeInstitution.address || 'Nacala-Porto, Nampula • Moçambique'} · /i/{institutionSlug}
+                </p>
+              </div>
             </div>
 
             {/* QR Code Container */}

@@ -34,6 +34,7 @@ import {
 import { PORTAL_BACKDROPS, resolveCourseCoverImage } from '../../assets/institutionalMedia';
 import confetti from 'canvas-confetti';
 import { RealQRCode } from '../../components/common/RealQRCode';
+import { InstitutionLogoBadge } from '../../components/common/InstitutionLogoBadge';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { soundManager } from '../../utils/audio';
@@ -149,7 +150,7 @@ export const PublicRegistrationView: React.FC = () => {
     setPublicPortalIdentity,
     themeMode
   } = useApp();
-  const { success: toastSuccess, error: toastError } = useToast();
+  const { success: toastSuccess, error: toastError, warning: toastWarning } = useToast();
   const [isPublishingFromPortal, setIsPublishingFromPortal] = useState(false);
 
   const isLight = themeMode === 'branco';
@@ -433,6 +434,7 @@ export const PublicRegistrationView: React.FC = () => {
         firebaseUser.email?.toLowerCase() === 'jafimpaulo8@gmail.com';
 
       let publishedOk = false;
+      let localOnly = false;
       let errMsg = '';
       const mozSlugs = new Set(['moztechwave', 'cftpm', 'cftpm-moztechwave', 'cftpm-nacala', 'inst-1', 'mtw-cf-0001']);
       const ceuSlugs = new Set(['ceu-azul-nacala', 'ceu-azul', 'centro-infantil-ceu-azul']);
@@ -444,6 +446,7 @@ export const PublicRegistrationView: React.FC = () => {
             currentInstitution: activeInstitution?.id === 'inst-1' ? activeInstitution : null
           });
           publishedOk = res.portalPublished;
+          if (res.localSyncedOnly) localOnly = true;
           errMsg = res.portalError || res.warnings[0] || '';
         } else if (ceuSlugs.has(targetSlug)) {
           const res = await bootstrapAndPublishCeuAzul(firebaseUser.uid, {
@@ -451,6 +454,7 @@ export const PublicRegistrationView: React.FC = () => {
             currentInstitution: activeInstitution?.id === 'ceu-azul-nacala' ? activeInstitution : null
           });
           publishedOk = res.portalPublished;
+          if (res.localSyncedOnly) localOnly = true;
           errMsg = res.portalError || '';
         } else {
           const instPool = [activeInstitution, ...allInstitutions].filter((i): i is Institution => Boolean(i?.id));
@@ -464,6 +468,7 @@ export const PublicRegistrationView: React.FC = () => {
           if (fallbackInstId) {
             const res = await syncAllCoursesToOnlinePortal(fallbackInstId);
             publishedOk = res.status === 'success';
+            if (res.localSyncedOnly) localOnly = true;
             errMsg = res.error || res.reason || '';
           }
         }
@@ -474,6 +479,7 @@ export const PublicRegistrationView: React.FC = () => {
             currentInstitution: activeInstitution?.id === 'inst-1' ? activeInstitution : null
           });
           publishedOk = res.portalPublished;
+          if (res.localSyncedOnly) localOnly = true;
           errMsg = res.portalError || res.warnings[0] || '';
         }
         if (activeInstitution?.id === 'ceu-azul-nacala' || isCeuDir || isSuper) {
@@ -482,11 +488,13 @@ export const PublicRegistrationView: React.FC = () => {
             currentInstitution: activeInstitution?.id === 'ceu-azul-nacala' ? activeInstitution : null
           });
           publishedOk = publishedOk || res.portalPublished;
+          if (res.localSyncedOnly) localOnly = true;
           if (!res.portalPublished && res.portalError && !errMsg) errMsg = res.portalError;
         }
         if (activeInstitution?.id && activeInstitution.id !== 'inst-1' && activeInstitution.id !== 'ceu-azul-nacala') {
           const res = await syncAllCoursesToOnlinePortal(activeInstitution.id);
           publishedOk = publishedOk || res.status === 'success';
+          if (res.localSyncedOnly) localOnly = true;
           if (res.status !== 'success' && (res.error || res.reason) && !errMsg) {
             errMsg = res.error || res.reason || '';
           }
@@ -506,7 +514,12 @@ export const PublicRegistrationView: React.FC = () => {
         }
       }
 
-      if (publishedOk) {
+      if (publishedOk && localOnly) {
+        toastWarning(
+          'Sincronizado Apenas no Catálogo Local',
+          'O curso e o portal ficaram disponíveis apenas no catálogo local; a escrita remota em publicInstitutions foi bloqueada.'
+        );
+      } else if (publishedOk) {
         toastSuccess('Portal Publicado', 'O portal e os cursos foram publicados em publicInstitutions.');
       } else if (errMsg) {
         toastError('Falha ao Publicar Portal', errMsg);
@@ -533,6 +546,7 @@ export const PublicRegistrationView: React.FC = () => {
         signedUser.email?.toLowerCase() === 'jafimpaulo8@gmail.com';
 
       let publishedOk = false;
+      let localOnly = false;
       let errMsg = '';
 
       if (isSuper || targetSlug === 'moztechwave') {
@@ -548,12 +562,14 @@ export const PublicRegistrationView: React.FC = () => {
           { force: false }
         );
         publishedOk = res.portalPublished;
+        if (res.localSyncedOnly) localOnly = true;
         errMsg = res.portalError || res.warnings[0] || '';
       }
 
       if (isCeuDir || (isSuper && (!targetSlug || targetSlug === 'ceu-azul-nacala'))) {
         const res = await bootstrapAndPublishCeuAzul(signedUser.uid, { force: true });
         publishedOk = publishedOk || res.portalPublished;
+        if (res.localSyncedOnly) localOnly = true;
         if (!res.portalPublished && res.portalError && !errMsg) errMsg = res.portalError;
       }
 
@@ -567,7 +583,12 @@ export const PublicRegistrationView: React.FC = () => {
         }
       }
 
-      if (publishedOk) {
+      if (publishedOk && localOnly) {
+        toastWarning(
+          'Sincronizado Apenas no Catálogo Local',
+          'Sessão autenticada, mas os dados ficaram apenas no catálogo local por restrição de escrita remota em publicInstitutions.'
+        );
+      } else if (publishedOk) {
         toastSuccess('Portal Publicado', 'Sessão autenticada e portal publicado com sucesso.');
       } else if (errMsg) {
         toastError('Publicação Pendente', errMsg);
@@ -821,6 +842,10 @@ export const PublicRegistrationView: React.FC = () => {
   const [lookedUpApplication, setLookedUpApplication] = useState<RegistrationApplication | null>(null);
   const [lookupAttempted, setLookupAttempted] = useState(false);
 
+  // Submission Mutex & Inline Step 5 Error Banner
+  const submittingRef = useRef(false);
+  const [submitErrorMsg, setSubmitErrorMsg] = useState<string | null>(null);
+
   const isOpen = effectiveConfig.isOpen !== false;
   const coursePrice = typeof selectedCourse?.price === 'number' ? selectedCourse.price : 0;
 
@@ -1013,10 +1038,10 @@ export const PublicRegistrationView: React.FC = () => {
     setPaymentReferenceSubmitted(true);
   };
 
-  // Submissão Oficial com Prevenção de Duplo Clique e Validação Estrita
+  // Submissão Oficial com Prevenção Síncrona de Duplo Clique e Validação Estrita
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting) return;
+    if (submittingRef.current || isSubmitting) return;
 
     if (!resolvedPublicInst) {
       toastError('Instituição inválida', 'Aceda através do endereço oficial da instituição.');
@@ -1030,8 +1055,10 @@ export const PublicRegistrationView: React.FC = () => {
       return;
     }
 
+    submittingRef.current = true;
     setStepErrors([]);
     setFieldErrors({});
+    setSubmitErrorMsg(null);
     setIsSubmitting(true);
     soundManager.playClick();
 
@@ -1060,13 +1087,38 @@ export const PublicRegistrationView: React.FC = () => {
         answer: (customAnswers[q.id] || '').trim()
       }));
 
-      const randomSeq = Math.floor(1000 + Math.random() * 9000);
-      const prefix = (resolvedPublicInst.code || 'CAND').replace(/[^a-zA-Z0-9]/g, '');
+      // 3. Revalidação estrita em publicInstitutions/{slug} antes de gerar recibo/submeter
+      const freshRes = await fetchPublishedPublicInstitutionStrict(resolvedPublicInst.slug);
+      if (freshRes.error) {
+        throw new Error(`Não foi possível validar o portal público no servidor: ${freshRes.error}`);
+      }
+      const freshInst = freshRes.institution;
+      if (!freshInst) {
+        throw new Error(
+          `O portal "/i/${resolvedPublicInst.slug}" ainda não está sincronizado em publicInstitutions/${resolvedPublicInst.slug}. A Secretaria deve clicar em "Publicar Cursos no Portal" antes de aceitar inscrições públicas.`
+        );
+      }
+      if (freshInst.onlineRegistrationConfig?.isOpen === false) {
+        throw new Error('As inscrições online desta instituição estão encerradas.');
+      }
+      const freshCourse = (freshInst.onlineRegistrationConfig?.coursesConfig || []).find(
+        c => c.courseId === selectedCourse!.courseId && c.active !== false
+      );
+      if (!freshCourse) {
+        throw new Error('O curso seleccionado já não está disponível para candidatura pública.');
+      }
+      if (isCourseSoldOut(freshCourse)) {
+        throw new Error(`As vagas para "${freshCourse.courseName}" esgotaram. Seleccione outro curso.`);
+      }
+
+      const rawPrefix = (resolvedPublicInst.code || 'CAND').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+      const prefix = rawPrefix || 'CAND';
       const year = effectiveConfig.academicYear?.match(/\d{4}/)?.[0] || String(new Date().getFullYear());
-      const applicationCode = `${prefix}-${year}-${randomSeq}`;
+      const randomTokenSuffix = Math.random().toString(36).substring(2, 8).toUpperCase().padEnd(6, 'X');
+      const applicationCode = `${prefix}-${year}-${randomTokenSuffix}`;
       const trackingToken = generateSecureInvitationToken();
-      const applicationId = `reg-${Date.now()}`;
-      const portalSlug = resolvedPublicInst.slug;
+      const applicationId = `reg-${Date.now()}-${randomTokenSuffix.toLowerCase()}`;
+      const portalSlug = freshInst.slug;
       const normalizedTxCode = paymentTxCode.trim().toUpperCase();
 
       // Construir payload apenas com campos visíveis/fornecidos (sem valores fictícios nem undefined)
@@ -1145,39 +1197,14 @@ export const PublicRegistrationView: React.FC = () => {
 
       const payloadByteSize = getUtf8Bytes(JSON.stringify(candidatePayload));
       if (payloadByteSize > 950_000) {
-        toastError(
-          'Candidatura demasiado pesada',
-          'O tamanho total dos anexos excede o limite técnico de envio. Comprima os PDFs ou remova anexos repetidos.'
-        );
-        setIsSubmitting(false);
+        const heavyMsg =
+          'O tamanho total dos anexos excede o limite técnico de envio. Comprima os PDFs ou remova anexos repetidos.';
+        setSubmitErrorMsg(heavyMsg);
+        toastError('Candidatura demasiado pesada', heavyMsg);
         return;
       }
 
-      // 3. Revalidação estrita em publicInstitutions/{slug} antes de persistir
-      const freshRes = await fetchPublishedPublicInstitutionStrict(resolvedPublicInst.slug);
-      if (freshRes.error) {
-        throw new Error(`Não foi possível validar o portal público no servidor: ${freshRes.error}`);
-      }
-      const freshInst = freshRes.institution || resolvedPublicInst;
-      if (!freshInst) {
-        throw new Error(
-          `O portal público "/i/${resolvedPublicInst.slug}" não está disponível para candidaturas neste momento.`
-        );
-      }
-      if (freshInst.onlineRegistrationConfig?.isOpen === false) {
-        throw new Error('As inscrições online desta instituição estão encerradas.');
-      }
-      const freshCourse = (freshInst.onlineRegistrationConfig?.coursesConfig || []).find(
-        c => c.courseId === selectedCourse!.courseId && c.active !== false
-      );
-      if (!freshCourse) {
-        throw new Error('O curso seleccionado já não está disponível para candidatura pública.');
-      }
-      if (isCourseSoldOut(freshCourse)) {
-        throw new Error(`As vagas para "${freshCourse.courseName}" esgotaram. Seleccione outro curso.`);
-      }
-
-      // 4. Persistência atómica: prefere Cloud Function transaccional e usa writeBatch atómico com dedup SHA-256 quando não publicada
+      // 4. Persistência atómica: prefere Cloud Function transaccional e usa writeBatch atómico com dedup SHA-256 quando indisponível
       let finalAppId = applicationId;
       let finalCode = applicationCode;
       let finalTrackingToken = trackingToken;
@@ -1198,13 +1225,20 @@ export const PublicRegistrationView: React.FC = () => {
       } catch (callableErr: any) {
         const rawCode = String(callableErr?.code || '').toLowerCase();
         const rawMsg = String(callableErr?.message || '').toLowerCase();
+        const isTransportOrIamFallback =
+          /not-found|not found|404|failed to fetch|network|cors|unimplemented|unavailable|internal|deadline-exceeded/.test(
+            `${rawCode} ${rawMsg}`
+          ) ||
+          (rawCode.includes('permission-denied') &&
+            !/campo administrativo|slug.*não corresponde|vagas.*esgotad|encerrad|já existe|duplicad/.test(rawMsg));
+
         const isDomainRejection =
+          !isTransportOrIamFallback &&
           (rawCode.includes('already-exists') ||
             rawCode.includes('failed-precondition') ||
             rawCode.includes('invalid-argument') ||
             rawCode.includes('permission-denied') ||
-            /já existe|duplicad|esgotad|encerrad|obrigat|inválid|curso|portal/.test(rawMsg)) &&
-          !/not-found|not found|404|failed to fetch|network|cors|unimplemented/.test(rawMsg);
+            /já existe|duplicad|esgotad|encerrad|obrigat|inválid|curso|portal/.test(rawMsg));
 
         if (isDomainRejection) {
           throw new Error(callableErr?.message || 'A candidatura foi recusada pelo servidor.');
@@ -1299,11 +1333,12 @@ export const PublicRegistrationView: React.FC = () => {
       soundManager.playSuccess();
     } catch (err: any) {
       console.error('Erro na submissão de candidatura:', err);
-      toastError(
-        'Não foi possível submeter a candidatura',
-        err?.message || 'Verifique os campos obrigatórios configurados pela instituição e tente novamente.'
-      );
+      const msg =
+        err?.message || 'Verifique os campos obrigatórios configurados pela instituição e tente novamente.';
+      setSubmitErrorMsg(msg);
+      toastError('Não foi possível submeter a candidatura', msg);
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -1518,17 +1553,20 @@ export const PublicRegistrationView: React.FC = () => {
                     <div className="space-y-4">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-start gap-3 min-w-0">
-                          <div
-                            className={`w-12 h-12 rounded-2xl border flex items-center justify-center shrink-0 overflow-hidden ${
-                              isLight ? 'bg-emerald-50 border-emerald-200' : 'bg-emerald-500/15 border-emerald-500/30'
-                            }`}
-                          >
-                            {inst.logoUrl ? (
-                              <img src={inst.logoUrl} alt={inst.name} className="w-full h-full object-cover" />
-                            ) : (
-                              <Building2 className={`w-6 h-6 ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`} />
-                            )}
-                          </div>
+                          <InstitutionLogoBadge
+                            institution={{
+                              id: inst.institutionId,
+                              name: inst.name,
+                              sigla: inst.sigla,
+                              logoUrl: inst.logoUrl,
+                              emblemUrl: inst.emblemUrl,
+                              institutionalColors: inst.primaryColor
+                                ? { primary: inst.primaryColor, accent: inst.accentColor }
+                                : undefined
+                            }}
+                            size="lg"
+                            rounded="2xl"
+                          />
                           <div className="min-w-0">
                             <h3 className={`font-bold text-sm sm:text-base line-clamp-2 ${isLight ? 'text-slate-900' : 'text-white'}`}>
                               {inst.name}
@@ -1655,7 +1693,7 @@ export const PublicRegistrationView: React.FC = () => {
                         }}
                         className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
                       >
-                        <span>Aceder ao Portal de Inscrições (/i/{inst.slug})</span>
+                        <span>Inscrições (/i/{inst.slug})</span>
                         <ArrowRight className="w-4 h-4 shrink-0" />
                       </button>
                       <button
@@ -1664,14 +1702,29 @@ export const PublicRegistrationView: React.FC = () => {
                           soundManager.playClick();
                           navigate('vagas_publicas', { inst: inst.slug });
                         }}
-                        className={`py-2.5 px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                        className={`py-2.5 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                           isLight
                             ? 'border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100'
                             : 'border-sky-500/30 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20'
                         }`}
                       >
+                        <Briefcase className="w-3.5 h-3.5 shrink-0" />
                         <span>Vagas</span>
-                        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundManager.playClick();
+                          navigate('portal_pagamentos', { inst: inst.slug });
+                        }}
+                        className={`py-2.5 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                          isLight
+                            ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                            : 'border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                        }`}
+                      >
+                        <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                        <span>Pagamentos</span>
                       </button>
                     </div>
                   </div>
@@ -1836,19 +1889,22 @@ export const PublicRegistrationView: React.FC = () => {
           isLight ? 'border-slate-200 bg-white/95' : 'border-slate-800/80 bg-slate-900/90'
         }`}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 min-h-16 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-3 min-w-0">
-            <div
-              className={`w-10 h-10 rounded-xl border flex items-center justify-center font-bold overflow-hidden shrink-0 ${
-                isLight ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-emerald-500/20 border-emerald-500/30 text-emerald-400'
-              }`}
-            >
-              {resolvedPublicInst.logoUrl ? (
-                <img src={resolvedPublicInst.logoUrl} alt={resolvedPublicInst.name} className="w-full h-full object-cover" />
-              ) : (
-                <School className="w-5 h-5" />
-              )}
-            </div>
+            <InstitutionLogoBadge
+              institution={{
+                id: resolvedPublicInst.institutionId,
+                name: resolvedPublicInst.name,
+                sigla: resolvedPublicInst.sigla,
+                logoUrl: resolvedPublicInst.logoUrl,
+                emblemUrl: resolvedPublicInst.emblemUrl,
+                institutionalColors: resolvedPublicInst.primaryColor
+                  ? { primary: resolvedPublicInst.primaryColor, accent: resolvedPublicInst.accentColor }
+                  : undefined
+              }}
+              size="md"
+              rounded="xl"
+            />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1
@@ -1925,7 +1981,23 @@ export const PublicRegistrationView: React.FC = () => {
               title="Abrir o Portal de Vagas de Emprego desta instituição"
             >
               <Briefcase className="w-3.5 h-3.5" />
-              <span>Portal de Vagas</span>
+              <span>Vagas</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                navigate('portal_pagamentos', { inst: resolvedPublicInst.slug });
+                soundManager.playClick();
+              }}
+              className={`px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border ${
+                isLight
+                  ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                  : 'border-amber-500/30 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+              }`}
+              title="Abrir o Portal Oficial de Pagamentos desta instituição"
+            >
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>Pagamentos</span>
             </button>
           </div>
         </div>
@@ -1998,23 +2070,30 @@ export const PublicRegistrationView: React.FC = () => {
               </div>
             </div>
 
-            {resolvedPublicInst.logoUrl && (
-              <div className="hidden sm:flex items-center gap-3 p-3.5 rounded-2xl bg-white/95 text-slate-900 border border-white/40 shadow-lg shrink-0 max-w-xs">
-                <img
-                  src={resolvedPublicInst.logoUrl}
-                  alt={resolvedPublicInst.name}
-                  className="w-12 h-12 rounded-xl object-cover shrink-0 border border-slate-200"
-                />
-                <div className="min-w-0">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">
-                    Secretaria Académica
-                  </span>
-                  <span className="text-xs font-bold text-slate-900 block truncate">
-                    {resolvedPublicInst.name}
-                  </span>
-                </div>
+            <div className="hidden sm:flex items-center gap-3 p-3.5 rounded-2xl bg-white/95 text-slate-900 border border-white/40 shadow-lg shrink-0 max-w-xs">
+              <InstitutionLogoBadge
+                institution={{
+                  id: resolvedPublicInst.institutionId,
+                  name: resolvedPublicInst.name,
+                  sigla: resolvedPublicInst.sigla,
+                  logoUrl: resolvedPublicInst.logoUrl,
+                  emblemUrl: resolvedPublicInst.emblemUrl,
+                  institutionalColors: resolvedPublicInst.primaryColor
+                    ? { primary: resolvedPublicInst.primaryColor, accent: resolvedPublicInst.accentColor }
+                    : undefined
+                }}
+                size="md"
+                rounded="xl"
+              />
+              <div className="min-w-0">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">
+                  Secretaria Académica · /i/{resolvedPublicInst.slug}
+                </span>
+                <span className="text-xs font-bold text-slate-900 block truncate">
+                  {resolvedPublicInst.name}
+                </span>
               </div>
-            )}
+            </div>
           </div>
         </section>
 
@@ -3255,7 +3334,7 @@ export const PublicRegistrationView: React.FC = () => {
                     </div>
                   )}
 
-                  <div className={`flex items-center justify-between pt-4 border-t ${dividerBorderClass}`}>
+                  <div className={`flex flex-wrap items-center justify-between gap-3 pt-4 border-t ${dividerBorderClass}`}>
                     <button
                       type="button"
                       onClick={() => {
@@ -3425,6 +3504,95 @@ export const PublicRegistrationView: React.FC = () => {
                     )}
                   </div>
 
+                  {/* Pré-visualização e Conferência Final antes de Submeter */}
+                  <div
+                    id="review-summary-card"
+                    className={`p-4 sm:p-5 rounded-2xl border space-y-3 ${
+                      isLight ? 'bg-slate-50 border-slate-200' : 'bg-slate-950/90 border-slate-800'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5 border-slate-200 dark:border-slate-800">
+                      <h4 className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${headingTextClass}`}>
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                        Resumo da Candidatura antes de Submeter
+                      </h4>
+                      <span className={`text-[11px] font-medium ${mutedTextClass}`}>
+                        Verifique os dados antes da confirmação final
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div className={`p-3 rounded-xl border ${isLight ? 'bg-white border-slate-200' : 'bg-slate-900 border-slate-800'}`}>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className={`text-[10px] font-bold uppercase ${mutedTextClass}`}>1. Curso &amp; Horário</span>
+                          <button
+                            type="button"
+                            onClick={() => setCurrentStep(1)}
+                            className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                          >
+                            Editar
+                          </button>
+                        </div>
+                        <p className={`font-bold truncate ${headingTextClass}`}>{selectedCourse?.courseName || '—'}</p>
+                        <p className={`text-[11px] mt-0.5 ${mutedTextClass}`}>
+                          Regime: {regime} • Turno: {shift}
+                        </p>
+                      </div>
+
+                      <div className={`p-3 rounded-xl border ${isLight ? 'bg-white border-slate-200' : 'bg-slate-900 border-slate-800'}`}>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className={`text-[10px] font-bold uppercase ${mutedTextClass}`}>2. Candidato &amp; Contacto</span>
+                          <button
+                            type="button"
+                            onClick={() => setCurrentStep(2)}
+                            className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                          >
+                            Editar
+                          </button>
+                        </div>
+                        <p className={`font-bold truncate ${headingTextClass}`}>{fullName.trim() || '—'}</p>
+                        <p className={`text-[11px] mt-0.5 truncate ${mutedTextClass}`}>
+                          {documentNumber.trim() ? `${documentType}: ${documentNumber.trim()} • ` : ''}
+                          {phone.trim() || guardianPhone.trim() || email.trim() || 'Sem contacto'}
+                        </p>
+                      </div>
+
+                      <div className={`p-3 rounded-xl border ${isLight ? 'bg-white border-slate-200' : 'bg-slate-900 border-slate-800'}`}>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className={`text-[10px] font-bold uppercase ${mutedTextClass}`}>3. Questionário</span>
+                          <button
+                            type="button"
+                            onClick={() => setCurrentStep(3)}
+                            className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                          >
+                            Editar
+                          </button>
+                        </div>
+                        <p className={`text-[11px] font-semibold ${headingTextClass}`}>
+                          {visibleQuestions.length === 0
+                            ? 'Sem perguntas adicionais exigidas'
+                            : `${visibleQuestions.filter((q) => (customAnswers[q.id] || '').trim()).length} de ${visibleQuestions.length} pergunta(s) respondida(s)`}
+                        </p>
+                      </div>
+
+                      <div className={`p-3 rounded-xl border ${isLight ? 'bg-white border-slate-200' : 'bg-slate-900 border-slate-800'}`}>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className={`text-[10px] font-bold uppercase ${mutedTextClass}`}>4. Documentos &amp; Taxa</span>
+                          <button
+                            type="button"
+                            onClick={() => setCurrentStep(4)}
+                            className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                          >
+                            Editar
+                          </button>
+                        </div>
+                        <p className={`text-[11px] font-semibold ${headingTextClass}`}>
+                          {Object.keys(uploadedDocs).length} anexo(s) • {paymentMethod} ({coursePrice > 0 ? `${coursePrice.toLocaleString()} MT` : 'Gratuito'})
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
                   {/* Regulamento e Privacidade */}
                   <div className={`p-4 rounded-2xl border space-y-3 ${subPanelClass}`}>
                     <label className="flex items-start gap-2.5 cursor-pointer">
@@ -3468,12 +3636,38 @@ export const PublicRegistrationView: React.FC = () => {
                     </label>
                   </div>
 
-                  <div className={`flex items-center justify-between pt-4 border-t ${dividerBorderClass}`}>
+                  {submitErrorMsg && (
+                    <div
+                      role="alert"
+                      className={`p-4 rounded-2xl border flex items-start justify-between gap-3 text-xs ${
+                        isLight ? 'bg-rose-50 border-rose-300 text-rose-800' : 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <p className="font-bold">Erro ao submeter candidatura</p>
+                          <p className="mt-0.5 leading-relaxed">{submitErrorMsg}</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSubmitErrorMsg(null)}
+                        aria-label="Fechar aviso"
+                        className="text-rose-500 hover:text-rose-400 shrink-0 cursor-pointer"
+                      >
+                        <XCircle className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+
+                  <div className={`flex flex-wrap items-center justify-between gap-3 pt-4 border-t ${dividerBorderClass}`}>
                     <button
                       type="button"
                       disabled={isSubmitting}
                       onClick={() => {
                         setStepErrors([]);
+                        setSubmitErrorMsg(null);
                         setCurrentStep(4);
                       }}
                       className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
@@ -3487,7 +3681,7 @@ export const PublicRegistrationView: React.FC = () => {
                     <button
                       type="submit"
                       disabled={isSubmitting}
-                      className="px-8 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-2 cursor-pointer transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="px-6 sm:px-8 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-2 cursor-pointer transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {isSubmitting ? (
                         <>

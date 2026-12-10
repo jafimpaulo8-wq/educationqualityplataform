@@ -36,14 +36,19 @@ import {
   Copy,
   Check,
   Loader2,
-  RefreshCw
+  RefreshCw,
+  Briefcase,
+  CreditCard
 } from 'lucide-react';
 import {
   extractPublishedPublicCourses,
   fetchPublishedPublicInstitutionStrict,
+  getPublicJobsUrl,
+  getPublicPaymentPortalUrl,
   getPublicRegistrationUrl,
   resolveInstitutionSlug
 } from '../../services/publicInstitutionService';
+import { InstitutionLogoBadge } from '../../components/common/InstitutionLogoBadge';
 import { seedMoztechwaveCoursesAndVacancies } from '../../services/moztechwaveBootstrap';
 import { bootstrapAndPublishCeuAzul } from '../../services/ceuAzulBootstrap';
 import { MOZTECHWAVE_ONLINE_COURSES } from '../../data/moztechwaveSeedData';
@@ -241,10 +246,17 @@ export const CoursesManagementView: React.FC = () => {
       await refreshInstitutionCourses(activeInstitution.id);
       if (result.portalPublished) {
         setActiveInstitution(result.institution);
-        success(
-          'Catálogo Moztechwave Publicado',
-          `15 cursos oficiais publicados em /i/${portalSlug} e ${result.vacanciesSeeded} vaga(s) em /i/${portalSlug}/vagas.`
-        );
+        if (result.localSyncedOnly) {
+          info(
+            'Publicado Apenas no Catálogo Local',
+            `Os cursos da Moztechwave ficaram disponíveis apenas no catálogo local; o servidor Firestore bloqueou a escrita remota em /publicInstitutions/${portalSlug}.`
+          );
+        } else {
+          success(
+            'Catálogo Moztechwave Publicado',
+            `15 cursos oficiais publicados em /i/${portalSlug} e ${result.vacanciesSeeded} vaga(s) em /i/${portalSlug}/vagas.`
+          );
+        }
       } else {
         toastError(
           'Publicação Incompleta',
@@ -264,10 +276,17 @@ export const CoursesManagementView: React.FC = () => {
     try {
       const res = await syncAllCoursesToOnlinePortal(activeInstitution.id);
       if (res.status === 'success') {
-        success(
-          'Cursos Publicados no Portal',
-          `Todos os cursos activos da ${activeInstitution.name} foram sincronizados para /i/${portalSlug}.`
-        );
+        if (res.localSyncedOnly) {
+          info(
+            'Publicado no Catálogo Local',
+            `Os cursos ficaram disponíveis nesta sessão, mas o servidor Firestore bloqueou a escrita remota em publicInstitutions/${portalSlug}. Verifique as permissões do utilizador.`
+          );
+        } else {
+          success(
+            'Cursos Publicados no Portal',
+            `Todos os cursos activos da ${activeInstitution.name} foram sincronizados para /i/${portalSlug}.`
+          );
+        }
       } else if (res.status === 'skipped_no_auth') {
         info('Sessão Necessária', res.reason || 'Autentique-se para publicar os cursos no portal público.');
       } else {
@@ -421,34 +440,37 @@ export const CoursesManagementView: React.FC = () => {
   };
 
   return (
-    <div id="view-courses-management" className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+    <div id="view-courses-management" className="p-3 sm:p-6 lg:p-8 w-full max-w-[1600px] mx-auto space-y-6 min-w-0">
       
       {/* Header & Global Stats */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Gestão Geral de Cursos</h1>
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
-              · {courses.length} registado(s)
-            </span>
+      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 min-w-0">
+        <div className="flex items-start gap-3.5 min-w-0 flex-1">
+          <InstitutionLogoBadge institution={activeInstitution} size="lg" rounded="xl" className="shrink-0" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Gestão Geral de Cursos</h1>
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                · {courses.length} registado(s)
+              </span>
+            </div>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+              Oferta formativa, definição de vagas e matriz curricular da{' '}
+              <strong className="text-slate-700 dark:text-slate-200">{activeInstitution.name}</strong>.
+            </p>
           </div>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Oferta formativa, definição de vagas e matriz curricular da{' '}
-            <strong className="text-slate-700 dark:text-slate-200">{activeInstitution.name}</strong>.
-          </p>
         </div>
 
-        <div className="flex items-center flex-wrap gap-2.5">
-          <div className="inline-flex items-center rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/40 overflow-hidden shadow-2xs">
+        <div className="flex items-center flex-wrap gap-2 min-w-0">
+          <div className="inline-flex items-center rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/40 overflow-hidden shadow-2xs max-w-full">
             <a
               href={`/i/${portalSlug}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition"
-              title="Abrir Portal de Inscrições Público desta Instituição"
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition min-w-0"
+              title={`Abrir Portal de Inscrições Público de ${activeInstitution.name}`}
             >
-              <ExternalLink className="h-3.5 w-3.5" />
-              <span>Portal (/i/{portalSlug})</span>
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate max-w-[180px] sm:max-w-none">Inscrições (/i/{portalSlug})</span>
             </a>
             <button
               type="button"
@@ -466,6 +488,28 @@ export const CoursesManagementView: React.FC = () => {
               {copiedPortalLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
             </button>
           </div>
+
+          <a
+            href={getPublicJobsUrl(activeInstitution)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1.5 rounded-xl border border-sky-200 dark:border-sky-800/70 bg-sky-50 dark:bg-sky-950/40 px-3 py-2 text-xs font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/40 transition shadow-2xs"
+            title={`Abrir Portal de Vagas Público de ${activeInstitution.name}`}
+          >
+            <Briefcase className="h-3.5 w-3.5" />
+            <span>Vagas</span>
+          </a>
+
+          <a
+            href={getPublicPaymentPortalUrl(activeInstitution)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1.5 rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition shadow-2xs"
+            title={`Abrir Portal de Pagamentos de ${activeInstitution.name}`}
+          >
+            <CreditCard className="h-3.5 w-3.5" />
+            <span>Pagamentos</span>
+          </a>
 
           <button
             type="button"
@@ -976,7 +1020,14 @@ export const CoursesManagementView: React.FC = () => {
             if (courseToEdit) {
               const syncRes = await updateCourse(courseToEdit.id, courseData);
               if (syncRes.status === 'success') {
-                success('Curso Atualizado', `O curso "${courseData.name}" foi atualizado e sincronizado com sucesso.`);
+                if (syncRes.localSyncedOnly) {
+                  info(
+                    'Actualizado Apenas no Catálogo Local',
+                    `O curso "${courseData.name}" foi guardado em courses, mas ficou apenas no catálogo local (falha na escrita remota em publicInstitutions).`
+                  );
+                } else {
+                  success('Curso Atualizado', `O curso "${courseData.name}" foi atualizado e sincronizado com sucesso.`);
+                }
               } else if (syncRes.status === 'skipped_no_auth') {
                 info('Sincronização Pública Ignorada', syncRes.reason || 'Sessão não autenticada para sincronizar o portal público.');
               } else {

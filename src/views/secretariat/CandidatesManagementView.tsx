@@ -712,10 +712,17 @@ export const CandidatesManagementView: React.FC = () => {
     const syncRes = await updateOnlineRegistrationConfig(updatedConfig);
     if (syncRes.status === 'success') {
       const targetSlug = syncRes.slug || resolveInstitutionSlug(activeInstitution);
-      success(
-        'Portal Público Publicado!',
-        `As configurações e cursos da ${activeInstitution.name} foram sincronizados com /i/${targetSlug}.`
-      );
+      if (syncRes.localSyncedOnly) {
+        info(
+          'Sincronizado Apenas no Catálogo Local',
+          `As configurações e cursos da ${activeInstitution.name} ficaram apenas no catálogo local; o servidor Firestore bloqueou a escrita remota em publicInstitutions/${targetSlug}.`
+        );
+      } else {
+        success(
+          'Portal Público Publicado!',
+          `As configurações e cursos da ${activeInstitution.name} foram sincronizados com /i/${targetSlug}.`
+        );
+      }
     } else if (syncRes.status === 'skipped_no_auth') {
       info(
         'Sincronização Pública Ignorada',
@@ -826,22 +833,22 @@ export const CandidatesManagementView: React.FC = () => {
   };
 
   return (
-    <div id="candidates-management-root" className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+    <div id="candidates-management-root" className="p-3 sm:p-6 lg:p-8 w-full max-w-[1600px] mx-auto space-y-6 min-w-0">
       {/* Top Header & Context Badges */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800/80 pb-5">
-        <div>
-          <div className="flex items-center gap-2 mb-1.5">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-slate-800/80 pb-5 min-w-0">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2 mb-1.5">
             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-              Secretaria Acadêmica & Admissões
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+              Secretaria Acadêmica &amp; Admissões
             </span>
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700/60">
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700/60 truncate max-w-full">
               {activeInstitution.name}
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white flex items-center gap-2.5">
-            <UserCheck className="w-7 h-7 text-emerald-400" />
-            Gestão de Candidatos & Inscrições Online
+          <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-white flex items-center gap-2.5">
+            <UserCheck className="w-6 h-6 sm:w-7 sm:h-7 text-emerald-400 shrink-0" />
+            <span>Gestão de Candidatos &amp; Inscrições Online</span>
           </h1>
           <p className="text-sm text-slate-400 mt-1 max-w-2xl">
             Análise de candidaturas, conferência documental, aprovação com parecer da secretaria e conversão automatizada em aluno oficial.
@@ -1055,12 +1062,12 @@ export const CandidatesManagementView: React.FC = () => {
             </div>
 
             {/* Filter Selects */}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
               {/* Status Select */}
               <select
                 value={selectedStatusFilter}
                 onChange={e => setSelectedStatusFilter(e.target.value)}
-                className="px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-300 focus:outline-none focus:border-emerald-500/60 cursor-pointer"
+                className="max-w-full min-w-0 px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-300 focus:outline-none focus:border-emerald-500/60 cursor-pointer"
               >
                 <option value="todos">Todas (Todos os Estados)</option>
                 <option value="Pendente">Submetida (Pendente)</option>
@@ -1077,7 +1084,7 @@ export const CandidatesManagementView: React.FC = () => {
               <select
                 value={selectedCourseFilter}
                 onChange={e => setSelectedCourseFilter(e.target.value)}
-                className="px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-300 focus:outline-none focus:border-emerald-500/60 cursor-pointer max-w-[200px] truncate"
+                className="max-w-full min-w-0 px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-300 focus:outline-none focus:border-emerald-500/60 cursor-pointer sm:max-w-[200px] truncate"
               >
                 <option value="todos">Todos os Cursos</option>
                 {courses.map(c => (
@@ -1089,7 +1096,7 @@ export const CandidatesManagementView: React.FC = () => {
               <select
                 value={selectedPaymentFilter}
                 onChange={e => setSelectedPaymentFilter(e.target.value)}
-                className="px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-300 focus:outline-none focus:border-emerald-500/60 cursor-pointer"
+                className="max-w-full min-w-0 px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-300 focus:outline-none focus:border-emerald-500/60 cursor-pointer"
               >
                 <option value="todos">Pagamento (Todos)</option>
                 <option value="Pago">Pago</option>
@@ -1115,9 +1122,119 @@ export const CandidatesManagementView: React.FC = () => {
             </div>
           </div>
 
-          {/* Candidates List Table */}
-          <div className="rounded-2xl bg-slate-900/80 border border-slate-800/80 overflow-hidden shadow-xl">
-            <div className="overflow-x-auto">
+          {/* Candidates List: Mobile Cards (<768px) + Desktop Table (>=768px) */}
+          <div className="rounded-2xl bg-slate-900/80 border border-slate-800/80 overflow-hidden shadow-xl min-w-0">
+            {/* Mobile Responsive Card View */}
+            <div className="md:hidden divide-y divide-slate-800/70">
+              {filteredCandidates.length === 0 ? (
+                <div className="p-4">
+                  <EmptyState
+                    title="Nenhum candidato encontrado"
+                    description="Não existem candidaturas que correspondam aos filtros aplicados."
+                    actionLabel="Inscrever Candidato (Balcão)"
+                    onAction={() => setIsAddCandidateModalOpen(true)}
+                    resetLabel="Limpar Filtros"
+                    onReset={() => {
+                      setSelectedStatusFilter('todos');
+                      setSelectedCourseFilter('todos');
+                      setSelectedPaymentFilter('todos');
+                      setSearchQuery('');
+                    }}
+                  />
+                </div>
+              ) : (
+                filteredCandidates.map((candidate) => {
+                  const docsCount = candidate.documents?.length || 0;
+                  const verifiedDocsCount = candidate.documents?.filter((d) => d.verified).length || 0;
+                  const statusLabel = candidate.status === 'submetida' ? 'Submetida' : candidate.status;
+                  return (
+                    <div
+                      key={candidate.id}
+                      onClick={() => handleOpenDetail(candidate)}
+                      className="p-4 space-y-3 hover:bg-slate-800/40 transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {candidate.photoUrl ? (
+                            <img
+                              src={candidate.photoUrl}
+                              alt={candidate.fullName}
+                              className="w-10 h-10 rounded-full object-cover border border-slate-700/80 shrink-0"
+                              referrerPolicy="no-referrer"
+                            />
+                          ) : (
+                            <div className="w-10 h-10 rounded-full bg-slate-800 border border-slate-700/80 shrink-0 flex items-center justify-center text-slate-400">
+                              <User className="w-5 h-5" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="font-semibold text-sm text-white truncate">{candidate.fullName}</p>
+                            <p className="text-[11px] font-mono text-emerald-400/90 truncate">{candidate.code}</p>
+                          </div>
+                        </div>
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-200 border border-slate-700 shrink-0">
+                          {statusLabel}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-[11px] bg-slate-950/70 border border-slate-800/80 rounded-xl p-2.5">
+                        <div className="min-w-0">
+                          <span className="text-slate-500 block">Curso</span>
+                          <span className="text-slate-200 font-medium truncate block">{candidate.courseName}</span>
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-slate-500 block">Documentos &amp; Taxa</span>
+                          <span className="text-slate-200 font-medium truncate block">
+                            {verifiedDocsCount}/{docsCount} docs · {candidate.paymentStatus === 'Pago' ? `${(candidate.paymentAmount ?? 0).toLocaleString()} MT` : 'Pendente'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
+                        <span className="text-[10px] text-slate-500 truncate">{formatDateValue(candidate.createdAt)}</span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <button
+                            onClick={() => setViewingCandidateDetails(candidate)}
+                            className="p-1.5 rounded-lg bg-slate-800 text-sky-400 border border-slate-700/60"
+                            title="Visualizar Ficha Completa"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleOpenDetail(candidate)}
+                            className="p-1.5 rounded-lg bg-slate-800 text-emerald-400 border border-slate-700/60"
+                            title="Analisar Documentos & Parecer"
+                          >
+                            <FileText className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleOpenEditCandidate(candidate)}
+                            className="p-1.5 rounded-lg bg-slate-800 text-amber-400 border border-slate-700/60"
+                            title="Editar Candidatura"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                          {candidate.status === 'Aprovada' && (
+                            <button
+                              onClick={() => {
+                                handleOpenDetail(candidate);
+                                setShowConvertModal(true);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold flex items-center gap-1"
+                            >
+                              <GraduationCap className="w-3.5 h-3.5" />
+                              Matricular
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-800 bg-slate-950/70 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">

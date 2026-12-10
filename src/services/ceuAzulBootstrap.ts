@@ -24,6 +24,7 @@ export interface CeuAzulBootstrapResult {
   institution: Institution;
   coursesSeeded: number;
   portalPublished: boolean;
+  localSyncedOnly?: boolean;
   portalError?: string;
 }
 
@@ -286,6 +287,7 @@ export async function bootstrapAndPublishCeuAzul(
     // 5. Publicação automática no Portal Público (/publicInstitutions/ceu-azul-nacala + _index)
     let portalPublished = false;
     let portalError: string | undefined;
+    let localSyncedOnly = false;
     const targetSlug = effectiveInst.slug || CEU_AZUL_PORTAL_SLUG;
     const shouldPublishPortal = force || effectiveInst.publicPortalPublished !== false;
 
@@ -318,6 +320,7 @@ export async function bootstrapAndPublishCeuAzul(
         const syncRes = await syncPublicInstitutionMetadata(effectiveInst);
         if (syncRes.status === 'success') {
           portalPublished = true;
+          localSyncedOnly = Boolean(syncRes.localSyncedOnly);
         } else {
           portalError = syncRes.error || syncRes.reason || 'Não foi possível publicar o portal da Céu Azul.';
           console.warn('[CeuAzulBootstrap] Aviso na publicação pública:', portalError);
@@ -331,6 +334,7 @@ export async function bootstrapAndPublishCeuAzul(
       institution: effectiveInst,
       coursesSeeded,
       portalPublished,
+      ...(localSyncedOnly ? { localSyncedOnly: true } : {}),
       portalError
     };
   } catch (err: any) {

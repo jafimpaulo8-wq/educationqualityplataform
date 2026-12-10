@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
+import Module, { createRequire } from 'node:module';
 
 import { INITIAL_INSTITUTIONS, COURSES_DATA } from '../../src/data/mockData';
 import { CEU_AZUL_INSTITUTION } from '../../src/data/ceuAzulData';
@@ -27,8 +27,48 @@ import {
 import { Course, Institution } from '../../src/types';
 
 const require = createRequire(import.meta.url);
+function loadCompiledFunctions() {
+  const target = path.resolve(process.cwd(), 'firebase/functions/lib/index.js');
+  try {
+    return require(target);
+  } catch (err: any) {
+    if (err?.code !== 'MODULE_NOT_FOUND') throw err;
+    const origLoad = (Module as any)._load;
+    (Module as any)._load = function (request: string) {
+      if (request === 'firebase-admin/app') {
+        return { getApps: () => [{}], getApp: () => ({}), initializeApp: () => ({}) };
+      }
+      if (request === 'firebase-admin/auth') {
+        return { getAuth: () => ({ setCustomUserClaims: async () => undefined }) };
+      }
+      if (request === 'firebase-admin/firestore') {
+        return { getFirestore: () => ({}), FieldValue: { serverTimestamp: () => 'SERVER_TIMESTAMP' } };
+      }
+      if (request === 'firebase-functions/v2/https') {
+        class HttpsError extends Error {
+          code: string;
+          constructor(code: string, message: string) {
+            super(message);
+            this.code = code;
+          }
+        }
+        return { onCall: (fn: any) => fn, HttpsError };
+      }
+      if (request === 'firebase-functions/v2/firestore') {
+        return { onDocumentCreated: (_path: string, fn: any) => fn };
+      }
+      return origLoad.apply(this, arguments);
+    };
+    try {
+      return require(target);
+    } finally {
+      (Module as any)._load = origLoad;
+    }
+  }
+}
+
 const serverValidation = require(path.resolve(process.cwd(), 'firebase/functions/lib/src/validation.js'));
-const compiledFunctions = require(path.resolve(process.cwd(), 'firebase/functions/lib/index.js'));
+const compiledFunctions = loadCompiledFunctions();
 
 class LocalMoztechwaveFirestoreMock {
   publicDocs = new Map<string, Record<string, any>>();

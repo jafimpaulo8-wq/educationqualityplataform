@@ -5,6 +5,7 @@
  */
 
 import { Institution, Student, UserProfile } from '../types';
+import { OFFICIAL_INSTITUTION_LOGOS } from '../assets/institutionLogos';
 
 export const CEU_AZUL_INSTITUTION_ID = 'ceu-azul-nacala';
 
@@ -27,9 +28,19 @@ export const CEU_AZUL_INSTITUTION: Institution & {
   accessCode: 'CEU-AZUL-001',
   nome: 'Centro Infantil Céu Azul',
   name: 'Centro Infantil Céu Azul',
+  shortName: 'CICA',
+  sigla: 'CICA',
   nomeCompleto: 'Centro Infantil Céu Azul — Delegação de Nacala-Porto',
   tipo: 'Centro de Educação Infantil',
   type: 'centro_infantil',
+  logoUrl: OFFICIAL_INSTITUTION_LOGOS['ceu-azul-nacala'],
+  emblemUrl: OFFICIAL_INSTITUTION_LOGOS['ceu-azul-nacala'],
+  faviconUrl: OFFICIAL_INSTITUTION_LOGOS['ceu-azul-nacala'],
+  institutionalColors: {
+    primary: '#0ea5e9',
+    secondary: '#0369a1',
+    accent: '#fbbf24'
+  },
   nuit: '402029013',
   licenseNumber: 'ALV-CEU-2026/0402',
   local: 'Nacala-Porto, Nampula, Moçambique',

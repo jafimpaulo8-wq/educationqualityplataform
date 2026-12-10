@@ -30,7 +30,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ onOpenMobileMe
   const isCertificates = currentRoute === 'sivec_verify' || currentRoute === 'sivec_studio' || currentRoute === 'studio';
 
   return (
-    <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#090d16]/95 backdrop-blur-md border-t border-slate-800/90 py-1 px-2 safe-area-inset-bottom">
+    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#090d16]/95 backdrop-blur-md border-t border-slate-800/90 py-1 px-2 safe-area-inset-bottom">
       <div className="flex items-center justify-around">
         {isStudent ? (
           <>

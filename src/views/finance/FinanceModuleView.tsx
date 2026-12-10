@@ -561,16 +561,16 @@ export const FinanceModuleView: React.FC = () => {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex items-center border-b border-slate-800 space-x-2">
+        <div className="flex items-center border-b border-slate-800 space-x-2 overflow-x-auto max-w-full scrollbar-thin">
           <button
             onClick={() => setActiveTab('receber')}
-            className={`px-5 py-3 text-sm font-semibold border-b-2 transition-colors flex items-center gap-2 ${
+            className={`px-4 sm:px-5 py-3 text-sm font-semibold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
               activeTab === 'receber'
                 ? 'border-emerald-500 text-emerald-400 bg-emerald-500/5'
                 : 'border-transparent text-slate-400 hover:text-white'
             }`}
           >
-            <ArrowDownLeft className="w-4 h-4" />
+            <ArrowDownLeft className="w-4 h-4 shrink-0" />
             Contas a Receber
             <span className="px-2 py-0.5 rounded-full text-xs bg-slate-800 text-slate-300 font-mono">
               {contasReceber.length}
@@ -579,13 +579,13 @@ export const FinanceModuleView: React.FC = () => {
 
           <button
             onClick={() => setActiveTab('pagar')}
-            className={`px-5 py-3 text-sm font-semibold border-b-2 transition-colors flex items-center gap-2 ${
+            className={`px-4 sm:px-5 py-3 text-sm font-semibold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
               activeTab === 'pagar'
                 ? 'border-rose-500 text-rose-400 bg-rose-500/5'
                 : 'border-transparent text-slate-400 hover:text-white'
             }`}
           >
-            <ArrowUpRight className="w-4 h-4" />
+            <ArrowUpRight className="w-4 h-4 shrink-0" />
             Contas a Pagar
             <span className="px-2 py-0.5 rounded-full text-xs bg-slate-800 text-slate-300 font-mono">
               {contasPagar.length}
@@ -594,25 +594,25 @@ export const FinanceModuleView: React.FC = () => {
 
           <button
             onClick={() => setActiveTab('dre_resumo')}
-            className={`px-5 py-3 text-sm font-semibold border-b-2 transition-colors flex items-center gap-2 ${
+            className={`px-4 sm:px-5 py-3 text-sm font-semibold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
               activeTab === 'dre_resumo'
                 ? 'border-cyan-500 text-cyan-400 bg-cyan-500/5'
                 : 'border-transparent text-slate-400 hover:text-white'
             }`}
           >
-            <TrendingUp className="w-4 h-4" />
-            Demonstrativo & Fluxo de Caixa
+            <TrendingUp className="w-4 h-4 shrink-0" />
+            Demonstrativo &amp; Fluxo de Caixa
           </button>
 
           <button
             onClick={() => setActiveTab('extrato')}
-            className={`px-5 py-3 text-sm font-semibold border-b-2 transition-colors flex items-center gap-2 ${
+            className={`px-4 sm:px-5 py-3 text-sm font-semibold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
               activeTab === 'extrato'
                 ? 'border-emerald-400 text-emerald-400 bg-emerald-500/5'
                 : 'border-transparent text-slate-400 hover:text-white'
             }`}
           >
-            <FileSpreadsheet className="w-4 h-4" />
+            <FileSpreadsheet className="w-4 h-4 shrink-0" />
             Extrato de Pagamento
           </button>
         </div>

@@ -7,6 +7,7 @@ import {
   JobVacancy,
   JobVacancyCategoryGroup
 } from '../types';
+import { OFFICIAL_INSTITUTION_LOGOS } from '../assets/institutionLogos';
 
 export const COLEGIO_CEU_AZUL_INSTITUTION_ID = 'colegio-ceu-azul-nacala';
 export const COLEGIO_CEU_AZUL_PORTAL_SLUG = 'colegio-ceu-azul';
@@ -90,6 +91,14 @@ export const COLEGIO_CEU_AZUL_INSTITUTION: Institution = {
   shortName: 'Colégio Céu Azul',
   sigla: 'CCA',
   type: 'instituicao_ensino',
+  logoUrl: OFFICIAL_INSTITUTION_LOGOS['colegio-ceu-azul-nacala'],
+  emblemUrl: OFFICIAL_INSTITUTION_LOGOS['colegio-ceu-azul-nacala'],
+  faviconUrl: OFFICIAL_INSTITUTION_LOGOS['colegio-ceu-azul-nacala'],
+  institutionalColors: {
+    primary: '#0284c7',
+    secondary: '#0f172a',
+    accent: '#38bdf8'
+  },
   nuit: '402029013',
   licenseNumber: 'ALV-CCA-NAC-2026/01',
   representativeName: 'Jafim Paulo Pereira Rupia',

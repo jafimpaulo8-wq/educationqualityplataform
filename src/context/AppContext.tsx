@@ -2589,6 +2589,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       canonical === 'CEO';
     const isSecretariaRole = canonical === 'SECRETARIA';
 
+    const isPortalOrCourseSync = /portal|curso|inscri/i.test(`${privateLabel} ${publicLabel}`);
     try {
       if (isFullInstAdmin) {
         await saveInstitutionToFirestore(inst);
@@ -2606,20 +2607,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     } catch (err: any) {
       const msg = err instanceof Error ? err.message : String(err || '');
-      // Se o documento privado /institutions/{id} ainda não foi criado por um Admin/SuperAdmin,
-      // a Secretaria ainda pode publicar cursos e catálogo no portal público /publicInstitutions/{slug}.
-      const isSecretariaNotFound = isSecretariaRole && /not-found|no document to update/i.test(msg);
-      if (!isSecretariaNotFound) {
-        if (onPrivateSaveFailed) {
-          onPrivateSaveFailed();
+      const isPermOrMissing = /permission-denied|missing or insufficient permissions|not-found|no document to update/i.test(msg);
+
+      // Se um admin/diretor tentou salvar os cursos/portal mas não tinha acesso de escrita total
+      // ao documento privado /institutions/{id}, tenta apenas os campos permitidos para publicação pública.
+      if (isFullInstAdmin && isPortalOrCourseSync && isPermOrMissing) {
+        try {
+          await saveInstitutionPublicConfigToFirestore(inst.id, {
+            onlineRegistrationConfig: inst.onlineRegistrationConfig,
+            phone: inst.phone,
+            whatsapp: inst.whatsapp,
+            email: inst.email,
+            ...(inst.slug ? { slug: inst.slug } : {}),
+            ...(inst.publicPortalPublished !== undefined
+              ? { publicPortalPublished: inst.publicPortalPublished }
+              : {})
+          });
+        } catch (fallbackErr: any) {
+          const fbMsg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr || '');
+          console.warn('[persistInstitutionAndPublicState] Fallback parcial privado indisponível; prosseguindo para sincronização pública:', fbMsg);
         }
-        reportPersistenceFailure(privateLabel, err);
-        return {
-          status: 'error',
-          error: msg
-        };
+      } else {
+        // Se o documento privado /institutions/{id} ainda não foi criado por um Admin/SuperAdmin,
+        // a Secretaria ainda pode publicar cursos e catálogo no portal público /publicInstitutions/{slug}.
+        const isSecretariaNotFound = isSecretariaRole && /not-found|no document to update/i.test(msg);
+        if (!isSecretariaNotFound) {
+          if (onPrivateSaveFailed) {
+            onPrivateSaveFailed();
+          }
+          reportPersistenceFailure(privateLabel, err);
+          return {
+            status: 'error',
+            error: msg
+          };
+        }
+        console.warn('[persistInstitutionAndPublicState] Documento privado ainda ausente para Secretaria; prosseguindo para portal público.');
       }
-      console.warn('[persistInstitutionAndPublicState] Documento privado ainda ausente para Secretaria; prosseguindo para portal público.');
     }
 
     const normalizedStatus = String(inst.status || '').trim().toLowerCase();
@@ -2639,6 +2662,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (syncRes.status === 'success') {
       syncActiveInstitutionsToPublicCatalogCache([inst]);
+      if (syncRes.localSyncedOnly) {
+        const localTitle = 'Sincronizado Apenas no Catálogo Local';
+        const localMsg = `Os dados de ${publicLabel} foram gravados na instituição, mas o servidor Firestore bloqueou a escrita remota em publicInstitutions/${syncRes.slug || 'portal'} — o curso/portal ficou apenas no catálogo local.`;
+        addNotification({
+          title: localTitle,
+          message: localMsg,
+          type: 'system'
+        });
+        toastWarning(localTitle, localMsg);
+        return syncRes;
+      }
       if (successNotification) {
         addNotification({
           title: successNotification.title,
@@ -4867,16 +4901,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const syncRes = await syncCourseWithOnlinePortal(newCourse);
     if (syncRes.status === 'success') {
-      addNotification({
-        title: `Novo Curso Cadastrado: ${newCourse.name}`,
-        message: `Curso vinculado com exclusividade à instituição ${activeInstitution.name} e publicado no catálogo.`,
-        type: 'system'
-      });
-      toastSuccess(
-        'Curso Cadastrado',
-        `O curso "${newCourse.name}" foi criado e sincronizado com sucesso.`
-      );
-      soundManager.playSuccess();
+      if (syncRes.localSyncedOnly) {
+        const localMsg = `O curso "${newCourse.name}" foi salvo em courses, mas ficou sincronizado apenas no catálogo local (a escrita remota em publicInstitutions foi bloqueada).`;
+        addNotification({
+          title: `Curso no Catálogo Local Apenas: ${newCourse.name}`,
+          message: localMsg,
+          type: 'system'
+        });
+        toastWarning('Sincronizado Apenas no Catálogo Local', localMsg);
+      } else {
+        addNotification({
+          title: `Novo Curso Cadastrado: ${newCourse.name}`,
+          message: `Curso vinculado com exclusividade à instituição ${activeInstitution.name} e publicado no catálogo.`,
+          type: 'system'
+        });
+        toastSuccess(
+          'Curso Cadastrado',
+          `O curso "${newCourse.name}" foi criado e sincronizado com sucesso.`
+        );
+        soundManager.playSuccess();
+      }
     }
 
     return { ...syncRes, course: newCourse };
@@ -4904,12 +4948,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const syncRes = await syncCourseWithOnlinePortal(updatedCourse);
     if (syncRes.status === 'success') {
-      addNotification({
-        title: `Curso Atualizado: ${updatedCourse.name}`,
-        message: 'Estrutura curricular e parâmetros do curso salvos e sincronizados com sucesso.',
-        type: 'system'
-      });
-      soundManager.playSuccess();
+      if (syncRes.localSyncedOnly) {
+        addNotification({
+          title: `Curso Actualizado (Catálogo Local Apenas): ${updatedCourse.name}`,
+          message: 'Alterações guardadas na instituição, mas sincronizadas apenas no catálogo local (falha na escrita remota em publicInstitutions).',
+          type: 'system'
+        });
+      } else {
+        addNotification({
+          title: `Curso Atualizado: ${updatedCourse.name}`,
+          message: 'Estrutura curricular e parâmetros do curso salvos e sincronizados com sucesso.',
+          type: 'system'
+        });
+        soundManager.playSuccess();
+      }
     }
     return syncRes;
   };
@@ -4941,12 +4993,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const syncRes = await syncCourseWithOnlinePortal(null, courseId);
     if (syncRes.status === 'success') {
-      addNotification({
-        title: `Curso Removido: ${course.name}`,
-        message: 'O curso foi desativado do catálogo institucional e público.',
-        type: 'system'
-      });
-      soundManager.playClick();
+      if (syncRes.localSyncedOnly) {
+        addNotification({
+          title: `Curso Removido (Catálogo Local Apenas): ${course.name}`,
+          message: 'Removido do catálogo local; a escrita remota em publicInstitutions foi bloqueada.',
+          type: 'system'
+        });
+      } else {
+        addNotification({
+          title: `Curso Removido: ${course.name}`,
+          message: 'O curso foi desativado do catálogo institucional e público.',
+          type: 'system'
+        });
+        soundManager.playClick();
+      }
     }
     return syncRes;
   };

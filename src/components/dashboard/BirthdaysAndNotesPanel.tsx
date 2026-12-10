@@ -519,28 +519,30 @@ export const BirthdaysAndNotesPanel: React.FC<BirthdaysAndNotesPanelProps> = ({
                   Sem aniversariantes registados neste mês.
                 </p>
               ) : (
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-300 text-slate-600 uppercase text-[10px]">
-                      <th className="py-2">Dia</th>
-                      <th className="py-2">Nome</th>
-                      <th className="py-2">Vínculo / Curso</th>
-                      <th className="py-2">Contacto</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {allBirthdays.map(b => (
-                      <tr key={b.id}>
-                        <td className="py-2 font-mono font-bold">
-                          {String(b.day).padStart(2, '0')}/{String(b.month).padStart(2, '0')}
-                        </td>
-                        <td className="py-2 font-semibold">{b.name}</td>
-                        <td className="py-2 text-slate-600">{b.roleLabel}</td>
-                        <td className="py-2 font-mono text-slate-600">{b.phone || '—'}</td>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-300 text-slate-600 uppercase text-[10px]">
+                        <th className="py-2">Dia</th>
+                        <th className="py-2">Nome</th>
+                        <th className="py-2">Vínculo / Curso</th>
+                        <th className="py-2">Contacto</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {allBirthdays.map(b => (
+                        <tr key={b.id}>
+                          <td className="py-2 font-mono font-bold">
+                            {String(b.day).padStart(2, '0')}/{String(b.month).padStart(2, '0')}
+                          </td>
+                          <td className="py-2 font-semibold">{b.name}</td>
+                          <td className="py-2 text-slate-600">{b.roleLabel}</td>
+                          <td className="py-2 font-mono text-slate-600">{b.phone || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           </div>

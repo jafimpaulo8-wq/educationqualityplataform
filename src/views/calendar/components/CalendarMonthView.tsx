@@ -125,39 +125,41 @@ export const CalendarMonthView: React.FC<CalendarMonthViewProps> = ({
 
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-xl">
-      {/* Weekday Headers */}
-      <div className="grid grid-cols-7 bg-slate-950/80 border-b border-slate-800 text-center py-2.5 text-xs font-semibold text-slate-400">
-        {weekDays.map((wd, idx) => (
-          <div 
-            key={wd.label} 
-            className={`flex items-center justify-center gap-1 ${idx >= 5 ? 'text-amber-400/70' : ''}`}
-          >
-            <span className="hidden sm:inline">{wd.full}</span>
-            <span className="sm:hidden">{wd.label}</span>
+      <div className="overflow-x-auto">
+        <div className="min-w-[640px] md:min-w-0">
+          {/* Weekday Headers */}
+          <div className="grid grid-cols-7 bg-slate-950/80 border-b border-slate-800 text-center py-2.5 text-xs font-semibold text-slate-400">
+            {weekDays.map((wd, idx) => (
+              <div 
+                key={wd.label} 
+                className={`flex items-center justify-center gap-1 ${idx >= 5 ? 'text-amber-400/70' : ''}`}
+              >
+                <span className="hidden sm:inline">{wd.full}</span>
+                <span className="sm:hidden">{wd.label}</span>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
 
-      {/* Days Grid */}
-      <div className="grid grid-cols-7 auto-rows-fr divide-x divide-y divide-slate-800/80 bg-slate-950/40 min-h-[620px]">
-        {allCalendarDays.map((cell, idx) => {
-          const dayEvents = eventsByDate[cell.dateStr] || [];
-          const isToday = cell.dateStr === todayStr;
-          const isWeekend = (idx % 7 === 5) || (idx % 7 === 6);
+          {/* Days Grid */}
+          <div className="grid grid-cols-7 auto-rows-fr divide-x divide-y divide-slate-800/80 bg-slate-950/40 min-h-[620px]">
+            {allCalendarDays.map((cell, idx) => {
+              const dayEvents = eventsByDate[cell.dateStr] || [];
+              const isToday = cell.dateStr === todayStr;
+              const isWeekend = (idx % 7 === 5) || (idx % 7 === 6);
 
-          return (
-            <div
-              key={cell.dateStr}
-              onClick={() => onSelectDay(cell.dateStr)}
-              className={`min-h-[105px] p-1.5 transition-colors group relative flex flex-col justify-between cursor-pointer ${
-                cell.isCurrentMonth ? 'bg-slate-900/60 hover:bg-slate-800/60' : 'bg-slate-950/70 opacity-45 hover:opacity-75'
-              } ${isWeekend && cell.isCurrentMonth ? 'bg-slate-900/30' : ''} ${
-                isToday ? 'ring-2 ring-amber-500/50 bg-amber-950/10' : ''
-              }`}
-            >
-              {/* Day Header with Day Number & Event Count */}
-              <div className="flex items-center justify-between mb-1">
-                <span
+              return (
+                <div
+                  key={cell.dateStr}
+                  onClick={() => onSelectDay(cell.dateStr)}
+                  className={`min-h-[105px] p-1.5 transition-colors group relative flex flex-col justify-between cursor-pointer ${
+                    cell.isCurrentMonth ? 'bg-slate-900/60 hover:bg-slate-800/60' : 'bg-slate-950/70 opacity-45 hover:opacity-75'
+                  } ${isWeekend && cell.isCurrentMonth ? 'bg-slate-900/30' : ''} ${
+                    isToday ? 'ring-2 ring-amber-500/50 bg-amber-950/10' : ''
+                  }`}
+                >
+                  {/* Day Header with Day Number & Event Count */}
+                  <div className="flex items-center justify-between mb-1">
+                    <span
                   className={`text-xs font-semibold px-1.5 py-0.5 rounded-md flex items-center justify-center ${
                     isToday
                       ? 'bg-amber-500 text-slate-950 font-bold shadow-xs'
@@ -229,6 +231,8 @@ export const CalendarMonthView: React.FC<CalendarMonthViewProps> = ({
             </div>
           );
         })}
+          </div>
+        </div>
       </div>
     </div>
   );
