@@ -15,6 +15,8 @@ import { MobileBottomNav } from './components/MobileBottomNav';
 import { ToastProvider } from './context/ToastContext';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { DocumentIdentitySync } from './components/common/DocumentIdentitySync';
+import { canAccessWorkspaceRoute } from './modules/workspaceManifest';
+import { toCanonicalRole } from './types/rbac';
 
 // Public Portal Views
 import { HeroGallery } from './components/HeroGallery';
@@ -150,6 +152,25 @@ const MainAppContent: React.FC = () => {
 
   const [notificationCenterOpen, setNotificationCenterOpen] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('sigar_sidebar_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const handleToggleDesktopSidebar = () => {
+    setDesktopSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('sigar_sidebar_collapsed', String(next));
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  };
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'google' | 'credentials'>('google');
   const [authModalHelp, setAuthModalHelp] = useState(false);
@@ -249,7 +270,46 @@ const MainAppContent: React.FC = () => {
     searchParams?.get('route') === 'emitir_certificado' ||
     currentRoute === 'emitir_certificado';
 
+  const CERTIFICATE_ISSUER_ROLES = new Set([
+    'SUPER_ADMIN', 'superadmin', 'Super Admin',
+    'ADMIN_INSTITUICAO', 'admin_instituicao', 'Admin Instituição',
+    'ADMIN', 'admin', 'Administrador',
+    'DIRETOR', 'DIRECTOR', 'Diretor', 'Director', 'diretor', 'director',
+    'DIRETOR_GERAL', 'DIRECTOR_GERAL', 'Diretor Geral', 'Director Geral',
+    'CEO', 'ceo',
+    'SECRETARIA', 'secretaria', 'Secretaria', 'Secretária',
+    'SECRETARIA_ACADEMICA', 'secretaria_academica', 'Secretaria Académica', 'Secretária Académica'
+  ]);
+
+  const canAccessCertificateIssuer = Boolean(
+    firebaseUser &&
+    activeRole &&
+    CERTIFICATE_ISSUER_ROLES.has(activeRole)
+  );
+
   if (isCertificateTabUrl) {
+    if (!canAccessCertificateIssuer) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-slate-950 text-slate-100 p-6">
+          <div className="max-w-md w-full bg-slate-900 border border-rose-500/40 rounded-3xl p-8 text-center space-y-4 shadow-2xl">
+            <h2 className="text-xl font-black text-white">Acesso Não Autorizado</h2>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              A emissão oficial de certificados é restrita à Secretaria Académica e Direção autenticadas. Formandos, encarregados e utilizadores anónimos não têm permissão para aceder a este módulo.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined') window.history.pushState(null, '', '/');
+                navigate('portal_aluno');
+              }}
+              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+            >
+              Voltar
+            </button>
+          </div>
+        </div>
+      );
+    }
     return <CertificateIssueTabView />;
   }
 
@@ -415,7 +475,10 @@ const MainAppContent: React.FC = () => {
       );
     }
 
-    const isAllowed = isRouteAllowed(currentRoute, activeRole, isSuper);
+    const canonicalRoleForGuard = toCanonicalRole(activeRole);
+    const isAllowed =
+      isRouteAllowed(currentRoute, activeRole, isSuper) &&
+      (isSuper || canAccessWorkspaceRoute(currentRoute, activeInstitution, canonicalRoleForGuard));
 
     if (!isAllowed) {
       return <AccessDeniedView attemptedRoute={currentRoute} />;
@@ -446,7 +509,16 @@ const MainAppContent: React.FC = () => {
       case 'boletim':
         return <BoletimView />;
       case 'emitir_certificado':
-        return <CertificateIssueTabView />;
+        return canAccessCertificateIssuer ? (
+          <CertificateIssueTabView />
+        ) : (
+          <div className="p-8 max-w-xl mx-auto my-12 bg-slate-900 border border-rose-500/40 rounded-3xl text-center space-y-3">
+            <h2 className="text-lg font-black text-white">Acesso Não Autorizado</h2>
+            <p className="text-xs text-slate-300">
+              Apenas utilizadores autenticados com perfil de Direção ou Secretaria Académica podem aceder ao emissor de certificados.
+            </p>
+          </div>
+        );
       case 'estagios':
         return <InternshipsView />;
       case 'contratos':
@@ -600,14 +672,22 @@ const MainAppContent: React.FC = () => {
       <Sidebar
         mobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
+        collapsed={desktopSidebarCollapsed}
+        onToggleCollapse={handleToggleDesktopSidebar}
       />
 
       {/* Main Administrative Container */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-x-clip xl:pl-72">
+      <div
+        className={`flex-1 flex flex-col min-w-0 overflow-x-clip transition-[padding] duration-300 ${
+          desktopSidebarCollapsed ? 'xl:pl-20' : 'xl:pl-72'
+        }`}
+      >
         <AppHeader
           onOpenMobileMenu={() => setMobileSidebarOpen(true)}
           onOpenNotificationCenter={() => setNotificationCenterOpen(!notificationCenterOpen)}
           onOpenAuthModal={() => setAuthModalOpen(true)}
+          desktopSidebarCollapsed={desktopSidebarCollapsed}
+          onToggleDesktopSidebar={handleToggleDesktopSidebar}
         />
 
         {/* Dynamic Route View (with safe bottom padding for MobileBottomNav on mobile) */}

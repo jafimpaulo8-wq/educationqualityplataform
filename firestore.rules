@@ -92,8 +92,7 @@ service cloud.firestore {
     function userDataBelongsToInst(u, instId) {
       return (('institutionId' in u) && u.institutionId == instId) ||
         (('institutionIds' in u) && u.institutionIds is list && instId in u.institutionIds) ||
-        (('ownedInstitutions' in u) && u.ownedInstitutions is list && instId in u.ownedInstitutions) ||
-        (('institutionId' in request.auth.token) && request.auth.token.institutionId == instId);
+        (('ownedInstitutions' in u) && u.ownedInstitutions is list && instId in u.ownedInstitutions);
     }
 
     function hasPermissionInProfile(u, permList) {
@@ -109,8 +108,7 @@ service cloud.firestore {
         instId is string &&
         instId.size() > 0 && (
           isActiveCeuAzulDirector(instId) ||
-          (('institutionId' in request.auth.token) && request.auth.token.institutionId == instId) ||
-          (hasUserProfile() && userDataBelongsToInst(getUserData(), instId))
+          (isActiveUserDoc() && userDataBelongsToInst(getUserData(), instId))
         );
     }
 
@@ -125,6 +123,7 @@ service cloud.firestore {
         'ADMIN', 'admin', 'Administrador', 'administrador', 'ADMIN_INSTITUCIONAL',
         'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director', 'diretor',
         'Diretor Geral', 'Director Geral', 'diretor_geral', 'director_geral', 'DIRETOR_GERAL', 'DIRECTOR_GERAL',
+        'Diretor Executivo', 'Director Executivo', 'diretor_executivo', 'director_executivo', 'DIRETOR_EXECUTIVO', 'DIRECTOR_EXECUTIVO',
         'CEO', 'ceo'
       ];
     }
@@ -135,11 +134,13 @@ service cloud.firestore {
         'ADMIN', 'admin', 'Administrador', 'administrador', 'ADMIN_INSTITUCIONAL',
         'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director', 'diretor',
         'Diretor Geral', 'Director Geral', 'diretor_geral', 'director_geral', 'DIRETOR_GERAL', 'DIRECTOR_GERAL',
+        'Diretor Executivo', 'Director Executivo', 'diretor_executivo', 'director_executivo', 'DIRETOR_EXECUTIVO', 'DIRECTOR_EXECUTIVO',
+        'Coordenador Geral', 'coordenador_geral', 'COORDENADOR_GERAL', 'Coordenador', 'coordenador', 'COORDENADOR',
         'CEO', 'ceo',
         'SECRETARIA', 'secretaria', 'Secretaria', 'Secretária', 'Secretario', 'Secretário', 'secretario',
         'SECRETARIA_ACADEMICA', 'secretaria_academica',
         'Secretaria Académica', 'Secretária Académica', 'Secretaria Acadêmica', 'Secretária Acadêmica',
-        'Secretaria Geral', 'secretaria_geral', 'SECRETARIA_GERAL'
+        'Secretaria Geral', 'Secretária Geral', 'secretaria_geral', 'SECRETARIA_GERAL'
       ];
     }
 
@@ -197,8 +198,17 @@ service cloud.firestore {
       return isSecretariaProfile(u, instId);
     }
 
+    function isInstitutionOwnerUser(instId) {
+      return isSignedIn() &&
+        instId is string &&
+        instId.size() > 0 &&
+        exists(/databases/$(database)/documents/institutions/$(instId)) &&
+        get(/databases/$(database)/documents/institutions/$(instId)).data.get('ownerUid', '') == request.auth.uid &&
+        (!hasUserProfile() || isUserDocActive(getUserData()));
+    }
+
     function canPublishPublicPortal(instId) {
-      return isSuperAdmin() || isActiveCeuAzulDirector(instId) || (
+      return isSuperAdmin() || isActiveCeuAzulDirector(instId) || isInstitutionOwnerUser(instId) || (
         isSignedIn() &&
         instId is string &&
         instId.size() > 0 &&
@@ -248,6 +258,7 @@ service cloud.firestore {
           'ADMIN_INSTITUICAO', 'admin_instituicao', 'ADMIN', 'admin', 'Administrador', 'administrador',
           'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director', 'diretor',
           'Diretor Geral', 'Director Geral', 'DIRETOR_GERAL', 'DIRECTOR_GERAL',
+          'Diretor Executivo', 'Director Executivo', 'diretor_executivo', 'director_executivo', 'DIRETOR_EXECUTIVO', 'DIRECTOR_EXECUTIVO',
           'CEO', 'ceo', 'FINANCEIRO', 'financeiro', 'TESOURARIA', 'tesouraria'
         ])
       );
@@ -265,6 +276,8 @@ service cloud.firestore {
           'ADMIN_INSTITUICAO', 'admin_instituicao', 'ADMIN', 'admin', 'Administrador', 'administrador',
           'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director', 'diretor',
           'Diretor Geral', 'Director Geral', 'DIRETOR_GERAL', 'DIRECTOR_GERAL',
+          'Diretor Executivo', 'Director Executivo', 'diretor_executivo', 'director_executivo', 'DIRETOR_EXECUTIVO', 'DIRECTOR_EXECUTIVO',
+          'Coordenador Geral', 'coordenador_geral', 'COORDENADOR_GERAL', 'Coordenador', 'coordenador', 'COORDENADOR',
           'PROFESSOR', 'FORMADOR', 'professor', 'formador', 'DOCENTE', 'docente'
         ])
       );
@@ -282,6 +295,7 @@ service cloud.firestore {
           'ADMIN_INSTITUICAO', 'admin_instituicao', 'ADMIN', 'admin', 'Administrador', 'administrador',
           'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director', 'diretor',
           'Diretor Geral', 'Director Geral', 'DIRETOR_GERAL', 'DIRECTOR_GERAL',
+          'Diretor Executivo', 'Director Executivo', 'diretor_executivo', 'director_executivo', 'DIRETOR_EXECUTIVO', 'DIRECTOR_EXECUTIVO',
           'SECRETARIA', 'secretaria', 'Secretaria', 'Secretária', 'Secretaria Académica', 'Secretária Académica', 'Secretaria Acadêmica', 'SECRETARIA_ACADEMICA',
           'PORTEIRO', 'porteiro'
         ])
@@ -300,6 +314,8 @@ service cloud.firestore {
           'ADMIN_INSTITUICAO', 'admin_instituicao', 'ADMIN', 'admin', 'Administrador', 'administrador',
           'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director', 'diretor',
           'Diretor Geral', 'Director Geral', 'DIRETOR_GERAL', 'DIRECTOR_GERAL',
+          'Diretor Executivo', 'Director Executivo', 'diretor_executivo', 'director_executivo', 'DIRETOR_EXECUTIVO', 'DIRECTOR_EXECUTIVO',
+          'Coordenador Geral', 'coordenador_geral', 'COORDENADOR_GERAL', 'Coordenador', 'coordenador', 'COORDENADOR',
           'CEO', 'ceo',
           'SECRETARIA', 'secretaria', 'Secretaria', 'Secretária', 'Secretaria Académica', 'Secretária Académica', 'Secretaria Acadêmica', 'SECRETARIA_ACADEMICA',
           'FINANCEIRO', 'financeiro', 'TESOURARIA', 'tesouraria',
@@ -314,12 +330,14 @@ service cloud.firestore {
         isSignedIn() &&
         instId is string &&
         instId.size() > 0 &&
-        userInstitution() == instId
+        isActiveUserDoc() &&
+        userDataBelongsToInst(getUserData(), instId)
       );
     }
 
     function isOwnStudentDoc(studentId, data) {
       return isSignedIn() &&
+        isActiveUserDoc() &&
         data != null &&
         ('institutionId' in data) &&
         data.institutionId is string &&
@@ -335,6 +353,7 @@ service cloud.firestore {
 
     function isOwnStudentListDoc(data) {
       return isSignedIn() &&
+        isActiveUserDoc() &&
         data != null &&
         ('institutionId' in data) &&
         data.institutionId is string &&
@@ -349,9 +368,27 @@ service cloud.firestore {
         );
     }
 
+    function isOwnAcademicRecord(data) {
+      return isSignedIn() &&
+        isActiveUserDoc() &&
+        data != null &&
+        ('institutionId' in data) &&
+        data.institutionId is string &&
+        data.institutionId.size() > 0 &&
+        userInstitution() == data.institutionId && (
+          (('studentUserId' in data) && data.studentUserId == request.auth.uid) ||
+          (('userId' in data) && data.userId == request.auth.uid) ||
+          (('guardianUserId' in data) && data.guardianUserId == request.auth.uid) ||
+          (('guardianUids' in data) && data.guardianUids is list && request.auth.uid in data.guardianUids) ||
+          (('studentId' in data) && ('studentId' in getUserData()) && getUserData().studentId == data.studentId) ||
+          (('studentId' in data) && ('studentIds' in getUserData()) && getUserData().studentIds is list && data.studentId in getUserData().studentIds) ||
+          (('guardianEmail' in data) && ('email' in request.auth.token) && ('email_verified' in request.auth.token) && request.auth.token.email_verified == true && data.guardianEmail == request.auth.token.email)
+        );
+    }
+
     // FASE C: Vínculo estrito de Aluno / Encarregado ao próprio registo financeiro
     function isStudentOrGuardianRole() {
-      return isSignedIn() && userRole() in ['ALUNO', 'aluno', 'RESPONSAVEL', 'responsavel'];
+      return isSignedIn() && isActiveUserDoc() && userRole() in ['ALUNO', 'aluno', 'RESPONSAVEL', 'responsavel'];
     }
 
     function isOwnFinancialRecord(data) {
@@ -903,8 +940,17 @@ service cloud.firestore {
           ('dedupHash' in request.resource.data) &&
           request.resource.data.dedupHash is string &&
           request.resource.data.dedupHash.size() >= 16;
-        allow update: if false;
-        allow delete: if isSuperAdmin() || isInstAdmin(institutionId);
+        allow update: if isValidId(dedupId) &&
+          resource != null &&
+          request.resource.data.keys().hasOnly(['institutionId', 'courseId', 'dedupHash', 'createdAt']) &&
+          ('institutionId' in request.resource.data) &&
+          request.resource.data.institutionId == institutionId &&
+          resource.data.institutionId == institutionId &&
+          ('courseId' in request.resource.data) &&
+          request.resource.data.courseId == resource.data.courseId &&
+          ('dedupHash' in request.resource.data) &&
+          request.resource.data.dedupHash == resource.data.dedupHash;
+        allow delete: if isSuperAdmin() || isSecretaria(institutionId);
       }
     }
 
@@ -1207,6 +1253,10 @@ service cloud.firestore {
             request.resource.data.institutionId == resource.data.institutionId
           ) ||
           (
+            (!('institutionId' in resource.data) || !(resource.data.institutionId is string) || resource.data.institutionId == '') &&
+            canPublishPublicPortal(request.resource.data.institutionId)
+          ) ||
+          (
             slug == 'ceu-azul-nacala' &&
             isActiveCeuAzulDirector('ceu-azul-nacala') &&
             request.resource.data.institutionId == 'ceu-azul-nacala' &&
@@ -1284,7 +1334,7 @@ service cloud.firestore {
           isSecretaria(resource.data.institutionId) ||
           isFinanceiro(resource.data.institutionId) ||
           isPorteiro(resource.data.institutionId) ||
-          (isSignedIn() && resource.data.institutionId == userInstitution() && ('userId' in resource.data) && resource.data.userId == request.auth.uid)
+          (isSignedIn() && isActiveUserDoc() && resource.data.institutionId == userInstitution() && ('userId' in resource.data) && resource.data.userId == request.auth.uid)
         )
       );
       allow create: if isValidId(guardianId) &&
@@ -1443,7 +1493,11 @@ service cloud.firestore {
     }
 
     match /attendance/{attendanceId} {
-      allow get, list: if resource != null && isTenantUser(resource.data.institutionId);
+      allow get, list: if resource != null && (
+        isDocente(resource.data.institutionId) ||
+        isSecretaria(resource.data.institutionId) ||
+        isOwnAcademicRecord(resource.data)
+      );
       allow create: if isValidId(attendanceId) &&
         ('institutionId' in request.resource.data) &&
         isDocente(request.resource.data.institutionId);
@@ -1465,7 +1519,10 @@ service cloud.firestore {
     }
 
     match /evaluations/{evalId} {
-      allow get, list: if resource != null && isTenantUser(resource.data.institutionId);
+      allow get, list: if resource != null && (
+        isDocente(resource.data.institutionId) ||
+        isSecretaria(resource.data.institutionId)
+      );
       allow create: if isValidId(evalId) &&
         ('institutionId' in request.resource.data) &&
         (isDocente(request.resource.data.institutionId) || isSecretaria(request.resource.data.institutionId));
@@ -1477,7 +1534,11 @@ service cloud.firestore {
     }
 
     match /grades/{gradeId} {
-      allow get, list: if resource != null && isTenantUser(resource.data.institutionId);
+      allow get, list: if resource != null && (
+        isDocente(resource.data.institutionId) ||
+        isSecretaria(resource.data.institutionId) ||
+        isOwnAcademicRecord(resource.data)
+      );
       allow create: if isValidId(gradeId) &&
         ('institutionId' in request.resource.data) &&
         isDocente(request.resource.data.institutionId);
@@ -1489,7 +1550,11 @@ service cloud.firestore {
     }
 
     match /reportCards/{cardId} {
-      allow get, list: if resource != null && isTenantUser(resource.data.institutionId);
+      allow get, list: if resource != null && (
+        isDocente(resource.data.institutionId) ||
+        isSecretaria(resource.data.institutionId) ||
+        isOwnAcademicRecord(resource.data)
+      );
       allow create: if isValidId(cardId) &&
         ('institutionId' in request.resource.data) &&
         isSecretaria(request.resource.data.institutionId);
@@ -1509,7 +1574,7 @@ service cloud.firestore {
         ('institutionId' in resource.data) && (
           isPorteiro(resource.data.institutionId) ||
           isSecretaria(resource.data.institutionId) ||
-          (isSignedIn() && resource.data.institutionId == userInstitution() && (
+          (isSignedIn() && isActiveUserDoc() && resource.data.institutionId == userInstitution() && (
             (('studentUserId' in resource.data) && resource.data.studentUserId == request.auth.uid) ||
             (('guardianUserId' in resource.data) && resource.data.guardianUserId == request.auth.uid)
           ))
@@ -1651,6 +1716,40 @@ service cloud.firestore {
         );
     }
 
+    function isActiveInstitutionDocForPublicReg(inst) {
+      return inst is map &&
+        (!('status' in inst) || !(inst.status in ['Suspensa', 'Suspenso', 'Inativa', 'Inativo', 'Inactiva', 'Inactivo', 'Bloqueada', 'Bloqueado', 'Revogada', 'Revogado'])) &&
+        (!('publicPortalPublished' in inst) || inst.publicPortalPublished != false);
+    }
+
+    function matchesInstitutionSlugOrAlias(inst, instId, slug) {
+      return slug == instId ||
+        (('slug' in inst) && inst.slug is string && inst.slug.lower() == slug) ||
+        (('slugAliases' in inst) && inst.slugAliases is list && slug in inst.slugAliases) ||
+        (('code' in inst) && inst.code is string && inst.code.lower() == slug);
+    }
+
+    function isMatchingPrivateInstitutionPublicSubmission(d) {
+      let inst = get(/databases/$(database)/documents/institutions/$(d.institutionId)).data;
+      return ('slug' in d) &&
+        isValidPublicSlugId(d.slug) &&
+        !exists(/databases/$(database)/documents/publicInstitutions/$(d.slug)) &&
+        exists(/databases/$(database)/documents/institutions/$(d.institutionId)) &&
+        isActiveInstitutionDocForPublicReg(inst) &&
+        matchesInstitutionSlugOrAlias(inst, d.institutionId, d.slug) &&
+        isPublicPortalOpenFor(inst) &&
+        ('termsAccepted' in d) && d.termsAccepted == true &&
+        ('privacyAccepted' in d) && d.privacyAccepted == true &&
+        ('courseId' in d) && d.courseId is string && d.courseId.size() > 0 &&
+        ('courseName' in d) && d.courseName is string && d.courseName.size() > 0 &&
+        isCourseAvailableInPublicConfig(inst, d.courseId) &&
+        (
+          !('onlineRegistrationConfig' in inst) ||
+          !(inst.onlineRegistrationConfig is map) ||
+          isMatchingRequiredFieldsFromConfig(d, inst.onlineRegistrationConfig)
+        );
+    }
+
     function isValidPublicApplicationSubmission(d) {
       let baseOk =
         ('institutionId' in d) &&
@@ -1681,7 +1780,8 @@ service cloud.firestore {
       // Nunca aceitar validação mínima para submissão pública quando o slug é inválido ou não está registado
       return baseOk && (
         isSecretaria(d.institutionId) ||
-        hasValidRegisteredSlug
+        hasValidRegisteredSlug ||
+        isMatchingPrivateInstitutionPublicSubmission(d)
       );
     }
 
@@ -1698,7 +1798,7 @@ service cloud.firestore {
     }
 
     match /applicationTracking/{token} {
-      allow get: if true;
+      allow get: if isValidId(token) && token.size() >= 16;
       allow list: if isSuperAdmin() || (
         resource != null && isSecretaria(resource.data.institutionId)
       );
@@ -1722,6 +1822,20 @@ service cloud.firestore {
             isValidPublicSlugId(request.resource.data.slug) &&
             exists(/databases/$(database)/documents/publicInstitutions/$(request.resource.data.slug)) &&
             get(/databases/$(database)/documents/publicInstitutions/$(request.resource.data.slug)).data.institutionId == request.resource.data.institutionId
+          ) || (
+            ('slug' in request.resource.data) &&
+            isValidPublicSlugId(request.resource.data.slug) &&
+            !exists(/databases/$(database)/documents/publicInstitutions/$(request.resource.data.slug)) &&
+            exists(/databases/$(database)/documents/institutions/$(request.resource.data.institutionId)) &&
+            isActiveInstitutionDocForPublicReg(get(/databases/$(database)/documents/institutions/$(request.resource.data.institutionId)).data) &&
+            matchesInstitutionSlugOrAlias(
+              get(/databases/$(database)/documents/institutions/$(request.resource.data.institutionId)).data,
+              request.resource.data.institutionId,
+              request.resource.data.slug
+            ) &&
+            ('applicationId' in request.resource.data) &&
+            isValidId(request.resource.data.applicationId) &&
+            existsAfter(/databases/$(database)/documents/applications/$(request.resource.data.applicationId))
           )
         );
       allow update: if isValidId(token) &&
@@ -1732,7 +1846,7 @@ service cloud.firestore {
     }
 
     match /privateInvites/{token} {
-      allow get: if true;
+      allow get: if isValidId(token) && token.size() >= 16;
       allow list: if isSuperAdmin() || (
         resource != null && isSecretaria(resource.data.institutionId)
       );
@@ -1747,7 +1861,7 @@ service cloud.firestore {
     }
 
     match /studentInvitations/{invId} {
-      allow get: if true;
+      allow get: if isValidId(invId) && invId.size() >= 16;
       allow list: if isSuperAdmin() || (
         resource != null && (
           isSecretaria(resource.data.institutionId) || (
@@ -1789,7 +1903,7 @@ service cloud.firestore {
         perms.size() <= 105 &&
         !perms.hasAny([
           'instituicoes.create', 'instituicoes.delete', 'instituicoes.switch',
-          'auditoria.purge'
+          'auditoria.purge', 'contratos.sign_student'
         ]);
     }
 
@@ -1804,7 +1918,12 @@ service cloud.firestore {
           'pautas.approve', 'pautas.override',
           'candidatos.view', 'candidatos.approve', 'candidatos.reject', 'candidatos.convert', 'candidatos.config',
           'auditoria.view', 'auditoria.export',
-          'backup.view', 'backup.create', 'backup.restore'
+          'backup.view', 'backup.create', 'backup.restore',
+          'studio.template_create', 'studio.template_edit', 'studio.template_publish',
+          'studio.template_archive', 'studio.import_letterhead',
+          'assinaturas.view', 'assinaturas.manage_own', 'assinaturas.manage_institution', 'carimbos.manage',
+          'contratos.template_manage', 'contratos.cancel', 'contratos.renew',
+          'contratos.sign_director', 'contratos.sign_student'
         ]);
     }
 
@@ -1844,7 +1963,7 @@ service cloud.firestore {
     }
 
     match /userInvitations/{invId} {
-      allow get: if isValidId(invId);
+      allow get: if isValidId(invId) && invId.size() >= 16;
       allow list: if isSuperAdmin() || (
         isSignedIn() &&
         resource != null && (
@@ -1936,19 +2055,36 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     // FASE B: Certificados & SIVEC (Verificação individual por QR/ID; sem list pública; preservação histórica)
     // -------------------------------------------------------------------------
+    // Verificação pública SIVEC migrada para verifyPublicDocumentCallable / publicDocumentVerifications (sem PII).
+    // Leitura directa restrita ao staff da instituição ou ao próprio titular activo.
     match /certificates/{certId} {
-      allow get: if true;
+      allow get: if isSuperAdmin() || (
+        resource != null && (
+          isStaff(resource.data.institutionId) ||
+          isOwnAcademicRecord(resource.data)
+        )
+      );
       allow list: if isSuperAdmin() || (
         resource != null && isStaff(resource.data.institutionId)
       );
       allow create: if isValidId(certId) &&
         ('institutionId' in request.resource.data) &&
-        isSecretaria(request.resource.data.institutionId);
+        isSecretaria(request.resource.data.institutionId) &&
+        (!('status' in request.resource.data) || request.resource.data.status in ['emitido', 'Emitido', 'valido', 'Válido']);
       allow update: if isValidId(certId) &&
         resource != null &&
         isInstAdmin(resource.data.institutionId) &&
-        request.resource.data.institutionId == resource.data.institutionId;
-      allow delete: if isSuperAdmin();
+        (!('status' in resource.data) || !(resource.data.status in ['revogado', 'Revogado', 'revoked'])) &&
+        request.resource.data.status in ['revogado', 'Revogado', 'revoked'] &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'revoked', 'revokedAt', 'revokedBy', 'revokedByUid', 'revocationReason', 'updatedAt'
+        ]) &&
+        request.resource.data.revokedByUid == request.auth.uid &&
+        ('revocationReason' in request.resource.data) &&
+        request.resource.data.revocationReason is string &&
+        request.resource.data.revocationReason.size() >= 3 &&
+        request.resource.data.revocationReason.size() <= 500;
+      allow delete: if false; // Preservação SIVEC obrigatória
     }
 
     match /certificateVersions/{versionId} {
@@ -1956,54 +2092,60 @@ service cloud.firestore {
       allow create: if isValidId(versionId) &&
         ('institutionId' in request.resource.data) &&
         isInstAdmin(request.resource.data.institutionId);
-      allow update: if isValidId(versionId) &&
-        resource != null &&
-        isInstAdmin(resource.data.institutionId) &&
-        request.resource.data.institutionId == resource.data.institutionId;
-      allow delete: if false; // Preservação SIVEC obrigatória
+      allow update, delete: if false; // Versões históricas SIVEC imutáveis
     }
 
     match /signatures/{signatureId} {
-      allow get, list: if resource != null && isStaff(resource.data.institutionId);
+      allow get, list: if resource != null && isInstAdmin(resource.data.institutionId);
       allow create: if isValidId(signatureId) &&
         ('institutionId' in request.resource.data) &&
         isInstAdmin(request.resource.data.institutionId);
-      allow update: if isValidId(signatureId) &&
-        resource != null &&
-        isInstAdmin(resource.data.institutionId) &&
-        request.resource.data.institutionId == resource.data.institutionId;
-      allow delete: if false; // Preservação SIVEC obrigatória
+      allow update, delete: if false; // Preservação e integridade de assinaturas SIVEC
     }
 
     match /sivecIssuers/{issuerId} {
-      allow get: if true;
+      allow get: if isValidId(issuerId);
       allow list: if isSignedIn();
       allow create, update: if isSuperAdmin();
       allow delete: if false;
     }
 
     match /sivecCertificates/{certId} {
-      allow get: if true;
+      allow get: if isSuperAdmin() || (
+        resource != null && (
+          isStaff(resource.data.institutionId) ||
+          isOwnAcademicRecord(resource.data)
+        )
+      );
       allow list: if isSuperAdmin() || (
         resource != null && isStaff(resource.data.institutionId)
       );
       allow create: if isValidId(certId) &&
         ('institutionId' in request.resource.data) &&
-        isInstAdmin(request.resource.data.institutionId);
+        isInstAdmin(request.resource.data.institutionId) &&
+        (!('status' in request.resource.data) || request.resource.data.status in ['emitido', 'Emitido', 'valido', 'Válido', 'valid']);
       allow update: if isValidId(certId) &&
         resource != null &&
         isInstAdmin(resource.data.institutionId) &&
-        request.resource.data.institutionId == resource.data.institutionId;
+        (!('status' in resource.data) || !(resource.data.status in ['revogado', 'Revogado', 'revoked'])) &&
+        request.resource.data.status in ['revogado', 'Revogado', 'revoked'] &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'revoked', 'revokedAt', 'revokedBy', 'revokedByUid', 'revocationReason', 'updatedAt'
+        ]) &&
+        request.resource.data.revokedByUid == request.auth.uid &&
+        ('revocationReason' in request.resource.data) &&
+        request.resource.data.revocationReason is string &&
+        request.resource.data.revocationReason.size() >= 3 &&
+        request.resource.data.revocationReason.size() <= 500;
       allow delete: if false; // Preservação SIVEC obrigatória
     }
 
+    // Registos de verificação SIVEC: escrita exclusiva via Cloud Function com rate limiting
     match /sivecVerifications/{verId} {
       allow get, list: if isSuperAdmin() || (
         resource != null && ('institutionId' in resource.data) && isInstAdmin(resource.data.institutionId)
       );
-      allow create: if isValidId(verId) &&
-        ('certificateId' in request.resource.data || 'sivecCode' in request.resource.data);
-      allow update, delete: if false;
+      allow create, update, delete: if false;
     }
 
     match /sivecApiKeys/{keyId} {
@@ -2187,23 +2329,18 @@ service cloud.firestore {
       allow delete: if resource != null && isInstAdmin(resource.data.institutionId);
     }
 
+    // Contratos oficiais: mutações exclusivas via Cloud Functions Admin SDK
+    // (impede alteração direta de assinaturas, estados, hashes e snapshots pelo cliente)
     match /contracts/{contractId} {
       allow get, list: if resource != null && (
         isSecretaria(resource.data.institutionId) ||
         isFinanceiro(resource.data.institutionId) ||
-        (isSignedIn() && resource.data.institutionId == userInstitution() && (
+        (isSignedIn() && isActiveUserDoc() && resource.data.institutionId == userInstitution() && (
           (('studentUserId' in resource.data) && resource.data.studentUserId == request.auth.uid) ||
           (('guardianUserId' in resource.data) && resource.data.guardianUserId == request.auth.uid)
         ))
       );
-      allow create: if isValidId(contractId) &&
-        ('institutionId' in request.resource.data) &&
-        isSecretaria(request.resource.data.institutionId);
-      allow update: if isValidId(contractId) &&
-        resource != null &&
-        isSecretaria(resource.data.institutionId) &&
-        request.resource.data.institutionId == resource.data.institutionId;
-      allow delete: if resource != null && isInstAdmin(resource.data.institutionId);
+      allow create, update, delete: if false;
     }
 
     match /documents/{docId} {
@@ -2211,7 +2348,7 @@ service cloud.firestore {
         isSecretaria(resource.data.institutionId) ||
         isDocente(resource.data.institutionId) ||
         isFinanceiro(resource.data.institutionId) ||
-        (isSignedIn() && resource.data.institutionId == userInstitution() && (
+        (isSignedIn() && isActiveUserDoc() && resource.data.institutionId == userInstitution() && (
           (('studentUserId' in resource.data) && resource.data.studentUserId == request.auth.uid) ||
           (('guardianUserId' in resource.data) && resource.data.guardianUserId == request.auth.uid)
         ))
@@ -2227,15 +2364,25 @@ service cloud.firestore {
     }
 
     match /documentTemplates/{templateId} {
-      allow get, list: if resource != null && isTenantUser(resource.data.institutionId);
+      allow get, list: if resource != null && (
+        (('isSystemDefault' in resource.data) && resource.data.isSystemDefault == true) ||
+        isTenantUser(resource.data.institutionId)
+      );
       allow create: if isValidId(templateId) &&
         ('institutionId' in request.resource.data) &&
-        isInstAdmin(request.resource.data.institutionId);
+        isInstAdmin(request.resource.data.institutionId) &&
+        (!('isSystemDefault' in request.resource.data) || request.resource.data.isSystemDefault != true || isSuperAdmin()) &&
+        (!('origin' in request.resource.data) || request.resource.data.origin != 'system' || isSuperAdmin());
       allow update: if isValidId(templateId) &&
         resource != null &&
         isInstAdmin(resource.data.institutionId) &&
-        request.resource.data.institutionId == resource.data.institutionId;
-      allow delete: if resource != null && isInstAdmin(resource.data.institutionId);
+        request.resource.data.institutionId == resource.data.institutionId &&
+        (!('isSystemDefault' in resource.data) || resource.data.isSystemDefault != true || isSuperAdmin()) &&
+        (!('isSystemDefault' in request.resource.data) || request.resource.data.isSystemDefault != true || isSuperAdmin()) &&
+        (!('origin' in resource.data) || resource.data.origin != 'system' || isSuperAdmin()) &&
+        (!('origin' in request.resource.data) || request.resource.data.origin == resource.data.get('origin', '') || isSuperAdmin()) &&
+        (!('sourceTemplateId' in resource.data) || request.resource.data.sourceTemplateId == resource.data.sourceTemplateId);
+      allow delete: if false; // Arquivamento lógico obrigatório
     }
 
     // -------------------------------------------------------------------------
@@ -2400,7 +2547,17 @@ service cloud.firestore {
       allow get, list: if resource != null && isInstAdmin(resource.data.institutionId);
       allow create: if isValidId(logId) &&
         ('institutionId' in request.resource.data) &&
-        isTenantUser(request.resource.data.institutionId);
+        request.resource.data.institutionId is string &&
+        request.resource.data.institutionId.size() > 0 &&
+        request.resource.data.institutionId.size() <= 128 &&
+        ('action' in request.resource.data) &&
+        request.resource.data.action is string &&
+        request.resource.data.action.size() > 0 &&
+        request.resource.data.action.size() <= 120 &&
+        !request.resource.data.action.matches('^(CONTRACT_|STUDIO_DOCUMENT_|USER_INVITATION_|SELF_SERVICE_|PUBLIC_PORTAL_|STUDIO_TEMPLATE_|CONTRACT_TEMPLATE_|JOB_APPLICATION_).*') &&
+        ('actorUid' in request.resource.data) &&
+        request.resource.data.actorUid == request.auth.uid &&
+        isStaff(request.resource.data.institutionId);
       allow update, delete: if false;
     }
 
@@ -2408,7 +2565,9 @@ service cloud.firestore {
       allow get, list: if resource != null && isInstAdmin(resource.data.institutionId);
       allow create: if isValidId(histId) &&
         ('institutionId' in request.resource.data) &&
-        isTenantUser(request.resource.data.institutionId);
+        isSecretaria(request.resource.data.institutionId) &&
+        ('actorUid' in request.resource.data) &&
+        request.resource.data.actorUid == request.auth.uid;
       allow update, delete: if false;
     }
 
@@ -2498,6 +2657,190 @@ service cloud.firestore {
       allow list: if false;
       allow create, update: if isSelf(userId) && isValidUserPreference();
       allow delete: if isSelf(userId);
+    }
+
+    // -------------------------------------------------------------------------
+    // FASE 5A: Document Studio, Modelos Versionados, Contratos, Signatários
+    // & Verificação Pública SIVEC Sem PII
+    // -------------------------------------------------------------------------
+    function isStudioTemplateManager(instId) {
+      return isSuperAdmin() || isInstAdmin(instId) || (
+        isSecretaria(instId) &&
+        hasExplicitUserPermission([
+          'studio.template_create',
+          'studio.template_edit',
+          'studio.template_publish',
+          'studio.template_archive'
+        ])
+      );
+    }
+
+    function isContractTemplateManager(instId) {
+      return isSuperAdmin() || isInstAdmin(instId) || (
+        isSecretaria(instId) &&
+        hasExplicitUserPermission(['contratos.template_manage', 'contratos.edit'])
+      );
+    }
+
+    function isValidStudioTemplateDoc(d) {
+      return ('institutionId' in d) &&
+        d.institutionId is string &&
+        d.institutionId.size() > 0 &&
+        d.institutionId.size() <= 128 &&
+        ('name' in d) && d.name is string && d.name.size() >= 2 && d.name.size() <= 200 &&
+        ('category' in d) && d.category is string && d.category.size() >= 2 && d.category.size() <= 60 &&
+        ('format' in d) && d.format in ['A4_Vertical', 'A4_Horizontal', 'Carteirinha'] &&
+        ('version' in d) && d.version is string && d.version.size() >= 1 && d.version.size() <= 40 &&
+        ('isActive' in d) && d.isActive is bool &&
+        (!('versionHistory' in d) || (d.versionHistory is list && d.versionHistory.size() <= 50));
+    }
+
+    function isValidContractTemplateDoc(d) {
+      return ('institutionId' in d) &&
+        d.institutionId is string &&
+        d.institutionId.size() > 0 &&
+        d.institutionId.size() <= 128 &&
+        ('name' in d) && d.name is string && d.name.size() >= 2 && d.name.size() <= 200 &&
+        ('title' in d) && d.title is string && d.title.size() >= 2 && d.title.size() <= 250 &&
+        ('content' in d) && d.content is string && d.content.size() >= 10 && d.content.size() <= 100000 &&
+        ('version' in d) && d.version is string && d.version.size() >= 1 && d.version.size() <= 40 &&
+        (!('versionHistory' in d) || (d.versionHistory is list && d.versionHistory.size() <= 50));
+    }
+
+    match /studioTemplates/{templateId} {
+      allow get, list: if resource != null && (
+        isSuperAdmin() ||
+        (('isSystemDefault' in resource.data) && resource.data.isSystemDefault == true && (!('institutionId' in resource.data) || resource.data.institutionId == null)) ||
+        isStaff(resource.data.institutionId)
+      );
+      allow create: if isValidId(templateId) &&
+        isValidStudioTemplateDoc(request.resource.data) &&
+        isStudioTemplateManager(request.resource.data.institutionId) &&
+        (!('isSystemDefault' in request.resource.data) || request.resource.data.isSystemDefault != true || isSuperAdmin()) &&
+        (!('origin' in request.resource.data) || request.resource.data.origin != 'system' || isSuperAdmin());
+      allow update: if isValidId(templateId) &&
+        resource != null &&
+        isValidStudioTemplateDoc(request.resource.data) &&
+        isStudioTemplateManager(resource.data.institutionId) &&
+        request.resource.data.institutionId == resource.data.institutionId &&
+        (!('isSystemDefault' in resource.data) || resource.data.isSystemDefault != true || isSuperAdmin()) &&
+        (!('isSystemDefault' in request.resource.data) || request.resource.data.isSystemDefault != true || isSuperAdmin()) &&
+        (!('origin' in resource.data) || resource.data.origin != 'system' || isSuperAdmin()) &&
+        (!('origin' in request.resource.data) || request.resource.data.origin == resource.data.get('origin', '') || isSuperAdmin()) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+        (!('createdByUid' in resource.data) || request.resource.data.createdByUid == resource.data.createdByUid) &&
+        (!('sourceTemplateId' in resource.data) || request.resource.data.sourceTemplateId == resource.data.sourceTemplateId);
+      allow delete: if false; // Arquivamento lógico obrigatório (isActive: false, archivedAt, archivedBy)
+    }
+
+    match /studioTemplateVersions/{versionId} {
+      allow get, list: if resource != null && (
+        isSuperAdmin() ||
+        isStaff(resource.data.institutionId)
+      );
+      allow create: if isValidId(versionId) &&
+        ('institutionId' in request.resource.data) &&
+        request.resource.data.institutionId is string &&
+        request.resource.data.institutionId.size() > 0 &&
+        isStudioTemplateManager(request.resource.data.institutionId) &&
+        ('templateId' in request.resource.data) && request.resource.data.templateId is string && request.resource.data.templateId.size() <= 128 &&
+        ('version' in request.resource.data) && request.resource.data.version is string && request.resource.data.version.size() <= 40 &&
+        ('savedAt' in request.resource.data) && request.resource.data.savedAt is string && request.resource.data.savedAt.size() <= 60;
+      allow update, delete: if false; // Versões históricas imutáveis
+    }
+
+    // Documentos oficiais emitidos: criação, alteração e revogação exclusivas via Cloud Functions Admin SDK
+    match /issuedDocuments/{docId} {
+      allow get, list: if resource != null && (
+        isSuperAdmin() ||
+        isStaff(resource.data.institutionId) ||
+        (isSignedIn() && isActiveUserDoc() && resource.data.institutionId == userInstitution() && (
+          (('studentUserId' in resource.data) && resource.data.studentUserId == request.auth.uid) ||
+          (('guardianUserId' in resource.data) && resource.data.guardianUserId == request.auth.uid)
+        ))
+      );
+      allow create, update, delete: if false;
+    }
+
+    match /contractTemplates/{templateId} {
+      allow get, list: if resource != null && (
+        isSuperAdmin() ||
+        (('isDefault' in resource.data) && resource.data.isDefault == true && (!('institutionId' in resource.data) || resource.data.institutionId == null)) ||
+        isSecretaria(resource.data.institutionId) ||
+        isFinanceiro(resource.data.institutionId)
+      );
+      allow create: if isValidId(templateId) &&
+        isValidContractTemplateDoc(request.resource.data) &&
+        isContractTemplateManager(request.resource.data.institutionId) &&
+        (!('isDefault' in request.resource.data) || request.resource.data.isDefault != true || isSuperAdmin()) &&
+        (!('origin' in request.resource.data) || request.resource.data.origin != 'system' || isSuperAdmin());
+      allow update: if isValidId(templateId) &&
+        resource != null &&
+        isValidContractTemplateDoc(request.resource.data) &&
+        isContractTemplateManager(resource.data.institutionId) &&
+        request.resource.data.institutionId == resource.data.institutionId &&
+        (!('isDefault' in resource.data) || resource.data.isDefault != true || isSuperAdmin()) &&
+        (!('isDefault' in request.resource.data) || request.resource.data.isDefault != true || isSuperAdmin()) &&
+        (!('origin' in resource.data) || resource.data.origin != 'system' || isSuperAdmin()) &&
+        (!('origin' in request.resource.data) || request.resource.data.origin == resource.data.get('origin', '') || isSuperAdmin()) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+        (!('createdByUid' in resource.data) || request.resource.data.createdByUid == resource.data.createdByUid) &&
+        (!('sourceTemplateId' in resource.data) || request.resource.data.sourceTemplateId == resource.data.sourceTemplateId);
+      allow delete: if false; // Arquivamento lógico obrigatório
+    }
+
+    match /contractTemplateVersions/{versionId} {
+      allow get, list: if resource != null && (
+        isSuperAdmin() ||
+        isSecretaria(resource.data.institutionId) ||
+        isFinanceiro(resource.data.institutionId)
+      );
+      allow create: if isValidId(versionId) &&
+        ('institutionId' in request.resource.data) &&
+        request.resource.data.institutionId is string &&
+        request.resource.data.institutionId.size() > 0 &&
+        isContractTemplateManager(request.resource.data.institutionId) &&
+        ('templateId' in request.resource.data) && request.resource.data.templateId is string && request.resource.data.templateId.size() <= 128 &&
+        ('version' in request.resource.data) && request.resource.data.version is string && request.resource.data.version.size() <= 40 &&
+        ('savedAt' in request.resource.data) && request.resource.data.savedAt is string && request.resource.data.savedAt.size() <= 60;
+      allow update, delete: if false; // Versões históricas imutáveis
+    }
+
+    match /officialSigners/{signerId} {
+      allow get, list: if resource != null && (
+        isSuperAdmin() ||
+        isInstAdmin(resource.data.institutionId)
+      );
+      allow create: if isValidId(signerId) &&
+        ('institutionId' in request.resource.data) &&
+        request.resource.data.institutionId is string &&
+        request.resource.data.institutionId.size() > 0 &&
+        isInstAdmin(request.resource.data.institutionId) &&
+        ('name' in request.resource.data) && request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 180 &&
+        ('role' in request.resource.data) && request.resource.data.role is string && request.resource.data.role.size() <= 60 &&
+        ('digitalSealCode' in request.resource.data) && request.resource.data.digitalSealCode is string && request.resource.data.digitalSealCode.size() <= 120 &&
+        ('isActive' in request.resource.data) && request.resource.data.isActive is bool;
+      allow update: if isValidId(signerId) &&
+        resource != null &&
+        isInstAdmin(resource.data.institutionId) &&
+        request.resource.data.institutionId == resource.data.institutionId;
+      allow delete: if false; // Desativar via isActive: false para preservar rastreabilidade
+    }
+
+    // Assinaturas de documentos: escritas exclusivas via Cloud Functions Admin SDK
+    match /documentSignatures/{sigId} {
+      allow get, list: if resource != null && (
+        isSuperAdmin() ||
+        isInstAdmin(resource.data.institutionId)
+      );
+      allow create, update, delete: if false;
+    }
+
+    // Projeção pública sem PII para verificação SIVEC/QR (escrita exclusiva via Cloud Functions Admin SDK)
+    match /publicDocumentVerifications/{code} {
+      allow get: if isValidId(code);
+      allow list: if false;
+      allow write: if false;
     }
   }
 }

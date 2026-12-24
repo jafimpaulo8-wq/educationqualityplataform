@@ -472,8 +472,9 @@ export async function bootstrapMoztechwaveIfEmpty(actor: RecruitmentActor): Prom
     }
 
     const res = await seedMoztechwaveCoursesAndVacancies(actor, { force: false });
-    moztechwaveBootstrapped = res.portalPublished;
-    return res.portalPublished;
+    const remoteOk = res.portalPublished && !res.localSyncedOnly;
+    moztechwaveBootstrapped = remoteOk;
+    return remoteOk;
   } catch (err) {
     console.warn('[MoztechwaveBootstrap] Aviso no bootstrap automático:', err);
     return false;

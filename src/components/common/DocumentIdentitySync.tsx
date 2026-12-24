@@ -8,23 +8,89 @@ import {
 import { resolveDefaultInstitutionLogo } from '../../assets/institutionalMedia';
 import { AppRoute } from '../../types';
 
-const NEUTRAL_FAVICON_DATA_URI =
-  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23090d16'/%3E%3Cpath d='M18 42V22h10c6 0 10 3.5 10 8.5S34 39 28 39h-4v3H18zm6-8h4c2.8 0 4.5-1.3 4.5-3.5S30.8 27 28 27h-4v7z' fill='%2338bdf8'/%3E%3C/svg%3E";
+const SYSTEM_FAVICON_URL = '/sigar-logo.svg';
+const SYSTEM_OG_IMAGE_PATH = '/og-sigar.jpg';
+
+function detectFaviconMimeType(href: string): string | null {
+  const lower = href.trim().toLowerCase();
+  if (lower.startsWith('data:image/svg+xml') || /\.svg(\?|#|$)/.test(lower)) return 'image/svg+xml';
+  if (lower.startsWith('data:image/png') || /\.png(\?|#|$)/.test(lower)) return 'image/png';
+  if (lower.startsWith('data:image/jpeg') || lower.startsWith('data:image/jpg') || /\.(jpe?g)(\?|#|$)/.test(lower)) {
+    return 'image/jpeg';
+  }
+  if (lower.startsWith('data:image/webp') || /\.webp(\?|#|$)/.test(lower)) return 'image/webp';
+  if (lower.startsWith('data:image/gif') || /\.gif(\?|#|$)/.test(lower)) return 'image/gif';
+  if (lower.startsWith('data:image/x-icon') || lower.startsWith('data:image/vnd.microsoft.icon') || /\.ico(\?|#|$)/.test(lower)) {
+    return 'image/x-icon';
+  }
+  return null;
+}
 
 function setDocumentFavicon(href: string) {
   if (typeof document === 'undefined') return;
-  const rels = ['icon', 'shortcut icon'];
-  rels.forEach(rel => {
+  const resolvedHref = href || SYSTEM_FAVICON_URL;
+  const mimeType = detectFaviconMimeType(resolvedHref);
+  const rels = ['icon', 'shortcut icon', 'apple-touch-icon'];
+  rels.forEach((rel) => {
     let link = document.querySelector(`link[rel="${rel}"]`) as HTMLLinkElement | null;
     if (!link) {
       link = document.createElement('link');
       link.rel = rel;
       document.head.appendChild(link);
     }
-    if (link.href !== href) {
-      link.href = href;
+    if (rel === 'apple-touch-icon') {
+      link.removeAttribute('type');
+    } else if (mimeType) {
+      if (link.type !== mimeType) link.type = mimeType;
+    } else {
+      link.removeAttribute('type');
+    }
+    if (link.getAttribute('href') !== resolvedHref) {
+      link.href = resolvedHref;
     }
   });
+}
+
+function setMetaTag(selectorAttr: 'name' | 'property', key: string, content: string) {
+  if (typeof document === 'undefined') return;
+  let meta = document.querySelector(`meta[${selectorAttr}="${key}"]`) as HTMLMetaElement | null;
+  if (!meta) {
+    meta = document.createElement('meta');
+    meta.setAttribute(selectorAttr, key);
+    document.head.appendChild(meta);
+  }
+  if (meta.getAttribute('content') !== content) {
+    meta.setAttribute('content', content);
+  }
+}
+
+function syncShareMetadata(params: {
+  title: string;
+  description: string;
+  imageUrl: string;
+  imageAlt: string;
+  siteName?: string;
+}) {
+  if (typeof document === 'undefined') return;
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const currentUrl = typeof window !== 'undefined' ? window.location.href : origin;
+  const absoluteImageUrl =
+    params.imageUrl.startsWith('http://') || params.imageUrl.startsWith('https://')
+      ? params.imageUrl
+      : `${origin}${params.imageUrl.startsWith('/') ? '' : '/'}${params.imageUrl}`;
+
+  setMetaTag('name', 'description', params.description);
+  setMetaTag('property', 'og:type', 'website');
+  setMetaTag('property', 'og:site_name', params.siteName || 'SIGAR PRO');
+  setMetaTag('property', 'og:title', params.title);
+  setMetaTag('property', 'og:description', params.description);
+  setMetaTag('property', 'og:image', absoluteImageUrl);
+  setMetaTag('property', 'og:image:alt', params.imageAlt);
+  setMetaTag('property', 'og:url', currentUrl);
+  setMetaTag('name', 'twitter:card', 'summary_large_image');
+  setMetaTag('name', 'twitter:title', params.title);
+  setMetaTag('name', 'twitter:description', params.description);
+  setMetaTag('name', 'twitter:image', absoluteImageUrl);
 }
 
 function isValidImageUrl(url?: string): boolean {
@@ -36,6 +102,24 @@ function isValidImageUrl(url?: string): boolean {
     trimmed.startsWith('data:image/') ||
     trimmed.startsWith('/')
   );
+}
+
+function buildOgImageUrl(params: {
+  slug?: string;
+  institutionId?: string;
+  explicitHttpLogo?: string;
+}): string {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  if (params.slug) {
+    return `${origin}/api/og-image?slug=${encodeURIComponent(params.slug)}`;
+  }
+  if (params.institutionId) {
+    return `${origin}/api/og-image?inst=${encodeURIComponent(params.institutionId)}`;
+  }
+  if (params.explicitHttpLogo && /^https?:\/\//i.test(params.explicitHttpLogo)) {
+    return params.explicitHttpLogo;
+  }
+  return `${origin}${SYSTEM_OG_IMAGE_PATH}`;
 }
 
 function getAuthenticatedRouteLabel(route: AppRoute): string {
@@ -63,6 +147,8 @@ function getAuthenticatedRouteLabel(route: AppRoute): string {
     case 'avaliacoes':
     case 'pautas':
       return 'Pautas & Avaliações';
+    case 'boletim':
+      return 'Boletim do Aluno';
     case 'pagamentos':
     case 'financial_manager':
     case 'caixa_escolar':
@@ -70,6 +156,7 @@ function getAuthenticatedRouteLabel(route: AppRoute): string {
       return 'Finanças & Pagamentos';
     case 'studio':
     case 'studio_editor':
+    case 'emitir_certificado':
       return 'Certificados & Documentos';
     case 'contratos':
     case 'contratos_editor':
@@ -93,9 +180,10 @@ function getAuthenticatedRouteLabel(route: AppRoute): string {
 }
 
 /**
- * Mantém o título da aba (`document.title`) e o favicon (`<link rel="icon">`)
- * sincronizados com a instituição ativa ou portal público por slug (Inscrições, Vagas e Pagamentos),
- * revertendo de forma limpa após logout, troca de instituição ou rotas neutras.
+ * Mantém o título da aba (`document.title`), o favicon (`<link rel="icon">`, `<link rel="apple-touch-icon">`)
+ * e os metadados OpenGraph/Twitter (`og:image`, `og:title`, `og:description`) sincronizados com a instituição ativa,
+ * portais públicos, verificador SIVEC, ativação de conta ou emissor de certificados,
+ * revertendo de forma limpa para a identidade oficial SIGAR PRO em rotas neutras.
  */
 export const DocumentIdentitySync: React.FC = () => {
   const { activeInstitution, currentRoute, firebaseUser, publicPortalIdentity } = useApp();
@@ -103,6 +191,8 @@ export const DocumentIdentitySync: React.FC = () => {
   useEffect(() => {
     const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
     const hash = typeof window !== 'undefined' ? window.location.hash : '';
+    const searchParams =
+      typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
 
     const hasInstPrefix =
       pathname.includes('/instituicao') ||
@@ -122,63 +212,174 @@ export const DocumentIdentitySync: React.FC = () => {
       isPublicRegistrationPath(pathname, hash) ||
       currentRoute === 'inscricao_publica';
 
-    // 1. Portal público / independente por slug institucional (Inscrições, Vagas ou Pagamentos)
-    if ((isPaymentPortalRoute || isJobsPortalRoute || isRegistrationPortalRoute) && publicPortalIdentity?.officialName) {
+    const isCertificateTabRoute =
+      pathname.startsWith('/emitir-certificado') ||
+      hash.includes('emitir-certificado') ||
+      searchParams.get('route') === 'emitir_certificado' ||
+      currentRoute === 'emitir_certificado';
+
+    const isVerifyRoute =
+      pathname.startsWith('/verify') ||
+      currentRoute === 'public_verify' ||
+      (currentRoute as string) === 'sivec_verify_public';
+
+    const isActivateRoute =
+      pathname.startsWith('/ativar-conta') ||
+      hash.includes('ativar-conta') ||
+      currentRoute === 'ativar_conta';
+
+    // 1. Portal / separador com identidade institucional resolvida (Inscrições, Vagas, Pagamentos, Certificados, Verify, Convite)
+    if (
+      (isPaymentPortalRoute ||
+        isJobsPortalRoute ||
+        isRegistrationPortalRoute ||
+        isCertificateTabRoute ||
+        isVerifyRoute ||
+        isActivateRoute) &&
+      publicPortalIdentity?.officialName
+    ) {
+      let title = `${publicPortalIdentity.officialName} | SIGAR PRO`;
+      let description = `${publicPortalIdentity.officialName} — Portal Oficial integrado no SIGAR PRO.`;
+
       if (isPaymentPortalRoute) {
-        document.title = `Portal de Pagamentos — ${publicPortalIdentity.officialName} | SIGAR PRO`;
+        title = `Portal de Pagamentos — ${publicPortalIdentity.officialName} | SIGAR PRO`;
+        description = `Consulte propinas, referências e envie comprovativos de pagamento para ${publicPortalIdentity.officialName}.`;
       } else if (isJobsPortalRoute) {
-        document.title = `Portal de Vagas — ${publicPortalIdentity.officialName} | SIGAR PRO`;
-      } else {
-        document.title = `Portal de Inscrições — ${publicPortalIdentity.officialName} | SIGAR PRO`;
+        title = `Portal de Vagas — ${publicPortalIdentity.officialName} | SIGAR PRO`;
+        description = `Candidaturas, concursos e oportunidades de carreira em ${publicPortalIdentity.officialName}.`;
+      } else if (isRegistrationPortalRoute) {
+        title = `Inscrições Online — ${publicPortalIdentity.officialName} | SIGAR PRO`;
+        description = `Cursos, propinas e inscrição online oficial em ${publicPortalIdentity.officialName}.`;
+      } else if (isCertificateTabRoute) {
+        title = `Emissor de Certificados — ${publicPortalIdentity.officialName} | SIGAR PRO`;
+        description = `Emissão e registo oficial de certificados SIVEC de ${publicPortalIdentity.officialName}.`;
+      } else if (isVerifyRoute) {
+        title = `Verificação SIVEC — ${publicPortalIdentity.officialName} | SIGAR PRO`;
+        description = `Consulta pública de autenticidade de credenciais emitidas por ${publicPortalIdentity.officialName}.`;
+      } else if (isActivateRoute) {
+        title = `Activação de Conta — ${publicPortalIdentity.officialName} | SIGAR PRO`;
+        description = `Activação de acesso institucional para ${publicPortalIdentity.officialName} no SIGAR PRO.`;
       }
+
+      document.title = title;
       const iconCandidate =
         publicPortalIdentity.faviconUrl ||
         publicPortalIdentity.logoUrl ||
         publicPortalIdentity.emblemUrl ||
         resolveDefaultInstitutionLogo(publicPortalIdentity.institutionId || publicPortalIdentity.slug);
-      setDocumentFavicon(isValidImageUrl(iconCandidate) ? iconCandidate! : NEUTRAL_FAVICON_DATA_URI);
+      setDocumentFavicon(isValidImageUrl(iconCandidate) ? iconCandidate! : SYSTEM_FAVICON_URL);
+      syncShareMetadata({
+        title,
+        description,
+        imageUrl: buildOgImageUrl({
+          slug: publicPortalIdentity.slug,
+          institutionId: publicPortalIdentity.institutionId,
+          explicitHttpLogo: publicPortalIdentity.logoUrl || publicPortalIdentity.emblemUrl
+        }),
+        imageAlt: `Logótipo oficial de ${publicPortalIdentity.officialName}`,
+        siteName: `${publicPortalIdentity.officialName} · SIGAR PRO`
+      });
       return;
     }
 
-    // 2. Rotas públicas neutras (sem slug institucional) ou utilizador sem sessão autenticada
+    // 2. Separador de emissão de certificado sem publicPortalIdentity ainda publicado -> usar activeInstitution
+    if (isCertificateTabRoute) {
+      const identity = resolveInstitutionIdentity(activeInstitution);
+      if (identity.hasInstitution && identity.officialName) {
+        const title = `Emissor de Certificados — ${identity.officialName} | SIGAR PRO`;
+        document.title = title;
+        const iconCandidate = identity.faviconUrl || identity.logoUrl || identity.emblemUrl;
+        setDocumentFavicon(isValidImageUrl(iconCandidate) ? iconCandidate : SYSTEM_FAVICON_URL);
+        syncShareMetadata({
+          title,
+          description: `Emissão oficial de certificados e diplomas SIVEC — ${identity.officialName}.`,
+          imageUrl: buildOgImageUrl({
+            slug: activeInstitution?.slug,
+            institutionId: identity.id,
+            explicitHttpLogo: identity.logoUrl
+          }),
+          imageAlt: `Logótipo oficial de ${identity.officialName}`,
+          siteName: `${identity.officialName} · SIGAR PRO`
+        });
+        return;
+      }
+    }
+
+    // 3. Rotas públicas neutras (sem slug institucional) ou utilizador sem sessão autenticada
     if (
       !firebaseUser ||
       currentRoute === 'public_portal' ||
-      currentRoute === 'public_verify' ||
-      currentRoute === 'sivec_verify_public' ||
-      currentRoute === 'vagas_publicas' ||
-      currentRoute === 'inscricao_publica'
+      isVerifyRoute ||
+      isJobsPortalRoute ||
+      isRegistrationPortalRoute ||
+      isActivateRoute
     ) {
-      if (currentRoute === 'public_verify' || currentRoute === 'sivec_verify_public') {
-        document.title = 'Verificação Pública SIVEC | SIGAR PRO';
-      } else if (currentRoute === 'vagas_publicas') {
-        document.title = 'Portal de Vagas & Recrutamento | SIGAR PRO';
-      } else if (currentRoute === 'inscricao_publica') {
-        document.title = 'Portais de Inscrição Online | SIGAR PRO';
-      } else {
-        document.title = 'SIGAR PRO | Plataforma Integrada de Gestão Académica';
+      let title = 'SIGAR PRO | Plataforma Integrada de Gestão Académica';
+      let description =
+        'SIGAR PRO — Sistema Integrado de Gestão Escolar e Académica (Matrículas, Pautas, Financeiro, Certificados, Portaria e Verificação SIVEC).';
+
+      if (isVerifyRoute) {
+        title = 'Verificação Pública SIVEC | SIGAR PRO';
+        description = 'Validação pública de certificados, diplomas e carteirinhas estudantis via código QR e SIVEC.';
+      } else if (isJobsPortalRoute) {
+        title = 'Portal de Vagas & Recrutamento | SIGAR PRO';
+        description = 'Consulte concursos públicos, vagas docentes e oportunidades administrativas nas instituições parceiras do SIGAR PRO.';
+      } else if (isRegistrationPortalRoute) {
+        title = 'Portais de Inscrição Online | SIGAR PRO';
+        description = 'Aceda aos portais oficiais de inscrição online das instituições integradas no SIGAR PRO.';
+      } else if (isActivateRoute) {
+        title = 'Activação de Conta Institucional | SIGAR PRO';
+        description = 'Active a sua conta convidada e aceda ao seu portal académico ou administrativo no SIGAR PRO.';
       }
-      setDocumentFavicon(NEUTRAL_FAVICON_DATA_URI);
+
+      document.title = title;
+      setDocumentFavicon(SYSTEM_FAVICON_URL);
+      syncShareMetadata({
+        title,
+        description,
+        imageUrl: SYSTEM_OG_IMAGE_PATH,
+        imageAlt: 'SIGAR PRO — Plataforma Integrada de Gestão Académica & SIVEC',
+        siteName: 'SIGAR PRO'
+      });
       return;
     }
 
-    // 3. Sessão autenticada com instituição ativa
+    // 4. Sessão autenticada com instituição ativa
     const identity = resolveInstitutionIdentity(activeInstitution);
     if (identity.hasInstitution && identity.officialName) {
       const routeLabel = getAuthenticatedRouteLabel(currentRoute);
-      document.title = routeLabel
+      const title = routeLabel
         ? `${routeLabel} — ${identity.officialName} | SIGAR PRO`
         : `${identity.officialName} | SIGAR PRO`;
+      document.title = title;
       const iconCandidate = identity.faviconUrl || identity.logoUrl || identity.emblemUrl;
-      setDocumentFavicon(isValidImageUrl(iconCandidate) ? iconCandidate : NEUTRAL_FAVICON_DATA_URI);
+      setDocumentFavicon(isValidImageUrl(iconCandidate) ? iconCandidate : SYSTEM_FAVICON_URL);
+      syncShareMetadata({
+        title,
+        description: `${identity.officialName} — Gestão Escolar, Académica e Financeira no SIGAR PRO.`,
+        imageUrl: buildOgImageUrl({
+          slug: activeInstitution?.slug,
+          institutionId: identity.id,
+          explicitHttpLogo: identity.logoUrl
+        }),
+        imageAlt: `Logótipo oficial de ${identity.officialName}`,
+        siteName: `${identity.officialName} · SIGAR PRO`
+      });
       return;
     }
 
-    // 4. Fallback neutro (ex: Super Admin antes de selecionar instituição)
-    document.title = 'SIGAR PRO | Administração Central';
-    setDocumentFavicon(NEUTRAL_FAVICON_DATA_URI);
+    // 5. Fallback neutro (ex: Super Admin antes de selecionar instituição)
+    const adminTitle = 'SIGAR PRO | Administração Central';
+    document.title = adminTitle;
+    setDocumentFavicon(SYSTEM_FAVICON_URL);
+    syncShareMetadata({
+      title: adminTitle,
+      description: 'Painel Central Multi-Institucional da Plataforma SIGAR PRO.',
+      imageUrl: SYSTEM_OG_IMAGE_PATH,
+      imageAlt: 'SIGAR PRO — Plataforma Integrada de Gestão Académica & SIVEC',
+      siteName: 'SIGAR PRO'
+    });
   }, [activeInstitution, currentRoute, firebaseUser, publicPortalIdentity]);
 
   return null;
 };
-

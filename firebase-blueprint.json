@@ -70,6 +70,37 @@
       },
       "required": ["id", "institutionId", "code", "fullName", "documentNumber", "status"]
     },
+    "StudentEnrollment": {
+      "title": "StudentEnrollment",
+      "description": "Period or academic-year scoped enrollment linked to a permanent student record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentCode": { "type": "string", "maxLength": 64 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "institutionId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "academicYear": { "type": "string", "maxLength": 40 },
+        "period": { "type": "string", "maxLength": 60 },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "courseName": { "type": "string", "maxLength": 200 },
+        "classLevel": { "type": "string", "maxLength": 80 },
+        "room": { "type": "string", "maxLength": 80 },
+        "classGroupId": { "type": "string", "maxLength": 128 },
+        "classGroupName": { "type": "string", "maxLength": 200 },
+        "regime": { "type": "string", "maxLength": 50 },
+        "enrollmentDate": { "type": "string", "maxLength": 30 },
+        "status": { "type": "string", "maxLength": 30 },
+        "isRenewal": { "type": "boolean" },
+        "previousEnrollmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "statusReason": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["id", "studentId", "institutionId", "academicYear", "enrollmentDate", "status", "isRenewal"]
+    },
     "Course": {
       "title": "Course",
       "description": "Curricular course or professional training module",
@@ -244,6 +275,8 @@
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
         "code": { "type": "string", "maxLength": 64 },
+        "trackingToken": { "type": "string", "maxLength": 128 },
+        "slug": { "type": "string", "maxLength": 128 },
         "institutionId": { "type": "string", "maxLength": 128 },
         "branchId": { "type": "string", "maxLength": 128 },
         "fullName": { "type": "string", "maxLength": 200 },
@@ -261,9 +294,57 @@
         "paymentAmount": { "type": "number" },
         "termsAccepted": { "type": "boolean" },
         "termsAcceptedAt": { "type": "string", "maxLength": 50 },
+        "submittedAt": { "type": "string", "maxLength": 50 },
         "createdAt": { "type": "string", "maxLength": 50 }
       },
-      "required": ["id", "code", "institutionId", "fullName", "documentNumber", "status"]
+      "required": ["id", "code", "institutionId", "fullName", "status"]
+    },
+    "PublicInstitution": {
+      "title": "PublicInstitution",
+      "description": "Sanitized public portal metadata and course offer indexed by institutional slug (zero private financial numbers)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "institutionId": { "type": "string", "maxLength": 128 },
+        "slug": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 250 },
+        "code": { "type": "string", "maxLength": 64 },
+        "type": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["id", "institutionId", "slug", "name"]
+    },
+    "ApplicationTracking": {
+      "title": "ApplicationTracking",
+      "description": "PII-free public course application tracking record keyed by tracking token or application code",
+      "type": "object",
+      "properties": {
+        "token": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "maxLength": 64 },
+        "applicationId": { "type": "string", "maxLength": 128 },
+        "slug": { "type": "string", "maxLength": 128 },
+        "institutionId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "maxLength": 50 },
+        "paymentStatus": { "type": "string", "maxLength": 50 },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "courseName": { "type": "string", "maxLength": 200 },
+        "maskedName": { "type": "string", "maxLength": 120 },
+        "submittedAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["institutionId", "status", "paymentStatus"]
+    },
+    "CourseApplicationDedup": {
+      "title": "CourseApplicationDedup",
+      "description": "PII-free SHA-256 deduplication marker for public course applications",
+      "type": "object",
+      "properties": {
+        "institutionId": { "type": "string", "maxLength": 128 },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "dedupHash": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["institutionId", "courseId", "dedupHash"]
     },
     "StudentInvitation": {
       "title": "StudentInvitation",
@@ -373,6 +454,163 @@
         "updatedAt": { "type": "string", "maxLength": 50 }
       },
       "required": ["token", "applicationCode", "applicationId", "vacancyId", "institutionId", "status"]
+    },
+    "StudioTemplate": {
+      "title": "StudioTemplate",
+      "description": "Institution-scoped or read-only global Document Studio template with version history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "institutionId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 60 },
+        "format": { "type": "string", "enum": ["A4_Vertical", "A4_Horizontal", "Carteirinha"] },
+        "version": { "type": "string", "maxLength": 40 },
+        "isActive": { "type": "boolean" },
+        "isSystemDefault": { "type": "boolean" },
+        "origin": { "type": "string", "enum": ["system", "institution", "imported"] },
+        "sourceTemplateId": { "type": "string", "maxLength": 128 },
+        "archivedAt": { "type": "string", "maxLength": 60 },
+        "archivedBy": { "type": "string", "maxLength": 150 },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "institutionId", "name", "category", "format", "version", "isActive"]
+    },
+    "StudioTemplateVersion": {
+      "title": "StudioTemplateVersion",
+      "description": "Immutable historical snapshot of a Document Studio template version",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "institutionId": { "type": "string", "maxLength": 128 },
+        "templateId": { "type": "string", "maxLength": 128 },
+        "version": { "type": "string", "maxLength": 40 },
+        "changeNotes": { "type": "string", "maxLength": 500 },
+        "savedBy": { "type": "string", "maxLength": 150 },
+        "savedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "institutionId", "templateId", "version", "savedAt"]
+    },
+    "IssuedDocument": {
+      "title": "IssuedDocument",
+      "description": "Issued document with immutable rendered snapshot and SHA-256 integrity digest",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "institutionId": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentUserId": { "type": "string", "maxLength": 128 },
+        "templateId": { "type": "string", "maxLength": 128 },
+        "templateVersion": { "type": "string", "maxLength": 40 },
+        "docNumber": { "type": "string", "maxLength": 120 },
+        "integrityHashSha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+        "status": { "type": "string", "enum": ["emitido", "revogado"] },
+        "issuedAt": { "type": "string", "maxLength": 60 },
+        "issuedByUid": { "type": "string", "maxLength": 128 },
+        "revokedAt": { "type": "string", "maxLength": 60 },
+        "revokedByUid": { "type": "string", "maxLength": 128 },
+        "revocationReason": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "institutionId", "studentId", "templateId", "templateVersion", "docNumber", "integrityHashSha256", "status", "issuedAt", "issuedByUid"]
+    },
+    "ContractTemplate": {
+      "title": "ContractTemplate",
+      "description": "Contract template scoped by institution with immutable version lineage",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "institutionId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 200 },
+        "title": { "type": "string", "maxLength": 250 },
+        "content": { "type": "string", "maxLength": 100000 },
+        "version": { "type": "string", "maxLength": 40 },
+        "isDefault": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "institutionId", "name", "title", "content", "version"]
+    },
+    "ContractTemplateVersion": {
+      "title": "ContractTemplateVersion",
+      "description": "Immutable historical snapshot of a contract template version",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "institutionId": { "type": "string", "maxLength": 128 },
+        "templateId": { "type": "string", "maxLength": 128 },
+        "version": { "type": "string", "maxLength": 40 },
+        "changeNotes": { "type": "string", "maxLength": 500 },
+        "savedBy": { "type": "string", "maxLength": 150 },
+        "savedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "institutionId", "templateId", "version", "savedAt"]
+    },
+    "Contract": {
+      "title": "Contract",
+      "description": "Issued student contract with non-deletable audit history and explicit signing workflow",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "institutionId": { "type": "string", "maxLength": 128 },
+        "referenceNumber": { "type": "string", "maxLength": 120 },
+        "templateId": { "type": "string", "maxLength": 128 },
+        "templateVersion": { "type": "string", "maxLength": 40 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentUserId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["ativo", "renovado", "encerrado", "cancelado"] },
+        "integrityHashSha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "institutionId", "referenceNumber", "templateId", "studentId", "status"]
+    },
+    "OfficialSigner": {
+      "title": "OfficialSigner",
+      "description": "Authorized institutional signer directory isolated by institutionId",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "institutionId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 180 },
+        "role": { "type": "string", "maxLength": 60 },
+        "signerTitle": { "type": "string", "maxLength": 150 },
+        "digitalSealCode": { "type": "string", "maxLength": 120 },
+        "isActive": { "type": "boolean" },
+        "registeredAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "institutionId", "name", "role", "digitalSealCode", "isActive"]
+    },
+    "DocumentSignature": {
+      "title": "DocumentSignature",
+      "description": "Immutable digital signature record linked to a document and institution",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "institutionId": { "type": "string", "maxLength": 128 },
+        "signerName": { "type": "string", "maxLength": 180 },
+        "role": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["pendente", "solicitada", "assinado", "recusado", "expirado"] },
+        "verificationHash": { "type": "string", "maxLength": 128 },
+        "signedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "institutionId", "signerName", "status", "verificationHash"]
+    },
+    "PublicDocumentVerification": {
+      "title": "PublicDocumentVerification",
+      "description": "Zero-PII public verification projection written exclusively by Cloud Functions",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 128 },
+        "valid": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["emitido", "revogado", "valido"] },
+        "documentType": { "type": "string", "maxLength": 60 },
+        "institutionName": { "type": "string", "maxLength": 200 },
+        "courseName": { "type": "string", "maxLength": 200 },
+        "issuedDate": { "type": "string", "maxLength": 40 },
+        "templateVersion": { "type": "string", "maxLength": 40 },
+        "integrityHashSha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+        "revokedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["code", "valid", "status", "documentType", "institutionName"]
     }
   },
   "firestore": {
@@ -402,7 +640,11 @@
     },
     "/students/{studentId}": {
       "schema": "Student",
-      "description": "Student records belonging to institutions and branches"
+      "description": "Permanent student records belonging to institutions and branches"
+    },
+    "/enrollments/{enrollmentId}": {
+      "schema": "StudentEnrollment",
+      "description": "Academic-year and period enrollments linked to permanent student records"
     },
     "/courses/{courseId}": {
       "schema": "Course",
@@ -436,13 +678,65 @@
       "schema": "GateAccessLog",
       "description": "Physical gate access logs per institution"
     },
+    "/institutions/{institutionId}/applications/{applicationId}": {
+      "schema": "RegistrationApplication",
+      "description": "Institution-scoped mirror of course registration applications"
+    },
+    "/institutions/{institutionId}/courseApplicationDedup/{dedupId}": {
+      "schema": "CourseApplicationDedup",
+      "description": "PII-free deduplication markers for public course applications"
+    },
+    "/publicInstitutions/{slug}": {
+      "schema": "PublicInstitution",
+      "description": "Sanitized public registration portal metadata indexed by institutional slug"
+    },
     "/applications/{applicationId}": {
       "schema": "RegistrationApplication",
       "description": "Online admissions and candidate applications per institution"
     },
+    "/applicationTracking/{token}": {
+      "schema": "ApplicationTracking",
+      "description": "PII-free public course application tracking records keyed by tracking token or code"
+    },
     "/studentInvitations/{invitationId}": {
       "schema": "StudentInvitation",
       "description": "Secure single-use student invitation tokens for Portal do Aluno activation"
+    },
+    "/studioTemplates/{templateId}": {
+      "schema": "StudioTemplate",
+      "description": "Document Studio templates isolated per institution (global defaults read-only)"
+    },
+    "/studioTemplateVersions/{versionId}": {
+      "schema": "StudioTemplateVersion",
+      "description": "Immutable historical version snapshots for Document Studio templates"
+    },
+    "/issuedDocuments/{docId}": {
+      "schema": "IssuedDocument",
+      "description": "Issued documents with frozen snapshots and SHA-256 verification digests"
+    },
+    "/contractTemplates/{templateId}": {
+      "schema": "ContractTemplate",
+      "description": "Contract templates isolated per institution with preserved version history"
+    },
+    "/contractTemplateVersions/{versionId}": {
+      "schema": "ContractTemplateVersion",
+      "description": "Immutable historical version snapshots for contract templates"
+    },
+    "/contracts/{contractId}": {
+      "schema": "Contract",
+      "description": "Issued student contracts with non-deletable lifecycle audit history"
+    },
+    "/officialSigners/{signerId}": {
+      "schema": "OfficialSigner",
+      "description": "Official institutional signers directory isolated by institutionId"
+    },
+    "/documentSignatures/{sigId}": {
+      "schema": "DocumentSignature",
+      "description": "Institutional digital signature audit records"
+    },
+    "/publicDocumentVerifications/{code}": {
+      "schema": "PublicDocumentVerification",
+      "description": "Zero-PII public verification projection managed exclusively by Cloud Functions"
     }
   }
 }

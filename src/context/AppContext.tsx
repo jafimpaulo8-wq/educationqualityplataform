@@ -19,6 +19,9 @@ import {
   UserRole,
   StudentTermination,
   StudentStatus,
+  EnrollmentStatus,
+  StudentEnrollment,
+  DuplicateStudentMatch,
   DocumentSignature,
   CashRegisterSession,
   CashTransaction,
@@ -138,6 +141,18 @@ import { bootstrapMoztechwaveIfEmpty } from '../services/moztechwaveBootstrap';
 import { generateDigitalSeal, generateVerificationHash, checkUserSignatureAuthorization } from '../utils/signatureSecurity';
 import { resolveInstitutionIdentity } from '../utils/institutionIdentity';
 import { openExternalLink } from '../utils/openExternalLink';
+import {
+  forkSystemTemplateForInstitution,
+  appendTemplateVersion,
+  loadStudioTemplatesScoped,
+  saveStudioTemplatesForInstitution
+} from '../services/documents/studioTemplateService';
+import {
+  loadContractTemplatesForInstitution,
+  saveContractTemplatesForInstitution,
+  loadGeneratedContractsForInstitution,
+  saveGeneratedContractsForInstitution
+} from '../services/contracts/contractsService';
 import { 
   INITIAL_INSTITUTIONS, 
   INITIAL_STUDENTS, 
@@ -146,7 +161,6 @@ import {
   INITIAL_TRANSFERS,
   INITIAL_SCHEDULES,
   CONTRACT_TEMPLATES, 
-  INITIAL_GENERATED_CONTRACTS, 
   INITIAL_NOTIFICATIONS,
   INITIAL_CASH_SESSIONS,
   INITIAL_LESSONS,
@@ -158,9 +172,7 @@ import {
   INITIAL_NOTICES,
   INITIAL_REGISTRATIONS,
   INITIAL_CALCULATION_FORMULAS,
-  INITIAL_EVALUATIONS,
   INITIAL_INTERNSHIPS,
-  INITIAL_PAUTA_HOMOLOGATIONS,
   CERTIFICATES_DATA
 } from '../data/mockData';
 import { createEmptyOnlineRegistrationConfig, isCourseSoldOut } from '../utils/registrationConfigUtils';
@@ -176,6 +188,20 @@ import {
 } from '../data/whatsappData';
 import { INITIAL_ANNOUNCEMENTS } from '../data/announcementsData';
 import { soundManager } from '../utils/audio';
+import {
+  buildLegacyDerivedEnrollment,
+  compareEnrollmentsChronologically,
+  deriveAcademicYearFromDate,
+  findPotentialDuplicateStudents,
+  mapEnrollmentStatusToStudentStatus,
+  mapStudentStatusToEnrollmentStatus,
+  resolveEffectiveEnrollmentsForStudent,
+  validateNewEnrollmentForStudent
+} from '../utils/studentEnrollmentUtils';
+import {
+  filterScopedApplications,
+  formatApplicationsReadError
+} from '../utils/applicationVisibilityUtils';
 import { httpsCallable } from 'firebase/functions';
 import {
   assertEmulatorsAvailable,
@@ -193,7 +219,10 @@ import {
   saveInstitutionToFirestore,
   saveInstitutionPublicConfigToFirestore,
   getStudentsByInstitution,
-  saveStudentToFirestore, 
+  saveStudentToFirestore,
+  getEnrollmentsByInstitution,
+  getEnrollmentsByStudent,
+  saveEnrollmentToFirestore,
   getCoursesByInstitution,
   saveCourseToFirestore,
   deleteCourseFromFirestore,
@@ -222,6 +251,7 @@ import {
   getPaymentsByInstitution,
   getApplicationsByInstitution,
   subscribeApplicationsByInstitution,
+  createApplicationInFirestore,
   saveApplicationToFirestore,
   syncApplicationStatusToSubcollections,
   deleteApplicationFromFirestore,
@@ -265,7 +295,7 @@ import {
 } from '../services/paymentPortalService';
 import { authService } from '../auth/authService';
 import { tenantManager } from '../auth/tenantContext';
-import { ROLE_DEFINITIONS, toCanonicalRole } from '../types/rbac';
+import { ROLE_DEFINITIONS, toCanonicalRole, Permission } from '../types/rbac';
 import { getDefaultRouteForRole, getRoleDisplayName } from '../security/routeSecurity';
 import {
   getMaputoDateTimeInfo,
@@ -373,15 +403,56 @@ interface AppContextType {
     status: 'normal' | 'warning' | 'critical' | 'exceeded';
   };
 
-  // Students (Strictly Isolated by Institution & Branch)
+  // Students & Decoupled Enrollments (Strictly Isolated by Institution & Branch)
   students: Student[];
   selectedStudent: Student | null;
+  studentEnrollments: StudentEnrollment[];
+  allStudentEnrollments: StudentEnrollment[];
   addStudent: (studentData: Omit<Student, 'id' | 'code'>) => Student;
+  addStudentAsync: (
+    studentData: Omit<Student, 'id' | 'code'> & {
+      academicYear?: string;
+      enrollmentPeriod?: string;
+      classLevel?: string;
+      room?: string;
+      enrollmentStatus?: EnrollmentStatus;
+      allowDuplicateConfirmed?: boolean;
+    }
+  ) => Promise<Student>;
   updateStudent: (id: string, updates: Partial<Student>) => void;
   deleteStudent: (id: string) => void;
   terminateStudent: (studentId: string, terminationData: StudentTermination) => void;
   reactivateStudent: (studentId: string, newStatus: StudentStatus, reactivationReason: string, responsibleUser: string) => void;
   changeStudentStatus: (studentId: string, newStatus: StudentStatus, justification?: string, responsibleUser?: string) => void;
+  findDuplicateStudents: (params: {
+    documentNumber?: string;
+    fullName?: string;
+    birthDate?: string;
+    institutionId?: string;
+    excludeStudentId?: string;
+  }) => DuplicateStudentMatch[];
+  createStudentEnrollment: (params: {
+    studentId: string;
+    academicYear: string;
+    period?: string;
+    courseId?: string;
+    courseName?: string;
+    classLevel?: string;
+    room?: string;
+    classGroupId?: string;
+    classGroupName?: string;
+    regime?: string;
+    enrollmentDate?: string;
+    status?: EnrollmentStatus;
+    notes?: string;
+    actorName?: string;
+  }) => Promise<StudentEnrollment>;
+  updateStudentEnrollmentStatus: (
+    enrollmentId: string,
+    newStatus: EnrollmentStatus,
+    reason?: string,
+    actorName?: string
+  ) => Promise<StudentEnrollment | null>;
 
   // Courses & Classes (Strictly Isolated by Institution & Branch)
   courses: Course[];
@@ -500,7 +571,13 @@ interface AppContextType {
   pautaHomologations: PautaHomologationRecord[];
   allPautaHomologations: PautaHomologationRecord[];
   homologatePauta: (data: Omit<PautaHomologationRecord, 'id' | 'homologatedAt'>) => void;
-  overrideStudentPautaSituation: (pautaKey: string, studentId: string, newSituation: PautaSituacao, justification: string) => void;
+  overrideStudentPautaSituation: (
+    pautaKey: string,
+    studentId: string,
+    newSituation: PautaSituacao,
+    justification: string,
+    previousSituation?: PautaSituacao
+  ) => void;
 
   // 20. MÓDULO DE ESTÁGIOS CURRICULARES E PROFISSIONAIS
   internships: InternshipContract[];
@@ -573,15 +650,14 @@ interface AppContextType {
   generatedContracts: GeneratedContract[];
   saveContractTemplate: (template: ContractTemplate) => void;
   createContractTemplate: (template: Omit<ContractTemplate, 'id' | 'versionHistory' | 'updatedAt'>) => string;
-  updateContractTemplateWithVersion: (templateId: string, updates: Partial<ContractTemplate>, changeNotes?: string, newVersion?: string) => void;
-  restoreContractTemplateVersion: (templateId: string, targetVersion: string) => void;
+  updateContractTemplateWithVersion: (templateId: string, updates: Partial<ContractTemplate>, changeNotes?: string, newVersion?: string) => ContractTemplate | null;
+  restoreContractTemplateVersion: (templateId: string, targetVersion: string) => ContractTemplate | null;
   generateContractForStudent: (studentId: string, templateId: string) => GeneratedContract;
   generateContractWithVariables: (params: { 
     templateId: string; 
     studentId: string; 
     customVariables?: Record<string, string | number>; 
     notes?: string; 
-    autoSignStudent?: boolean;
     autoSignDirector?: boolean;
   }) => GeneratedContract;
   updateContractStatus: (contractId: string, newStatus: ContractStatus, reason?: string) => void;
@@ -591,13 +667,13 @@ interface AppContextType {
   // 22. DOCUMENT STUDIO
   studioTemplates: StudioTemplate[];
   allStudioTemplates: StudioTemplate[];
-  saveStudioTemplate: (template: StudioTemplate) => void;
+  saveStudioTemplate: (template: StudioTemplate) => StudioTemplate | null;
   createStudioTemplate: (templateData: Partial<StudioTemplate>) => StudioTemplate;
   duplicateStudioTemplate: (templateId: string) => StudioTemplate;
   toggleActiveStudioTemplate: (templateId: string) => void;
   deleteStudioTemplate: (templateId: string) => void;
-  restoreStudioTemplateVersion: (templateId: string, versionNumber: string) => void;
-  createStudioTemplateVersion: (templateId: string, versionNumber: string, notes: string) => void;
+  restoreStudioTemplateVersion: (templateId: string, versionNumber: string) => StudioTemplate | null;
+  createStudioTemplateVersion: (templateId: string, versionNumber: string, notes: string) => StudioTemplate | null;
 
   // 23. SISTEMA DE ASSINATURAS ELETRÓNICAS E DIGITAIS
   allSystemSignatures: SystemSignature[];
@@ -640,10 +716,13 @@ interface AppContextType {
   // Inscrições Online & Candidatos (Isolados por Instituição & Filial)
   applications: RegistrationApplication[];
   allApplications: RegistrationApplication[];
+  applicationsError: string | null;
+  isLoadingApplications: boolean;
   refreshApplications: (instId?: string) => Promise<RegistrationApplication[]>;
   onlineRegistrationConfig: OnlineRegistrationConfig;
   updateOnlineRegistrationConfig: (configUpdates: Partial<OnlineRegistrationConfig>) => Promise<PublicInstitutionSyncResult>;
   addApplication: (newApp: Omit<RegistrationApplication, 'id' | 'code' | 'createdAt'> & Partial<Pick<RegistrationApplication, 'id' | 'code' | 'createdAt'>> & { skipFirestoreSync?: boolean }) => RegistrationApplication;
+  addApplicationAsync: (newApp: Omit<RegistrationApplication, 'id' | 'code' | 'createdAt'> & Partial<Pick<RegistrationApplication, 'id' | 'code' | 'createdAt'>> & { skipFirestoreSync?: boolean }) => Promise<RegistrationApplication>;
   updateApplication: (id: string, updates: Partial<RegistrationApplication>) => Promise<boolean>;
   approveApplication: (id: string, notes: string, actorName?: string) => Promise<boolean>;
   rejectApplication: (id: string, rejectionReason: string, notes?: string, actorName?: string) => Promise<boolean>;
@@ -846,6 +925,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const path = window.location.pathname;
       const hash = window.location.hash;
       if (path.startsWith('/ativar-conta') || hash.includes('ativar-conta')) return 'ativar_conta';
+      if (path.startsWith('/emitir-certificado') || hash.includes('emitir-certificado')) return 'emitir_certificado';
       if (isPublicJobsPath(path, hash)) return 'vagas_publicas';
       if (path.includes('/pagamentos') || hash.includes('/pagamentos')) return 'portal_pagamentos';
       if (isPublicRegistrationPath(path, hash) || path.includes('/inscricao') || path.includes('/candidatura')) {
@@ -880,6 +960,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const hash = window.location.hash;
       if (path.startsWith('/ativar-conta') || hash.includes('ativar-conta')) {
         setCurrentRoute('ativar_conta');
+      } else if (path.startsWith('/emitir-certificado') || hash.includes('emitir-certificado')) {
+        setCurrentRoute('emitir_certificado');
       } else if (isPublicJobsPath(path, hash)) {
         setCurrentRoute('vagas_publicas');
       } else if (path.includes('/pagamentos') || hash.includes('/pagamentos')) {
@@ -1150,6 +1232,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Core Data Stores (Master Data across system, strictly from real Firestore - starts EMPTY)
   const [allStudents, setAllStudents] = useState<Student[]>([]);
+  const [allStudentEnrollments, setAllStudentEnrollments] = useState<StudentEnrollment[]>([]);
   const [allCourses, setAllCourses] = useState<Course[]>([]);
   const [allClasses, setAllClasses] = useState<ClassGroup[]>([]);
   const [allCashSessions, setAllCashSessions] = useState<CashRegisterSession[]>([]);
@@ -1179,7 +1262,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         console.warn('Failed to parse saved evaluations:', e);
       }
     }
-    return INITIAL_EVALUATIONS;
+    return [];
   });
 
   const [allCalculationFormulas, setAllCalculationFormulas] = useState<CalculationFormula[]>(() => {
@@ -1220,7 +1303,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         console.warn('Failed to parse saved pauta homologations:', e);
       }
     }
-    return INITIAL_PAUTA_HOMOLOGATIONS;
+    return [];
   });
 
   useEffect(() => {
@@ -1560,6 +1643,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const clearTenantData = () => {
     setAllStudents([]);
+    setAllStudentEnrollments([]);
     setAllCourses([]);
     setAllClasses([]);
     setAllTeachers([]);
@@ -1571,6 +1655,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAllCashSessions([]);
     setAllAccessLogs([]);
     setAllApplications([]);
+    setApplicationsError(null);
+    setIsLoadingApplications(false);
     setAllInternships([]);
     setAllAuditLogs([]);
     setAllContasReceber([]);
@@ -1727,17 +1813,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAllCertificates([]);
         setAllLessons(cloudLessons || []);
         setAllSchedules(cloudSchedules || []);
+        if (ownStudents && ownStudents.length > 0) {
+          const ownEnrLists = await Promise.all(
+            ownStudents.map(st => getEnrollmentsByStudent(instId, st.id))
+          );
+          if (latestTenantLoadRef.current === requestId) {
+            setAllStudentEnrollments(ownEnrLists.flat());
+          }
+        }
       } else if (isPorteiro) {
-        const [cloudStudents, cloudAccess] = await Promise.all([
+        const [cloudStudents, cloudEnrollments, cloudAccess] = await Promise.all([
           getStudentsByInstitution(instId, branchId),
+          getEnrollmentsByInstitution(instId, branchId),
           getAccessLogsByInstitution(instId)
         ]);
         if (latestTenantLoadRef.current !== requestId) return;
         setAllStudents(cloudStudents || []);
+        setAllStudentEnrollments(cloudEnrollments || []);
         setAllAccessLogs(cloudAccess || []);
       } else {
+        setIsLoadingApplications(true);
+        setApplicationsError(null);
         const [
           cloudStudents,
+          cloudEnrollments,
           cloudCourses,
           cloudClasses,
           cloudTeachers,
@@ -1748,14 +1847,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           cloudSchedules,
           cloudTransfers,
           cloudCash,
-          cloudApplications,
+          applicationsResult,
           cloudAccess
         ] = await Promise.all([
           getStudentsByInstitution(instId, branchId),
+          getEnrollmentsByInstitution(instId, branchId),
           getCoursesByInstitution(instId),
           getClassesByInstitution(instId, branchId),
           getTeachersByInstitution(instId),
-          getCertificatesByInstitution(instId),
+          getCertificatesByInstitution(instId)
+            .then((certs) => ({ ok: true as const, certs }))
+            .catch((err) => ({ ok: false as const, err })),
           getPaymentsByInstitution(instId),
           canReadFinance
             ? fetchPortalAccountsReceivable(instId, { isFinancialStaff: true })
@@ -1764,22 +1866,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           getSchedulesByInstitution(instId),
           getTransfersByInstitution(instId),
           getCashSessionsByInstitution(instId),
-          getApplicationsByInstitution(instId, branchId),
+          getApplicationsByInstitution(instId, branchId)
+            .then((apps) => ({ ok: true as const, apps }))
+            .catch((err) => ({ ok: false as const, err })),
           getAccessLogsByInstitution(instId)
         ]);
         if (latestTenantLoadRef.current !== requestId) return;
         setAllStudents(cloudStudents || []);
+        setAllStudentEnrollments(cloudEnrollments || []);
         setAllCourses(cloudCourses || []);
         setAllClasses(cloudClasses || []);
         setAllTeachers(cloudTeachers || []);
-        setAllCertificates(cloudCertificates || []);
+        if (cloudCertificates.ok) {
+          setAllCertificates(('certs' in cloudCertificates ? cloudCertificates.certs : []) || []);
+        } else {
+          console.warn('Falha ao carregar certificados do Firestore:', 'err' in cloudCertificates ? cloudCertificates.err : undefined);
+          setAllCertificates([]);
+        }
         setAllPaymentRecords(cloudPayments || []);
         setAllContasReceber(cloudReceivables || []);
         setAllLessons(cloudLessons || []);
         setAllSchedules(cloudSchedules || []);
         setAllClassTransfers(cloudTransfers || []);
         setAllCashSessions(cloudCash || []);
-        setAllApplications(cloudApplications || []);
+        if (applicationsResult.ok) {
+          setAllApplications(applicationsResult.apps || []);
+          setApplicationsError(null);
+        } else if ('err' in applicationsResult) {
+          const readErrMsg = formatApplicationsReadError(applicationsResult.err);
+          setApplicationsError(readErrMsg);
+          lastApplicationsErrorToastRef.current = `${instId}:${readErrMsg}`;
+          toastError('Erro ao Carregar Candidaturas', readErrMsg);
+        }
+        setIsLoadingApplications(false);
         setAllAccessLogs(cloudAccess || []);
 
         const resolvedInstForSync =
@@ -1908,6 +2027,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               .then((published) => {
                 if (published && activeInstitutionIdRef.current === 'inst-1') {
                   void refreshInstitutionCourses('inst-1');
+                } else if (!published) {
+                  addNotification({
+                    title: 'Portal Público por Publicar',
+                    message: 'O portal público da Moztechwave ainda não foi sincronizado na nuvem. Abra as definições do portal e clique em Publicar Cursos no Portal.',
+                    type: 'warning'
+                  });
                 }
               })
               .catch(err => console.warn('Moztechwave bootstrap warning:', err));
@@ -1932,18 +2057,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setUserProfile(jafimProfile);
             setHasSigarProfile(true);
             if (!existing && user.emailVerified === true) {
-              void saveUserProfile(jafimProfile).catch((err) =>
+              const firestoreJafimProfile = {
+                ...jafimProfile,
+                institutionIds: [CEU_AZUL_INSTITUTION_ID]
+              };
+              void saveUserProfile(firestoreJafimProfile).catch((err) =>
                 console.warn('Ceu Azul profile auto-provision note:', err)
               );
             }
             bootstrapAndPublishCeuAzul(user.uid)
               .then((res) => {
-                if (res.portalPublished) {
+                if (res.portalPublished && !res.localSyncedOnly) {
                   setAllInstitutions((prev) =>
                     prev.some((i) => i.id === res.institution.id)
                       ? prev.map((i) => (i.id === res.institution.id ? res.institution : i))
                       : [res.institution, ...prev]
                   );
+                } else {
+                  addNotification({
+                    title: 'Publicação Pendente do Portal',
+                    message: res.portalError
+                      ? `O portal público do Centro Infantil Céu Azul ainda não está gravado na nuvem (${res.portalError}).`
+                      : 'O portal público do Centro Infantil Céu Azul está apenas em catálogo local. Publique-o nas definições para aceitar candidaturas online.',
+                    type: 'warning'
+                  });
                 }
                 if (activeInstitutionIdRef.current === CEU_AZUL_INSTITUTION_ID) {
                   void refreshInstitutionCourses(CEU_AZUL_INSTITUTION_ID);
@@ -2450,70 +2587,144 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // Contracts & Signatures
-  const [contractTemplates, setContractTemplates] = useState<ContractTemplate[]>(CONTRACT_TEMPLATES);
-  const [generatedContracts, setGeneratedContracts] = useState<GeneratedContract[]>(INITIAL_GENERATED_CONTRACTS);
-
-  // Document Studio Templates (Persisted in localStorage)
-  const [allStudioTemplates, setAllStudioTemplates] = useState<StudioTemplate[]>(() => {
-    const saved = localStorage.getItem('siverc_studio_templates');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.warn('Failed to parse saved studio templates:', e);
-      }
-    }
-    return DEFAULT_STUDIO_TEMPLATES;
-  });
+  // Contracts & Signatures (Strictly isolated per activeInstitution, zero demo seeds)
+  const [contractTemplates, setContractTemplates] = useState<ContractTemplate[]>(() =>
+    loadContractTemplatesForInstitution(activeInstitution?.id)
+  );
+  const [generatedContracts, setGeneratedContracts] = useState<GeneratedContract[]>(() =>
+    loadGeneratedContractsForInstitution(activeInstitution?.id)
+  );
 
   useEffect(() => {
-    try {
-      localStorage.setItem('siverc_studio_templates', JSON.stringify(allStudioTemplates));
-    } catch (e) {
-      console.warn('Failed to persist studio templates:', e);
-    }
-  }, [allStudioTemplates]);
-  // 23. SISTEMA DE ASSINATURAS ELETRÓNICAS E DIGITAIS (Persistência Local)
-  const [allSystemSignatures, setAllSystemSignatures] = useState<SystemSignature[]>(() => {
-    const saved = localStorage.getItem('mtw_system_signatures');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.warn('Failed to parse saved system signatures:', e);
-      }
-    }
-    return INITIAL_SYSTEM_SIGNATURES;
-  });
+    setContractTemplates(loadContractTemplatesForInstitution(activeInstitution?.id));
+    setGeneratedContracts(loadGeneratedContractsForInstitution(activeInstitution?.id));
+  }, [activeInstitution?.id]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('mtw_system_signatures', JSON.stringify(allSystemSignatures));
-    } catch (e) {
-      console.warn('Failed to persist system signatures:', e);
+    if (activeInstitution?.id) {
+      saveContractTemplatesForInstitution(activeInstitution.id, contractTemplates);
     }
-  }, [allSystemSignatures]);
-
-  const [officialSigners, setOfficialSigners] = useState<OfficialSigner[]>(() => {
-    const saved = localStorage.getItem('mtw_official_signers');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.warn('Failed to parse saved official signers:', e);
-      }
-    }
-    return DEFAULT_OFFICIAL_SIGNERS;
-  });
+  }, [activeInstitution?.id, contractTemplates]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('mtw_official_signers', JSON.stringify(officialSigners));
-    } catch (e) {
-      console.warn('Failed to persist official signers:', e);
+    if (activeInstitution?.id) {
+      saveGeneratedContractsForInstitution(activeInstitution.id, generatedContracts);
     }
-  }, [officialSigners]);
+  }, [activeInstitution?.id, generatedContracts]);
+
+  // Document Studio Templates (Strictly isolated per activeInstitution with non-destructive legacy cache backup)
+  const [allStudioTemplates, setAllStudioTemplates] = useState<StudioTemplate[]>(() =>
+    loadStudioTemplatesScoped(activeInstitution?.id)
+  );
+
+  useEffect(() => {
+    setAllStudioTemplates(loadStudioTemplatesScoped(activeInstitution?.id));
+  }, [activeInstitution?.id]);
+
+  useEffect(() => {
+    if (activeInstitution?.id) {
+      saveStudioTemplatesForInstitution(activeInstitution.id, allStudioTemplates);
+    }
+  }, [activeInstitution?.id, allStudioTemplates]);
+
+  // Helper to isolate legacy signatures/signers keys per institution with one-time reversible backup
+  const readScopedLegacyList = <T extends { institutionId?: string }>(
+    legacyKey: string,
+    scopedPrefix: string,
+    backupKey: string,
+    instId: string | undefined,
+    fallback: T[]
+  ): T[] => {
+    if (!instId) return [];
+    try {
+      const scopedRaw = localStorage.getItem(`${scopedPrefix}${instId}`);
+      if (scopedRaw) {
+        const parsed = JSON.parse(scopedRaw);
+        return Array.isArray(parsed)
+          ? (parsed as T[]).filter(item => item && (!item.institutionId || item.institutionId === instId))
+          : [];
+      }
+      const legacyRaw = localStorage.getItem(legacyKey);
+      if (legacyRaw) {
+        if (!localStorage.getItem(backupKey)) {
+          localStorage.setItem(backupKey, legacyRaw);
+        }
+        const parsed = JSON.parse(legacyRaw);
+        if (Array.isArray(parsed)) {
+          const matched = (parsed as T[]).filter(item => item && item.institutionId === instId);
+          return matched.length > 0 ? matched : [];
+        }
+      }
+    } catch (e) {
+      console.warn(`Failed to parse scoped local storage for ${legacyKey}:`, e);
+    }
+    return fallback.filter(item => !item.institutionId || item.institutionId === instId);
+  };
+
+  // 23. SISTEMA DE ASSINATURAS ELETRÓNICAS E DIGITAIS (Isolado por institutionId)
+  const [allSystemSignatures, setAllSystemSignatures] = useState<SystemSignature[]>(() =>
+    readScopedLegacyList<SystemSignature>(
+      'mtw_system_signatures',
+      'sigar_system_signatures_',
+      'mtw_system_signatures_legacy_backup_v1',
+      activeInstitution?.id,
+      INITIAL_SYSTEM_SIGNATURES
+    )
+  );
+
+  useEffect(() => {
+    setAllSystemSignatures(
+      readScopedLegacyList<SystemSignature>(
+        'mtw_system_signatures',
+        'sigar_system_signatures_',
+        'mtw_system_signatures_legacy_backup_v1',
+        activeInstitution?.id,
+        INITIAL_SYSTEM_SIGNATURES
+      )
+    );
+  }, [activeInstitution?.id]);
+
+  useEffect(() => {
+    if (!activeInstitution?.id) return;
+    try {
+      const scopedOnly = allSystemSignatures.filter(s => s.institutionId === activeInstitution.id);
+      localStorage.setItem(`sigar_system_signatures_${activeInstitution.id}`, JSON.stringify(scopedOnly));
+    } catch (e) {
+      console.warn('Failed to persist scoped system signatures:', e);
+    }
+  }, [activeInstitution?.id, allSystemSignatures]);
+
+  const [officialSigners, setOfficialSigners] = useState<OfficialSigner[]>(() =>
+    readScopedLegacyList<OfficialSigner>(
+      'mtw_official_signers',
+      'sigar_official_signers_',
+      'mtw_official_signers_legacy_backup_v1',
+      activeInstitution?.id,
+      DEFAULT_OFFICIAL_SIGNERS
+    )
+  );
+
+  useEffect(() => {
+    setOfficialSigners(
+      readScopedLegacyList<OfficialSigner>(
+        'mtw_official_signers',
+        'sigar_official_signers_',
+        'mtw_official_signers_legacy_backup_v1',
+        activeInstitution?.id,
+        DEFAULT_OFFICIAL_SIGNERS
+      )
+    );
+  }, [activeInstitution?.id]);
+
+  useEffect(() => {
+    if (!activeInstitution?.id) return;
+    try {
+      const scopedOnly = officialSigners.filter(s => !s.institutionId || s.institutionId === activeInstitution.id);
+      localStorage.setItem(`sigar_official_signers_${activeInstitution.id}`, JSON.stringify(scopedOnly));
+    } catch (e) {
+      console.warn('Failed to persist scoped official signers:', e);
+    }
+  }, [activeInstitution?.id, officialSigners]);
 
   const systemSignatures = activeInstitutionId
     ? allSystemSignatures.filter(s => s.institutionId === activeInstitutionId)
@@ -2698,6 +2909,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Online Registration Applications State (Strictly tenant-loaded; starts EMPTY)
   const [allApplications, setAllApplications] = useState<RegistrationApplication[]>([]);
+  const [applicationsError, setApplicationsError] = useState<string | null>(null);
+  const [isLoadingApplications, setIsLoadingApplications] = useState<boolean>(false);
+  const lastApplicationsErrorToastRef = useRef<string>('');
 
   // ==========================================
   // MULTI-TENANT STRICT DATA ISOLATION FILTERS
@@ -2717,51 +2931,81 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ? allStudioTemplates.filter(tpl => !tpl.institutionId || tpl.institutionId === scopedInstId)
     : [];
 
-  // Candidates & Applications belonging strictly to activeInstitution (and compatible branch / public portal submissions)
+  // Candidates & Applications belonging strictly to activeInstitution (with public portal multi-branch visibility)
   const applications = scopedInstId
-    ? allApplications.filter(app => {
-        if (app.institutionId !== scopedInstId) return false;
-        if (activeBranchId !== 'todas' && app.branchId && app.branchId !== activeBranchId) {
-          const isPortalDefaultBranch =
-            app.branchId === 'branch-main' ||
-            app.branchId === 'todas' ||
-            !(activeInstitution?.branches || []).some((b) => b.id === app.branchId);
-          if (!isPortalDefaultBranch) return false;
-        }
-        return true;
+    ? filterScopedApplications({
+        applications: allApplications.filter(app => {
+          if (app.institutionId !== scopedInstId) return false;
+          return true;
+        }),
+        institutionId: scopedInstId,
+        activeBranchId,
+        institutionBranches: activeInstitution?.branches
       })
     : [];
 
   const refreshApplications = async (instId?: string): Promise<RegistrationApplication[]> => {
     const targetInstId = instId || activeInstitutionIdRef.current || activeInstitution?.id;
     if (!targetInstId) return [];
+    setIsLoadingApplications(true);
+    setApplicationsError(null);
     try {
       const cloudApps = await getApplicationsByInstitution(targetInstId);
       setAllApplications(prev => {
         const otherInstApps = prev.filter(a => a.institutionId !== targetInstId);
         return [...(cloudApps || []), ...otherInstApps];
       });
+      setApplicationsError(null);
+      lastApplicationsErrorToastRef.current = '';
       return cloudApps || [];
     } catch (err) {
-      console.warn('[AppContext] Falha ao actualizar candidaturas:', err);
-      return [];
+      const errMsg = formatApplicationsReadError(err);
+      setApplicationsError(errMsg);
+      console.error('[AppContext] Falha ao actualizar candidaturas:', err);
+      toastError('Erro ao Carregar Candidaturas', errMsg);
+      throw err instanceof Error ? err : new Error(errMsg);
+    } finally {
+      setIsLoadingApplications(false);
     }
   };
 
   useEffect(() => {
-    if (!firebaseUser?.uid || !scopedInstId) return;
+    if (!firebaseUser?.uid || !scopedInstId) {
+      setIsLoadingApplications(false);
+      return;
+    }
     const canonical = toCanonicalRole(String(activeRole || ''));
     const canViewApps =
       isSuperAdminActive ||
       ['SUPER_ADMIN', 'ADMIN_INSTITUICAO', 'DIRETOR', 'CEO', 'SECRETARIA'].includes(canonical);
-    if (!canViewApps) return;
+    if (!canViewApps) {
+      setIsLoadingApplications(false);
+      return;
+    }
 
-    const unsubscribe = subscribeApplicationsByInstitution(scopedInstId, (cloudApps) => {
-      setAllApplications(prev => {
-        const otherInstApps = prev.filter(a => a.institutionId !== scopedInstId);
-        return [...(cloudApps || []), ...otherInstApps];
-      });
-    });
+    setIsLoadingApplications(true);
+    const unsubscribe = subscribeApplicationsByInstitution(
+      scopedInstId,
+      (cloudApps) => {
+        setAllApplications(prev => {
+          const otherInstApps = prev.filter(a => a.institutionId !== scopedInstId);
+          return [...(cloudApps || []), ...otherInstApps];
+        });
+        setApplicationsError(null);
+        setIsLoadingApplications(false);
+        lastApplicationsErrorToastRef.current = '';
+      },
+      (err) => {
+        const errMsg = formatApplicationsReadError(err);
+        setApplicationsError(errMsg);
+        setIsLoadingApplications(false);
+        const toastKey = `${scopedInstId}:${errMsg}`;
+        if (lastApplicationsErrorToastRef.current !== toastKey) {
+          lastApplicationsErrorToastRef.current = toastKey;
+          toastError('Erro de Leitura de Candidaturas', errMsg);
+        }
+      }
+    );
 
     return () => unsubscribe();
   }, [firebaseUser?.uid, scopedInstId, activeRole, isSuperAdminActive]);
@@ -2779,6 +3023,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ? allStudents.filter(s => {
         if (s.institutionId !== scopedInstId) return false;
         if (activeBranchId !== 'todas' && s.branchId && s.branchId !== activeBranchId) return false;
+        return true;
+      })
+    : [];
+
+  // Period-scoped Enrollments strictly isolated by activeInstitution and activeBranch
+  const studentEnrollments = scopedInstId
+    ? allStudentEnrollments.filter(e => {
+        if (e.institutionId !== scopedInstId) return false;
+        if (activeBranchId !== 'todas' && e.branchId && e.branchId !== activeBranchId) return false;
         return true;
       })
     : [];
@@ -3836,36 +4089,492 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   };
 
-  // Student CRUD (Scoped to Institution & Branch)
-  const addStudent = (studentData: Omit<Student, 'id' | 'code'>): Student => {
-    const randomSeq = Math.floor(1000 + Math.random() * 9000);
-    const prefix = activeInstitution.prefixes?.studentPrefix || `${activeInstitution.code}-AL`;
-    const code = `${prefix}-2026-${randomSeq}`;
-    const targetBranch = studentData.branchId || (activeBranchId !== 'todas' ? activeBranchId : (activeInstitution.branches?.[0]?.id || 'branch-default'));
+  const normalizeIdentityToken = (val?: string | null): string =>
+    String(val || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-    const newStudent: Student = {
+  const extractReadablePersistenceError = (err: unknown): string => {
+    const raw = err instanceof Error ? err.message : String(err || 'Erro desconhecido ao gravar no servidor.');
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.error === 'string') return parsed.error;
+    } catch {
+      // ignore non-json
+    }
+    return raw;
+  };
+
+  const buildStudentEntity = (studentData: Omit<Student, 'id' | 'code'>): Student => {
+    const targetInst = allInstitutions.find(i => i.id === studentData.institutionId) || activeInstitution;
+    const randomSeq = Math.floor(1000 + Math.random() * 9000);
+    const prefix = targetInst.prefixes?.studentPrefix || `${targetInst.code}-AL`;
+    const code = `${prefix}-2026-${randomSeq}`;
+    const targetBranch =
+      studentData.branchId ||
+      (activeBranchId !== 'todas' ? activeBranchId : (targetInst.branches?.[0]?.id || 'branch-default'));
+
+    return {
       ...studentData,
-      id: `std-${Date.now()}`,
+      id: `std-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       code,
-      institutionId: activeInstitution.id,
+      institutionId: studentData.institutionId || targetInst.id,
       branchId: targetBranch
     };
+  };
+
+  const assertNoDuplicateStudentEnrollment = (studentData: Omit<Student, 'id' | 'code'>) => {
+    const targetInstId = studentData.institutionId || activeInstitution.id;
+    const normDoc = normalizeIdentityToken(studentData.documentNumber);
+    if (normDoc.length < 4 || !studentData.courseId) return;
+
+    const duplicate = allStudents.find(
+      s =>
+        s.institutionId === targetInstId &&
+        s.courseId === studentData.courseId &&
+        s.status !== 'Inativo' &&
+        s.status !== 'Baixado' &&
+        s.status !== 'Desistente' &&
+        normalizeIdentityToken(s.documentNumber) === normDoc
+    );
+    if (duplicate) {
+      throw new Error(
+        `Já existe uma matrícula activa neste curso (${duplicate.courseName}) para o documento "${studentData.documentNumber}" (processo ${duplicate.code}).`
+      );
+    }
+  };
+
+  // Student CRUD (Scoped to Institution & Branch) + Decoupled Enrollments
+  const findDuplicateStudents = (params: {
+    documentNumber?: string;
+    fullName?: string;
+    birthDate?: string;
+    institutionId?: string;
+    excludeStudentId?: string;
+  }): DuplicateStudentMatch[] => {
+    const targetInstId = params.institutionId || activeInstitution.id;
+    return findPotentialDuplicateStudents({
+      institutionId: targetInstId,
+      students: allStudents,
+      documentNumber: params.documentNumber,
+      fullName: params.fullName,
+      birthDate: params.birthDate,
+      excludeStudentId: params.excludeStudentId
+    });
+  };
+
+  const buildInitialEnrollmentForStudent = (
+    student: Student,
+    options?: {
+      academicYear?: string;
+      period?: string;
+      classLevel?: string;
+      room?: string;
+      status?: EnrollmentStatus;
+      isRenewal?: boolean;
+      previousEnrollmentId?: string;
+      notes?: string;
+    }
+  ): StudentEnrollment => {
+    const nowIso = new Date().toISOString();
+    const enrollmentDate = student.enrollmentDate || nowIso.slice(0, 10);
+    const academicYear = options?.academicYear?.trim() || deriveAcademicYearFromDate(enrollmentDate);
+    return {
+      id: `enr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      studentId: student.id,
+      studentCode: student.code,
+      ...(student.userId ? { userId: student.userId } : {}),
+      institutionId: student.institutionId,
+      ...(student.branchId ? { branchId: student.branchId } : {}),
+      academicYear,
+      period: options?.period?.trim() || 'Anual',
+      courseId: student.courseId || undefined,
+      courseName: student.courseName || undefined,
+      ...(options?.classLevel ? { classLevel: options.classLevel } : {}),
+      ...(options?.room ? { room: options.room } : {}),
+      classGroupId: student.classGroupId || undefined,
+      classGroupName: student.classGroupName || undefined,
+      regime: student.regime || undefined,
+      enrollmentDate,
+      status: options?.status || mapStudentStatusToEnrollmentStatus(student.status, student.termination?.reason),
+      isRenewal: Boolean(options?.isRenewal),
+      ...(options?.previousEnrollmentId ? { previousEnrollmentId: options.previousEnrollmentId } : {}),
+      notes: options?.notes || student.notes,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+  };
+
+  const createStudentEnrollment = async (params: {
+    studentId: string;
+    academicYear: string;
+    period?: string;
+    courseId?: string;
+    courseName?: string;
+    classLevel?: string;
+    room?: string;
+    classGroupId?: string;
+    classGroupName?: string;
+    regime?: string;
+    enrollmentDate?: string;
+    status?: EnrollmentStatus;
+    notes?: string;
+    actorName?: string;
+  }): Promise<StudentEnrollment> => {
+    const targetStudent = allStudents.find(s => s.id === params.studentId);
+    if (!targetStudent) {
+      throw new Error('Cadastro permanente do aluno não encontrado.');
+    }
+
+    const validation = validateNewEnrollmentForStudent({
+      student: targetStudent,
+      existingEnrollments: allStudentEnrollments,
+      academicYear: params.academicYear,
+      period: params.period,
+      courseId: params.courseId
+    });
+
+    if (!validation.allowed) {
+      throw new Error(validation.reason || 'Já existe uma matrícula ativa ou pendente para este período.');
+    }
+
+    // Preserve legacy enrollment in Firestore before adding subsequent period enrollments
+    const hasExplicitEnrollments = allStudentEnrollments.some(
+      e => e.studentId === targetStudent.id && e.institutionId === targetStudent.institutionId
+    );
+    let legacyBaselineToSave: StudentEnrollment | null = null;
+    if (!hasExplicitEnrollments) {
+      const legacyDerived = buildLegacyDerivedEnrollment(targetStudent);
+      legacyBaselineToSave = {
+        ...legacyDerived,
+        id: `enr-legacy-${targetStudent.id}`,
+        legacyDerived: false
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const enrollmentDate = params.enrollmentDate || nowIso.slice(0, 10);
+    const chosenCourse = params.courseId
+      ? allCourses.find(c => c.id === params.courseId && c.institutionId === targetStudent.institutionId)
+      : undefined;
+    const chosenClass = params.classGroupId
+      ? allClasses.find(c => c.id === params.classGroupId && c.institutionId === targetStudent.institutionId)
+      : undefined;
+
+    const newEnrollment: StudentEnrollment = {
+      id: `enr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      studentId: targetStudent.id,
+      studentCode: targetStudent.code,
+      ...(targetStudent.userId ? { userId: targetStudent.userId } : {}),
+      institutionId: targetStudent.institutionId,
+      ...(targetStudent.branchId ? { branchId: targetStudent.branchId } : {}),
+      academicYear: params.academicYear.trim(),
+      period: params.period?.trim() || 'Anual',
+      courseId: params.courseId || targetStudent.courseId || undefined,
+      courseName: params.courseName || chosenCourse?.name || targetStudent.courseName || undefined,
+      ...(params.classLevel?.trim() ? { classLevel: params.classLevel.trim() } : {}),
+      ...(params.room?.trim() || chosenClass?.room ? { room: (params.room || chosenClass?.room || '').trim() } : {}),
+      classGroupId: params.classGroupId || undefined,
+      classGroupName: params.classGroupName || chosenClass?.name || undefined,
+      regime: params.regime || targetStudent.regime || undefined,
+      enrollmentDate,
+      status: params.status || 'Ativa',
+      isRenewal: validation.isRenewal,
+      ...(legacyBaselineToSave
+        ? { previousEnrollmentId: legacyBaselineToSave.id }
+        : validation.previousEnrollmentId
+          ? { previousEnrollmentId: validation.previousEnrollmentId }
+          : {}),
+      ...(params.notes?.trim() ? { notes: params.notes.trim() } : {}),
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+
+    const existingForStudent = resolveEffectiveEnrollmentsForStudent(targetStudent, allStudentEnrollments);
+    const combinedSorted = [
+      ...(legacyBaselineToSave
+        ? [legacyBaselineToSave]
+        : existingForStudent),
+      newEnrollment
+    ].sort(compareEnrollmentsChronologically);
+    const isLatestEnrollment =
+      combinedSorted[combinedSorted.length - 1]?.id === newEnrollment.id;
+
+    const actor = params.actorName || activeInstitution.representativeName || 'Secretaria Académica';
+    const historyEvent: StudentHistoryEvent = {
+      id: `he-enr-${Date.now()}`,
+      date: enrollmentDate,
+      title: newEnrollment.isRenewal
+        ? `Renovação de Matrícula (${newEnrollment.academicYear})`
+        : `Matrícula Registada (${newEnrollment.academicYear})`,
+      category: 'matrícula',
+      description: `${newEnrollment.isRenewal ? 'Nova matrícula reutilizando ficha permanente' : 'Matrícula inicial'} para ${newEnrollment.academicYear}${newEnrollment.classLevel ? ` • ${newEnrollment.classLevel}` : ''}${newEnrollment.courseName ? ` • ${newEnrollment.courseName}` : ''} — Estado: ${newEnrollment.status}.`,
+      recordedBy: actor
+    };
+
+    const auditEntry: StudentAuditEntry = {
+      id: `aud-enr-${Date.now()}`,
+      timestamp: new Date().toLocaleString('pt-MZ'),
+      actorName: actor,
+      actorRole: 'Secretaria / Direção',
+      action: newEnrollment.isRenewal ? 'RENOVACAO_MATRICULA' : 'NOVA_MATRICULA',
+      details: `Matrícula ${newEnrollment.id} criada para o período ${newEnrollment.academicYear} no cadastro ${targetStudent.code}.`
+    };
+
+    const updatedStudent: Student = {
+      ...targetStudent,
+      ...(isLatestEnrollment
+        ? {
+            courseId: newEnrollment.courseId || targetStudent.courseId,
+            courseName: newEnrollment.courseName || targetStudent.courseName,
+            classGroupId: newEnrollment.classGroupId ?? targetStudent.classGroupId,
+            classGroupName: newEnrollment.classGroupName ?? targetStudent.classGroupName,
+            regime: newEnrollment.regime || targetStudent.regime,
+            enrollmentDate: newEnrollment.enrollmentDate,
+            status: mapEnrollmentStatusToStudentStatus(newEnrollment.status),
+            updatedAt: nowIso
+          }
+        : {}),
+      historyEvents: [historyEvent, ...(targetStudent.historyEvents || [])],
+      auditTrail: [auditEntry, ...(targetStudent.auditTrail || [])]
+    };
+
+    setAllStudentEnrollments(prev => {
+      const additions = legacyBaselineToSave ? [legacyBaselineToSave, newEnrollment] : [newEnrollment];
+      return [...additions, ...prev];
+    });
+    setAllStudents(prev => prev.map(s => (s.id === targetStudent.id ? updatedStudent : s)));
+
+    try {
+      if (legacyBaselineToSave) {
+        await saveEnrollmentToFirestore(legacyBaselineToSave);
+      }
+      await saveEnrollmentToFirestore(newEnrollment);
+      await saveStudentToFirestore(updatedStudent);
+
+      addNotification({
+        title: `${newEnrollment.isRenewal ? 'Matrícula Renovada' : 'Nova Matrícula'}: ${targetStudent.fullName}`,
+        message: `Período ${newEnrollment.academicYear}${newEnrollment.classLevel ? ` • ${newEnrollment.classLevel}` : ''} (${newEnrollment.status}) ligado ao cadastro ${targetStudent.code}.`,
+        type: 'registration'
+      });
+      soundManager.playSuccess();
+      return newEnrollment;
+    } catch (err) {
+      setAllStudentEnrollments(prev =>
+        prev.filter(
+          e =>
+            e.id !== newEnrollment.id &&
+            (!legacyBaselineToSave || e.id !== legacyBaselineToSave.id)
+        )
+      );
+      setAllStudents(prev => prev.map(s => (s.id === targetStudent.id ? targetStudent : s)));
+      reportPersistenceFailure(`matrícula de "${targetStudent.fullName}"`, err);
+      throw new Error(extractReadablePersistenceError(err));
+    }
+  };
+
+  const updateStudentEnrollmentStatus = async (
+    enrollmentId: string,
+    newStatus: EnrollmentStatus,
+    reason?: string,
+    actorName?: string
+  ): Promise<StudentEnrollment | null> => {
+    const actor = actorName || activeInstitution.representativeName || 'Secretaria Académica';
+    const nowIso = new Date().toISOString();
+
+    let targetEnrollment = allStudentEnrollments.find(e => e.id === enrollmentId) || null;
+    let targetStudent: Student | null = targetEnrollment
+      ? allStudents.find(s => s.id === targetEnrollment!.studentId) || null
+      : null;
+
+    let materializedLegacyId = enrollmentId;
+    if (!targetEnrollment && enrollmentId.startsWith('legacy-enr-')) {
+      const legacyStudentId = enrollmentId.slice('legacy-enr-'.length);
+      targetStudent = allStudents.find(s => s.id === legacyStudentId) || null;
+      if (targetStudent) {
+        const baseline = buildLegacyDerivedEnrollment(targetStudent);
+        materializedLegacyId = `enr-legacy-${targetStudent.id}`;
+        targetEnrollment = {
+          ...baseline,
+          id: materializedLegacyId,
+          legacyDerived: false
+        };
+      }
+    }
+
+    if (!targetEnrollment || !targetStudent) return null;
+
+    const previousEnrollment = targetEnrollment;
+    const updatedEnrollment: StudentEnrollment = {
+      ...targetEnrollment,
+      status: newStatus,
+      statusReason: reason?.trim() || targetEnrollment.statusReason,
+      statusUpdatedAt: nowIso,
+      statusUpdatedBy: actor,
+      updatedAt: nowIso,
+      legacyDerived: false
+    };
+
+    const effectiveAfterUpdate = resolveEffectiveEnrollmentsForStudent(
+      targetStudent,
+      [
+        ...allStudentEnrollments.filter(
+          e => e.id !== previousEnrollment.id && e.id !== enrollmentId
+        ),
+        updatedEnrollment
+      ]
+    );
+    const isLatestEnrollment =
+      effectiveAfterUpdate[effectiveAfterUpdate.length - 1]?.id === updatedEnrollment.id;
+
+    const historyEvent: StudentHistoryEvent = {
+      id: `he-enr-st-${Date.now()}`,
+      date: nowIso.slice(0, 10),
+      title: `Matrícula ${updatedEnrollment.academicYear}: ${newStatus}`,
+      category: newStatus === 'Concluída' ? 'certificação' : 'matrícula',
+      description: `Estado da matrícula (${updatedEnrollment.academicYear}${updatedEnrollment.classLevel ? ` • ${updatedEnrollment.classLevel}` : ''}) alterado para "${newStatus}" por ${actor}.${reason ? ` Motivo: ${reason}` : ''} Histórico integral preservado.`,
+      recordedBy: actor
+    };
+
+    const auditEntry: StudentAuditEntry = {
+      id: `aud-enr-st-${Date.now()}`,
+      timestamp: new Date().toLocaleString('pt-MZ'),
+      actorName: actor,
+      actorRole: 'Secretaria / Direção',
+      action: 'ATUALIZACAO_ESTADO_MATRICULA',
+      details: `Matrícula ${updatedEnrollment.id} (${updatedEnrollment.academicYear}) marcada como ${newStatus}.`
+    };
+
+    const updatedStudent: Student = {
+      ...targetStudent,
+      ...(isLatestEnrollment
+        ? {
+            status: mapEnrollmentStatusToStudentStatus(newStatus),
+            updatedAt: nowIso
+          }
+        : {}),
+      historyEvents: [historyEvent, ...(targetStudent.historyEvents || [])],
+      auditTrail: [auditEntry, ...(targetStudent.auditTrail || [])]
+    };
+
+    const previousEnrollmentsSnapshot = allStudentEnrollments;
+    const previousStudentSnapshot = targetStudent;
+
+    setAllStudentEnrollments(prev => {
+      const exists = prev.some(e => e.id === updatedEnrollment.id);
+      if (exists) {
+        return prev.map(e => (e.id === updatedEnrollment.id ? updatedEnrollment : e));
+      }
+      return [updatedEnrollment, ...prev];
+    });
+    setAllStudents(prev => prev.map(s => (s.id === targetStudent!.id ? updatedStudent : s)));
+
+    try {
+      await saveEnrollmentToFirestore(updatedEnrollment);
+      await saveStudentToFirestore(updatedStudent);
+      addNotification({
+        title: `Matrícula ${updatedEnrollment.academicYear} → ${newStatus}`,
+        message: `${targetStudent.fullName}: estado da matrícula atualizado sem apagar histórico.`,
+        type: 'system'
+      });
+      soundManager.playClick();
+      return updatedEnrollment;
+    } catch (err) {
+      setAllStudentEnrollments(previousEnrollmentsSnapshot);
+      setAllStudents(prev =>
+        prev.map(s => (s.id === previousStudentSnapshot.id ? previousStudentSnapshot : s))
+      );
+      reportPersistenceFailure(`estado da matrícula de "${targetStudent.fullName}"`, err);
+      return null;
+    }
+  };
+
+  const addStudentAsync = async (
+    studentData: Omit<Student, 'id' | 'code'> & {
+      academicYear?: string;
+      enrollmentPeriod?: string;
+      classLevel?: string;
+      room?: string;
+      enrollmentStatus?: EnrollmentStatus;
+      allowDuplicateConfirmed?: boolean;
+    }
+  ): Promise<Student> => {
+    if (!studentData.fullName || studentData.fullName.trim().length < 2) {
+      throw new Error('O nome completo do formando deve ter pelo menos 2 caracteres.');
+    }
+    const {
+      academicYear,
+      enrollmentPeriod,
+      classLevel,
+      room,
+      enrollmentStatus,
+      allowDuplicateConfirmed,
+      ...pureStudentPayload
+    } = studentData;
+
+    if (!allowDuplicateConfirmed) {
+      assertNoDuplicateStudentEnrollment(pureStudentPayload);
+    }
+
+    const newStudent = buildStudentEntity(pureStudentPayload);
+    const targetInst = allInstitutions.find(i => i.id === newStudent.institutionId) || activeInstitution;
+    const chosenClass = newStudent.classGroupId
+      ? allClasses.find(c => c.id === newStudent.classGroupId && c.institutionId === newStudent.institutionId)
+      : undefined;
+    const initialEnrollment = buildInitialEnrollmentForStudent(newStudent, {
+      academicYear,
+      period: enrollmentPeriod,
+      classLevel,
+      room: room || chosenClass?.room,
+      status: enrollmentStatus
+    });
+
+    setAllStudents(prev => (prev.some(s => s.id === newStudent.id) ? prev : [newStudent, ...prev]));
+    setAllStudentEnrollments(prev =>
+      prev.some(e => e.id === initialEnrollment.id) ? prev : [initialEnrollment, ...prev]
+    );
+
+    try {
+      await saveStudentToFirestore(newStudent);
+      await saveEnrollmentToFirestore(initialEnrollment);
+      addNotification({
+        title: `Novo Aluno Matriculado: ${newStudent.fullName}`,
+        message: `Processo ${newStudent.code} (${initialEnrollment.academicYear}) registrado sob a instituição ${targetInst.name}.`,
+        type: 'registration',
+        metadata: { code: newStudent.code, name: newStudent.fullName }
+      });
+      soundManager.playNotification();
+      return newStudent;
+    } catch (err) {
+      setAllStudents(prev => prev.filter(s => s.id !== newStudent.id));
+      setAllStudentEnrollments(prev => prev.filter(e => e.id !== initialEnrollment.id));
+      reportPersistenceFailure(`matrícula do aluno "${newStudent.fullName}"`, err);
+      throw new Error(extractReadablePersistenceError(err));
+    }
+  };
+
+  const addStudent = (studentData: Omit<Student, 'id' | 'code'>): Student => {
+    const newStudent = buildStudentEntity(studentData);
+    const targetInst = allInstitutions.find(i => i.id === newStudent.institutionId) || activeInstitution;
+    const initialEnrollment = buildInitialEnrollmentForStudent(newStudent);
 
     setAllStudents(prev => [newStudent, ...prev]);
+    setAllStudentEnrollments(prev => [initialEnrollment, ...prev]);
 
-    // Async persist to Firestore
-    saveStudentToFirestore(newStudent)
+    Promise.all([
+      saveStudentToFirestore(newStudent),
+      saveEnrollmentToFirestore(initialEnrollment)
+    ])
       .then(() => {
         addNotification({
           title: `Novo Aluno Matriculado: ${newStudent.fullName}`,
-          message: `Processo ${code} registrado sob a instituição ${activeInstitution.name}.`,
+          message: `Processo ${newStudent.code} registrado sob a instituição ${targetInst.name}.`,
           type: 'registration',
-          metadata: { code, name: newStudent.fullName }
+          metadata: { code: newStudent.code, name: newStudent.fullName }
         });
         soundManager.playNotification();
       })
       .catch(err => {
         setAllStudents(prev => prev.filter(s => s.id !== newStudent.id));
+        setAllStudentEnrollments(prev => prev.filter(e => e.id !== initialEnrollment.id));
         reportPersistenceFailure(`matrícula do aluno "${newStudent.fullName}"`, err);
       });
 
@@ -4028,29 +4737,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return true;
   };
 
-  const addApplication = (
+  const buildApplicationEntity = (
     newApp: Omit<RegistrationApplication, 'id' | 'code' | 'createdAt'> &
       Partial<Pick<RegistrationApplication, 'id' | 'code' | 'createdAt'>> & {
         skipFirestoreSync?: boolean;
       }
-  ): RegistrationApplication => {
+  ): { application: RegistrationApplication; skipFirestoreSync: boolean } => {
     const targetInst = allInstitutions.find(i => i.id === newApp.institutionId) || activeInstitution;
     const randomSeq = Math.floor(1000 + Math.random() * 9000);
-    const prefix = targetInst.prefixes?.candidatePrefix || `${targetInst.code || 'SIGAR'}-CAND`;
+    const prefix = targetInst?.prefixes?.candidatePrefix || `${targetInst?.code || 'SIGAR'}-CAND`;
     const code = newApp.code || `${prefix}-2026-${randomSeq}`;
-    const targetBranch = newApp.branchId || (targetInst.branches?.[0]?.id || 'branch-main');
+    const targetBranch = newApp.branchId || (targetInst?.branches?.[0]?.id || 'branch-main');
     const createdAt = newApp.createdAt || new Date().toLocaleString('pt-MZ');
     const { skipFirestoreSync, ...appPayload } = newApp;
 
     const application: RegistrationApplication = {
       ...appPayload,
-      id: newApp.id || `reg-${Date.now()}`,
+      id: newApp.id || `reg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       code,
-      institutionId: newApp.institutionId || targetInst.id,
+      institutionId: newApp.institutionId || targetInst?.id || '',
       branchId: targetBranch,
       createdAt,
       updatedAt: createdAt,
-      status: newApp.status || 'Pendente',
+      status: newApp.status || 'submetida',
       confirmationSent: newApp.confirmationSent || {
         email: false,
         sms: false,
@@ -4060,19 +4769,93 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         recipientEmail: newApp.email
       }
     };
+    return { application, skipFirestoreSync: Boolean(skipFirestoreSync) };
+  };
 
-    setAllApplications(prev => [application, ...prev]);
+  const assertNoDuplicateApplication = (app: RegistrationApplication) => {
+    const normDoc = normalizeIdentityToken(app.documentNumber);
+    if (normDoc.length < 4 || !app.courseId) return;
+
+    const duplicate = allApplications.find(
+      existing =>
+        existing.id !== app.id &&
+        existing.institutionId === app.institutionId &&
+        existing.courseId === app.courseId &&
+        existing.status !== 'Rejeitada' &&
+        normalizeIdentityToken(existing.documentNumber) === normDoc
+    );
+    if (duplicate) {
+      throw new Error(
+        `Já existe uma inscrição activa (#${duplicate.code}) para este curso com o mesmo número de documento.`
+      );
+    }
+  };
+
+  const addApplicationAsync = async (
+    newApp: Omit<RegistrationApplication, 'id' | 'code' | 'createdAt'> &
+      Partial<Pick<RegistrationApplication, 'id' | 'code' | 'createdAt'>> & {
+        skipFirestoreSync?: boolean;
+      }
+  ): Promise<RegistrationApplication> => {
+    if (!newApp.fullName || newApp.fullName.trim().length < 2) {
+      throw new Error('O nome completo do candidato deve ter pelo menos 2 caracteres.');
+    }
+
+    const { application, skipFirestoreSync } = buildApplicationEntity(newApp);
+    if (!skipFirestoreSync) {
+      assertNoDuplicateApplication(application);
+    }
+
+    setAllApplications(prev => (prev.some(a => a.id === application.id) ? prev : [application, ...prev]));
+
+    if (!skipFirestoreSync) {
+      try {
+        await createApplicationInFirestore(application);
+        addNotification({
+          title: `Nova Inscrição: ${application.fullName}`,
+          message: `Candidato #${application.code} registado para ${application.courseName}.`,
+          type: 'registration',
+          metadata: { code: application.code, name: application.fullName, phone: application.phone }
+        });
+        soundManager.playSuccess();
+      } catch (err) {
+        setAllApplications(prev => prev.filter(a => a.id !== application.id));
+        reportPersistenceFailure(`candidatura "${application.fullName}"`, err);
+        throw new Error(extractReadablePersistenceError(err));
+      }
+    } else {
+      addNotification({
+        title: `Nova Inscrição Online: ${application.fullName}`,
+        message: `Candidato #${application.code} submeteu inscrição para ${application.courseName}.`,
+        type: 'registration',
+        metadata: { code: application.code, name: application.fullName, phone: application.phone }
+      });
+      soundManager.playSuccess();
+    }
+
+    return application;
+  };
+
+  const addApplication = (
+    newApp: Omit<RegistrationApplication, 'id' | 'code' | 'createdAt'> &
+      Partial<Pick<RegistrationApplication, 'id' | 'code' | 'createdAt'>> & {
+        skipFirestoreSync?: boolean;
+      }
+  ): RegistrationApplication => {
+    const { application, skipFirestoreSync } = buildApplicationEntity(newApp);
+
+    setAllApplications(prev => (prev.some(a => a.id === application.id) ? prev : [application, ...prev]));
 
     if (!skipFirestoreSync) {
       void (async () => {
         try {
-          await saveApplicationToFirestore(application);
-          await syncApplicationStatusToSubcollections(application);
+          assertNoDuplicateApplication(application);
+          await createApplicationInFirestore(application);
           addNotification({
             title: `Nova Inscrição: ${application.fullName}`,
-            message: `Candidato #${code} registado para ${application.courseName}.`,
+            message: `Candidato #${application.code} registado para ${application.courseName}.`,
             type: 'registration',
-            metadata: { code, name: application.fullName, phone: application.phone }
+            metadata: { code: application.code, name: application.fullName, phone: application.phone }
           });
           soundManager.playSuccess();
         } catch (err) {
@@ -4083,9 +4866,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else {
       addNotification({
         title: `Nova Inscrição Online: ${application.fullName}`,
-        message: `Candidato #${code} submeteu inscrição para ${application.courseName}.`,
+        message: `Candidato #${application.code} submeteu inscrição para ${application.courseName}.`,
         type: 'registration',
-        metadata: { code, name: application.fullName, phone: application.phone }
+        metadata: { code: application.code, name: application.fullName, phone: application.phone }
       });
       soundManager.playSuccess();
     }
@@ -4223,14 +5006,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
 
     if (existingStudent) {
+      const targetAcademicYear =
+        String((candidate as any).academicYear || targetInst?.onlineRegistrationConfig?.academicYear || '').match(/\d{4}/)?.[0] ||
+        String(new Date().getFullYear());
+      const canEnrollInPeriod = validateNewEnrollmentForStudent({
+        student: existingStudent,
+        existingEnrollments: allStudentEnrollments,
+        academicYear: targetAcademicYear,
+        courseId: candidate.courseId
+      });
+
+      let reusedWithNewEnrollment = existingStudent;
+      if (canEnrollInPeriod.allowed && candidate.courseId) {
+        try {
+          await createStudentEnrollment({
+            studentId: existingStudent.id,
+            academicYear: targetAcademicYear,
+            courseId: candidate.courseId,
+            courseName: candidate.courseName,
+            room: targetClass?.room,
+            classGroupId: classId,
+            classGroupName: targetClass?.name || 'Turma Designada',
+            regime: targetRegime || candidate.regime || existingStudent.regime,
+            status: mapStudentStatusToEnrollmentStatus(initialStatus),
+            notes: `Matrícula originada da candidatura online ${candidate.code}.`
+          });
+          reusedWithNewEnrollment = allStudents.find(s => s.id === existingStudent.id) || existingStudent;
+        } catch (enrErr) {
+          console.warn('Enrollment creation on candidate reuse note:', enrErr);
+        }
+      }
+
       const updatedExistingApp: RegistrationApplication = {
         ...candidate,
         status: 'Matriculado',
         convertedStudentId: existingStudent.id,
         convertedStudentCode: existingStudent.code,
         convertedAt: new Date().toLocaleString('pt-MZ'),
-        convertedClassId: existingStudent.classGroupId || classId,
-        convertedClassName: existingStudent.classGroupName || targetClass?.name || 'Turma Designada',
+        convertedClassId: classId || existingStudent.classGroupId,
+        convertedClassName: targetClass?.name || existingStudent.classGroupName || 'Turma Designada',
         updatedAt: new Date().toISOString()
       };
 
@@ -4240,11 +5054,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await saveApplicationToFirestore(updatedExistingApp);
         await syncApplicationStatusToSubcollections(updatedExistingApp);
         addNotification({
-          title: 'Candidato Já Cadastrado como Aluno',
-          message: `O candidato ${candidate.fullName} já possui registo de estudante ativo com o código ${existingStudent.code}. O processo foi associado.`,
-          type: 'warning'
+          title: 'Candidato Associado ao Cadastro Permanente',
+          message: `${candidate.fullName} já possui cadastro permanente (${existingStudent.code}). Nova matrícula registada sem duplicar o aluno.`,
+          type: 'system'
         });
-        return existingStudent;
+        return reusedWithNewEnrollment;
       } catch (err) {
         setAllApplications(prev => prev.map(app => (app.id === candidateId ? candidate : app)));
         reportPersistenceFailure(`associação do candidato "${candidate.fullName}"`, err);
@@ -4347,6 +5161,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ] : []
     };
 
+    const initialCandidateEnrollment = buildInitialEnrollmentForStudent(createdStudent, {
+      academicYear:
+        String((candidate as any).academicYear || targetInst?.onlineRegistrationConfig?.academicYear || '').match(/\d{4}/)?.[0] ||
+        deriveAcademicYearFromDate(createdStudent.enrollmentDate),
+      room: targetClass?.room,
+      status: mapStudentStatusToEnrollmentStatus(initialStatus),
+      notes: `Matrícula inicial gerada a partir da candidatura ${candidate.code}.`
+    });
+
     const updatedApp: RegistrationApplication = {
       ...candidate,
       status: 'Matriculado',
@@ -4359,6 +5182,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setAllStudents(prev => [createdStudent, ...prev]);
+    setAllStudentEnrollments(prev => [initialCandidateEnrollment, ...prev]);
     setAllApplications(prev => prev.map(app => (app.id === candidateId ? updatedApp : app)));
 
     try {
@@ -4366,11 +5190,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const vacancyConfirmed = await incrementCourseFilledVacancy(candidate.courseId, targetInstId);
         if (!vacancyConfirmed) {
           setAllStudents(prev => prev.filter(s => s.id !== createdStudent.id));
+          setAllStudentEnrollments(prev => prev.filter(e => e.id !== initialCandidateEnrollment.id));
           setAllApplications(prev => prev.map(app => (app.id === candidateId ? candidate : app)));
           return null;
         }
       }
       await saveStudentToFirestore(createdStudent);
+      await saveEnrollmentToFirestore(initialCandidateEnrollment);
       await saveApplicationToFirestore(updatedApp);
       await syncApplicationStatusToSubcollections(updatedApp);
 
@@ -4385,6 +5211,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return createdStudent;
     } catch (err) {
       setAllStudents(prev => prev.filter(s => s.id !== createdStudent.id));
+      setAllStudentEnrollments(prev => prev.filter(e => e.id !== initialCandidateEnrollment.id));
       setAllApplications(prev => prev.map(app => (app.id === candidateId ? candidate : app)));
       reportPersistenceFailure(`matrícula de "${candidate.fullName}"`, err);
       return null;
@@ -6160,15 +6987,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
 
     if (studentUpdated) {
-      saveStudentToFirestore(studentUpdated).catch(err => console.warn('Firestore sync assessment score:', err));
+      saveStudentToFirestore(studentUpdated)
+        .then(() => {
+          addNotification({
+            title: 'Nota Gravada no Servidor',
+            message: `Nota ${params.score}/${params.maxScore} confirmada para "${params.assessmentTitle}".`,
+            type: 'system'
+          });
+          soundManager.playSuccess();
+        })
+        .catch(err => {
+          console.error('Falha ao gravar nota no Firestore:', err);
+          addNotification({
+            title: 'Erro ao Gravar Nota no Servidor',
+            message: `A nota ${params.score}/${params.maxScore} foi mantida apenas localmente; a gravação no Firestore falhou.`,
+            type: 'error'
+          });
+        });
+    } else {
+      addNotification({
+        title: 'Aluno Não Encontrado',
+        message: 'Não foi possível localizar o estudante para gravar a nota.',
+        type: 'warning'
+      });
     }
-
-    addNotification({
-      title: 'Nota Lançada na Pauta',
-      message: `Nota ${params.score}/${params.maxScore} gravada para "${params.assessmentTitle}". Média atualizada.`,
-      type: 'system'
-    });
-    soundManager.playSuccess();
   };
 
   // ==========================================================
@@ -6277,10 +7119,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const targetEval = allEvaluations.find(ev => ev.id === evaluationId);
     if (!targetEval) return;
 
+    if (targetEval.status === 'homologada') {
+      addNotification({
+        title: 'Avaliação Homologada (Bloqueada)',
+        message: `Não é permitido alterar notas em lote numa avaliação já homologada ("${targetEval.name}").`,
+        type: 'warning'
+      });
+      return;
+    }
+
+    let validCount = 0;
     setAllEvaluations(prev => prev.map(ev => {
       if (ev.id === evaluationId) {
         const nextScores = { ...ev.scores };
         Object.entries(scores).forEach(([stdId, data]) => {
+          if (data === null || data === undefined || typeof data.score !== 'number' || Number.isNaN(data.score)) {
+            return;
+          }
           const student = allStudents.find(s => s.id === stdId);
           const clamped = Math.max(0, Math.min(ev.maxScore, data.score));
           nextScores[stdId] = {
@@ -6288,12 +7143,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             studentName: student?.fullName || stdId,
             score: clamped,
             maxScore: ev.maxScore,
-            notes: data.notes || nextScores[stdId]?.notes,
+            notes: data.notes !== undefined ? data.notes : nextScores[stdId]?.notes,
             updatedAt: time,
-            gradedBy: activeTeacher?.fullName || 'Docente'
+            gradedBy: firebaseUser?.displayName || firebaseUser?.email || activeTeacher?.fullName || 'Docente'
           };
+          validCount += 1;
 
-          // Salvar também no registro do estudante
+          // Atualizar rascunho no registro do estudante (sem homologar automaticamente)
           if (student) {
             saveStudentAssessmentScore({
               classGroupId: targetEval.classGroupId,
@@ -6308,17 +7164,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             });
           }
         });
-        return { ...ev, scores: nextScores, status: 'homologada' };
+        return { ...ev, scores: nextScores, status: 'em_lancamento' };
       }
       return ev;
     }));
 
     addNotification({
-      title: 'Pauta Gravada & Sincronizada',
-      message: `Notas atribuídas a ${Object.keys(scores).length} aluno(s) em "${targetEval.name}".`,
+      title: 'Rascunho de Notas Guardado',
+      message: `${validCount} nota(s) guardada(s) em rascunho ("em lançamento") para "${targetEval.name}". A homologação oficial exige aprovação da Direcção.`,
       type: 'system'
     });
-    soundManager.playSuccess();
+    soundManager.playClick();
   };
 
   const addCalculationFormula = (formula: Omit<CalculationFormula, 'id' | 'createdAt'>): string => {
@@ -6397,8 +7253,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     if (!formula) return null;
 
-    // Buscar avaliações da turma
-    let classEvals = evaluations.filter(ev => ev.classGroupId === classGroupId);
+    // Buscar avaliações da mesma instituição e turma
+    let classEvals = evaluations.filter(
+      ev => ev.institutionId === activeInstitution.id && ev.classGroupId === classGroupId
+    );
     if (discipline && discipline !== 'todas') {
       classEvals = classEvals.filter(ev => ev.discipline === discipline);
     }
@@ -6461,6 +7319,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     });
 
+    // Sem avaliações efectivamente lançadas para este aluno: retornar null (NÃO 0 / Reprovado!)
+    if (assessmentsList.length === 0) {
+      return null;
+    }
+
     const finalScore = Math.round(totalWeightedScore * 10) / 10;
 
     let status: 'Aprovado' | 'Dispensado' | 'Recurso' | 'Reprovado';
@@ -6515,29 +7378,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     addNotification({
-      title: data.status === 'HOMOLOGADA' ? 'Pauta Oficial Homologada' : 'Estado da Pauta Atualizado',
-      message: `A pauta "${data.pautaKey}" foi assinada digitalmente e homologada por ${data.homologatedBy || 'Direção'}.`,
-      type: 'system'
+      title: data.status === 'HOMOLOGADA' ? 'Pauta Homologada (Apenas Local)' : 'Estado da Pauta Atualizado (Local)',
+      message: `A pauta "${data.pautaKey}" foi registada localmente por ${data.homologatedBy || firebaseUser?.displayName || firebaseUser?.email || 'Utilizador autenticado'}. Nota: persistência oficial no servidor Firebase pendente de publicação.`,
+      type: 'warning'
     });
-    soundManager.playSuccess();
+    soundManager.playClick();
   };
 
   const overrideStudentPautaSituation = (
     pautaKey: string,
     studentId: string,
     newSituation: PautaSituacao,
-    justification: string
+    justification: string,
+    previousSituation?: PautaSituacao
   ) => {
     const nowStr = new Date().toLocaleString('pt-MZ');
     const student = allStudents.find(s => s.id === studentId);
     const existingRecord = allPautaHomologations.find(h => h.pautaKey === pautaKey);
+    const realActor = firebaseUser?.displayName || firebaseUser?.email || 'Utilizador autenticado';
+
+    const resolvedPrevious: PautaSituacao =
+      previousSituation ||
+      existingRecord?.overriddenStudents?.[studentId]?.newSituation ||
+      'PENDENTE';
 
     const overrideEntry = {
       studentId,
-      previousSituation: (newSituation === 'APROVADO' ? 'REPROVADO' : 'APROVADO') as PautaSituacao,
+      previousSituation: resolvedPrevious,
       newSituation,
       justification,
-      authorizedBy: firebaseUser?.displayName || 'Diretor Geral',
+      authorizedBy: realActor,
       authorizedRole: activeRole.toUpperCase(),
       authorizedAt: nowStr
     };
@@ -6562,11 +7432,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         branchId: activeBranchId !== 'todas' ? activeBranchId : undefined,
         pautaKey,
         scope: 'por_turma',
-        status: 'HOMOLOGADA',
-        homologatedBy: firebaseUser?.displayName || 'Diretor Geral',
+        status: 'PENDENTE',
+        homologatedBy: realActor,
         homologatedRole: activeRole.toUpperCase(),
         homologatedAt: nowStr,
-        approvalNotes: 'Pauta com retificação administrativa autorizada pela Direção.',
+        approvalNotes: 'Deliberação administrativa registada localmente (pendente de homologação e validação no Firebase).',
         overriddenStudents: {
           [studentId]: overrideEntry
         }
@@ -6575,11 +7445,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     addNotification({
-      title: 'Decisão Administrativa Registada',
-      message: `Situação do formando ${student?.fullName || studentId} retificada para "${newSituation}". Justificativa arquivada.`,
-      type: 'system'
+      title: 'Deliberação Registada (Apenas Local)',
+      message: `Situação do formando ${student?.fullName || studentId} alterada de "${resolvedPrevious}" para "${newSituation}". Persistência oficial no servidor Firebase ainda pendente.`,
+      type: 'warning'
     });
-    soundManager.playSuccess();
+    soundManager.playClick();
   };
 
   // ==========================================================
@@ -7927,17 +8797,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // 21. MÓDULO DE CONTRATOS & TERMOS OFICIAIS
   // ==========================================================
   const saveContractTemplate = (template: ContractTemplate) => {
+    if (!activeInstitution?.id) return;
+    if (!hasActivePermission('contratos.template_manage') && !hasActivePermission('contratos.edit')) {
+      addNotification({
+        title: 'Sem Permissão',
+        message: 'O seu perfil não pode alterar modelos de contrato.',
+        type: 'system'
+      });
+      return;
+    }
+    if (template.institutionId && template.institutionId !== activeInstitution.id) {
+      addNotification({
+        title: 'Isolamento Multi-Tenant',
+        message: 'Não é permitido alterar modelos de contrato de outra instituição.',
+        type: 'system'
+      });
+      return;
+    }
+    const isSharedDefault = !template.institutionId || template.isDefault;
+    const scopedTemplate: ContractTemplate = isSharedDefault
+      ? {
+          ...template,
+          id: `tpl-${activeInstitution.id}-${Date.now()}`,
+          institutionId: activeInstitution.id,
+          isDefault: false,
+          version: 'v1.0',
+          updatedAt: new Date().toISOString().split('T')[0]
+        }
+      : { ...template, institutionId: activeInstitution.id };
+
     setContractTemplates(prev => {
-      const exists = prev.some(t => t.id === template.id);
+      const exists = prev.some(t => t.id === scopedTemplate.id);
       if (exists) {
-        return prev.map(t => t.id === template.id ? template : t);
+        return prev.map(t => t.id === scopedTemplate.id ? scopedTemplate : t);
       }
-      return [template, ...prev];
+      return [scopedTemplate, ...prev];
     });
 
     addNotification({
       title: `Modelo de Contrato Atualizado`,
-      message: `"${template.name}" foi salvo na versão ${template.version}.`,
+      message: `"${scopedTemplate.name}" foi salvo na versão ${scopedTemplate.version}.`,
       type: 'system'
     });
   };
@@ -7979,95 +8878,155 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return id;
   };
 
+  const hasActivePermission = (perm: Permission): boolean => {
+    const canonical = toCanonicalRole(activeRole);
+    if (canonical === 'SUPER_ADMIN') return true;
+    const rolePerms = ROLE_DEFINITIONS[canonical]?.permissions || [];
+    return rolePerms.includes(perm);
+  };
+
   const updateContractTemplateWithVersion = (
-    templateId: string, 
-    updates: Partial<ContractTemplate>, 
-    changeNotes?: string, 
+    templateId: string,
+    updates: Partial<ContractTemplate>,
+    changeNotes?: string,
     newVersion?: string
-  ) => {
+  ): ContractTemplate | null => {
+    if (!activeInstitution?.id) {
+      addNotification({ title: 'Ação Bloqueada', message: 'Nenhuma instituição activa validada.', type: 'system' });
+      return null;
+    }
+    if (!hasActivePermission('contratos.template_manage') && !hasActivePermission('contratos.edit')) {
+      addNotification({ title: 'Sem Permissão', message: 'O seu perfil não pode alterar modelos de contrato.', type: 'system' });
+      return null;
+    }
+
     const nowStr = new Date().toISOString().split('T')[0];
     const author = firebaseUser?.displayName || 'Secretaria Acadêmica';
+    const existing = contractTemplates.find(t => t.id === templateId);
+    if (!existing) return null;
 
-    setContractTemplates(prev => prev.map(tpl => {
-      if (tpl.id !== templateId) return tpl;
-
-      // REGRA: "Não apagar versões anteriores" -> salvar snapshot atual no histórico
-      const previousVersionSnapshot: ContractTemplateVersion = {
-        version: tpl.version,
-        title: tpl.title,
-        content: tpl.content,
-        savedAt: tpl.updatedAt || nowStr,
-        savedBy: tpl.author || author,
-        changeNotes: changeNotes || 'Atualização de cláusulas do documento.'
-      };
-
-      // Calcular número da nova versão se não informado
-      let calculatedVersion = newVersion;
-      if (!calculatedVersion) {
-        const vMatch = tpl.version.match(/v?(\d+)(\.(\d+))?/);
-        if (vMatch) {
-          const major = parseInt(vMatch[1] || '1', 10);
-          const minor = parseInt(vMatch[3] || '0', 10) + 1;
-          calculatedVersion = `v${major}.${minor}`;
-        } else {
-          calculatedVersion = `${tpl.version}.1`;
-        }
-      }
-
-      // Preservar todas as versões anteriores sem apagar nenhuma
-      const existingHistory = tpl.versionHistory || [];
-      const updatedHistory = [previousVersionSnapshot, ...existingHistory];
-
-      return {
-        ...tpl,
+    // Fork automático quando se tenta editar um modelo padrão global
+    if (!existing.institutionId || existing.isDefault) {
+      const forked: ContractTemplate = {
+        ...existing,
         ...updates,
-        version: calculatedVersion,
+        id: `tpl-${activeInstitution.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        institutionId: activeInstitution.id,
+        isDefault: false,
+        name: existing.name.includes('(Personalizado)') ? existing.name : `${existing.name} (Personalizado)`,
+        version: 'v1.0',
+        createdAt: nowStr,
         updatedAt: nowStr,
         author,
-        versionHistory: updatedHistory
+        versionHistory: [
+          {
+            version: 'v1.0',
+            title: updates.title || existing.title,
+            content: updates.content || existing.content,
+            savedAt: nowStr,
+            savedBy: author,
+            changeNotes: changeNotes || `Cópia isolada criada a partir do modelo padrão "${existing.name}".`
+          }
+        ]
       };
-    }));
+      setContractTemplates(prev => [forked, ...prev]);
+      addNotification({
+        title: 'Cópia Institucional Criada',
+        message: `O modelo padrão "${existing.name}" foi preservado. As alterações foram guardadas numa cópia da instituição.`,
+        type: 'system'
+      });
+      soundManager.playSuccess();
+      return forked;
+    }
+
+    if (existing.institutionId !== activeInstitution.id) {
+      addNotification({ title: 'Isolamento Multi-Tenant', message: 'Não é permitido alterar modelos de outra instituição.', type: 'system' });
+      return null;
+    }
+
+    const previousVersionSnapshot: ContractTemplateVersion = {
+      version: existing.version,
+      title: existing.title,
+      content: existing.content,
+      savedAt: existing.updatedAt || nowStr,
+      savedBy: existing.author || author,
+      changeNotes: changeNotes || 'Atualização de cláusulas do documento.'
+    };
+
+    let calculatedVersion = newVersion;
+    if (!calculatedVersion) {
+      const vMatch = existing.version.match(/v?(\d+)(\.(\d+))?/);
+      if (vMatch) {
+        const major = parseInt(vMatch[1] || '1', 10);
+        const minor = parseInt(vMatch[3] || '0', 10) + 1;
+        calculatedVersion = `v${major}.${minor}`;
+      } else {
+        calculatedVersion = `${existing.version}.1`;
+      }
+    }
+
+    const updatedTemplate: ContractTemplate = {
+      ...existing,
+      ...updates,
+      institutionId: activeInstitution.id,
+      version: calculatedVersion,
+      updatedAt: nowStr,
+      author,
+      versionHistory: [previousVersionSnapshot, ...(existing.versionHistory || [])]
+    };
+
+    setContractTemplates(prev => prev.map(tpl => (tpl.id === templateId ? updatedTemplate : tpl)));
 
     addNotification({
       title: 'Modelo Atualizado com Nova Versão',
-      message: `Versão anterior preservada no histórico. Nova versão registrada com sucesso.`,
+      message: `Versão anterior (${existing.version}) preservada. Nova versão: ${calculatedVersion}.`,
       type: 'system'
     });
     soundManager.playSuccess();
+    return updatedTemplate;
   };
 
-  const restoreContractTemplateVersion = (templateId: string, targetVersion: string) => {
+  const restoreContractTemplateVersion = (
+    templateId: string,
+    targetVersion: string
+  ): ContractTemplate | null => {
+    if (!activeInstitution?.id) return null;
+    if (!hasActivePermission('contratos.template_manage') && !hasActivePermission('contratos.edit')) {
+      addNotification({ title: 'Sem Permissão', message: 'O seu perfil não pode restaurar versões de contrato.', type: 'system' });
+      return null;
+    }
+
+    const existing = contractTemplates.find(t => t.id === templateId);
+    if (!existing || !existing.institutionId || existing.institutionId !== activeInstitution.id) {
+      addNotification({ title: 'Ação Bloqueada', message: 'Apenas modelos pertencentes à instituição activa podem ser restaurados.', type: 'system' });
+      return null;
+    }
+
+    const foundVersion = existing.versionHistory?.find(v => v.version === targetVersion);
+    if (!foundVersion) return null;
+
     const nowStr = new Date().toISOString().split('T')[0];
     const author = firebaseUser?.displayName || 'Administrador';
+    const currentSnapshot: ContractTemplateVersion = {
+      version: existing.version,
+      title: existing.title,
+      content: existing.content,
+      savedAt: existing.updatedAt || nowStr,
+      savedBy: existing.author || author,
+      changeNotes: `Snapshot antes de restaurar a versão ${targetVersion}`
+    };
 
-    setContractTemplates(prev => prev.map(tpl => {
-      if (tpl.id !== templateId) return tpl;
+    const restoredTemplate: ContractTemplate = {
+      ...existing,
+      title: foundVersion.title,
+      content: foundVersion.content,
+      version: `${targetVersion}-restaurado`,
+      updatedAt: nowStr,
+      author,
+      versionHistory: [currentSnapshot, ...(existing.versionHistory || [])]
+    };
 
-      const foundVersion = tpl.versionHistory?.find(v => v.version === targetVersion);
-      if (!foundVersion) return tpl;
-
-      // Salva a versão atual antes de reverter, garantindo que nada é perdido
-      const currentSnapshot: ContractTemplateVersion = {
-        version: tpl.version,
-        title: tpl.title,
-        content: tpl.content,
-        savedAt: tpl.updatedAt || nowStr,
-        savedBy: tpl.author || author,
-        changeNotes: `Snapshot antes de restaurar a versão ${targetVersion}`
-      };
-
-      const restoredVersionNumber = `${targetVersion}-restaurado`;
-
-      return {
-        ...tpl,
-        title: foundVersion.title,
-        content: foundVersion.content,
-        version: restoredVersionNumber,
-        updatedAt: nowStr,
-        author,
-        versionHistory: [currentSnapshot, ...(tpl.versionHistory || [])]
-      };
-    }));
+    setContractTemplates(prev => prev.map(tpl => (tpl.id === templateId ? restoredTemplate : tpl)));
 
     addNotification({
       title: 'Versão Anterior Restaurada',
@@ -8075,6 +9034,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       type: 'system'
     });
     soundManager.playClick();
+    return restoredTemplate;
   };
 
   const generateContractWithVariables = (params: {
@@ -8082,38 +9042,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     studentId: string;
     customVariables?: Record<string, string | number>;
     notes?: string;
-    autoSignStudent?: boolean;
     autoSignDirector?: boolean;
   }): GeneratedContract => {
-    const student = allStudents.find(s => s.id === params.studentId);
-    const template = contractTemplates.find(t => t.id === params.templateId) || contractTemplates[0];
+    const student = allStudents.find(
+      s => s.id === params.studentId && s.institutionId === activeInstitution.id
+    );
+    if (!student) {
+      throw new Error('Isolamento multi-instituição: formando não pertence à instituição activa.');
+    }
+    const template = contractTemplates.find(t => t.id === params.templateId);
+    if (!template) {
+      throw new Error('Modelo de contrato não encontrado para esta instituição.');
+    }
 
-    const targetCourse = allCourses.find(c => c.id === student?.courseId || c.name === student?.courseName);
-    const targetClass = allClasses.find(cl => cl.id === student?.classGroupId);
+    const targetCourse = allCourses.find(
+      c => (c.id === student.courseId || c.name === student.courseName) && (!c.institutionId || c.institutionId === activeInstitution.id)
+    );
+    const targetClass = allClasses.find(
+      cl => cl.id === student.classGroupId && (!cl.institutionId || cl.institutionId === activeInstitution.id)
+    );
 
-    // Valores padrão das 8 Variáveis Requeridas:
-    // {{nome_aluno}}, {{curso}}, {{turma}}, {{valor}}, {{data}}, {{duracao}}, {{instituicao}}, {{diretor}}
-    const varNomeAluno = student?.fullName || 'Nome do Formando';
-    const varCurso = student?.courseName || targetCourse?.name || 'Curso Técnico Profissional';
-    const varTurma = student?.classGroupName || targetClass?.name || 'Turma Regular';
-    const rawVal = params.customVariables?.valor !== undefined 
-      ? Number(params.customVariables.valor) 
-      : (targetCourse?.monthlyFee || targetCourse?.feeMonthly || targetCourse?.price || 4500);
-    const varValor = typeof rawVal === 'number' ? rawVal.toLocaleString('pt-MZ') : String(rawVal);
-    const varData = (params.customVariables?.data as string) || new Date().toLocaleDateString('pt-MZ');
-    const varDuracao = (params.customVariables?.duracao as string) || targetCourse?.duration || '12 Meses (1200 Horas)';
+    // As 8 Variáveis Requeridas (sem valores fictícios)
+    const varNomeAluno = String(params.customVariables?.nome_aluno ?? student.fullName ?? '').trim();
+    const varCurso = String(params.customVariables?.curso ?? student.courseName ?? targetCourse?.name ?? '').trim();
+    const varTurma = String(params.customVariables?.turma ?? student.classGroupName ?? targetClass?.name ?? '').trim();
+    const rawFee = params.customVariables?.valor !== undefined && String(params.customVariables.valor).trim() !== ''
+      ? params.customVariables.valor
+      : (targetCourse?.monthlyFee ?? targetCourse?.feeMonthly ?? targetCourse?.price ?? '');
+    const numericFee = typeof rawFee === 'number' ? rawFee : Number(String(rawFee).replace(/[^\d.,-]/g, '').replace(',', '.'));
+    const hasNumericFee = rawFee !== '' && Number.isFinite(numericFee);
+    const varValor = hasNumericFee ? numericFee.toLocaleString('pt-MZ') : String(rawFee || '');
+    const varData = String(params.customVariables?.data || new Date().toLocaleDateString('pt-MZ'));
+    const varDuracao = String(params.customVariables?.duracao ?? targetCourse?.duration ?? '').trim();
     const instIdentity = resolveInstitutionIdentity(activeInstitution);
-    const varInstituicao = (params.customVariables?.instituicao as string) || instIdentity.officialName;
-    const varDiretor = (params.customVariables?.diretor as string) || instIdentity.representativeName || instIdentity.signatoryName || '';
+    const varInstituicao = String(params.customVariables?.instituicao || instIdentity.officialName || '').trim();
+    const varDiretor = String(params.customVariables?.diretor || instIdentity.representativeName || instIdentity.signatoryName || '').trim();
 
     // Variáveis complementares
-    const varBi = student?.documentNumber ? `${student.documentType || 'BI'} nº ${student.documentNumber}` : 'Documento em tramitação';
-    const varTelefone = student?.phone || instIdentity.phone || '';
-    const varEmail = student?.email || instIdentity.email || '';
-    const varEndereco = student?.address || instIdentity.address || '';
+    const varBi = student.documentNumber ? `${student.documentType || 'BI'} nº ${student.documentNumber}` : '';
+    const varTelefone = student.phone || instIdentity.phone || '';
+    const varEmail = student.email || instIdentity.email || '';
+    const varEndereco = student.address || instIdentity.address || '';
     const instPrefix = instIdentity.code || 'SIGAR';
-    const varCodigoAluno = student?.code || `${instPrefix}-AL-${Date.now().toString().slice(-4)}`;
-    const varRegime = student?.regime || 'Laboral';
+    const varCodigoAluno = student.code || '';
+    const varRegime = student.regime || '';
 
     let content = template.content;
 
@@ -8153,26 +9125,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nowIso = new Date().toISOString().split('T')[0];
     const nowDateTime = new Date().toLocaleString('pt-MZ');
 
-    const autoSignStudent = params.autoSignStudent ?? true;
-    const autoSignDirector = params.autoSignDirector ?? true;
+    // Regra estrita: nunca permitir auto-assinatura do aluno na emissão.
+    const signDirectorNow = Boolean(params.autoSignDirector && hasActivePermission('contratos.sign_director'));
 
     const newContract: GeneratedContract = {
       id: `cnt-${Date.now()}`,
       institutionId: activeInstitution.id,
-      branchId: activeBranchId !== 'todas' ? activeBranchId : student?.branchId,
+      branchId: activeBranchId !== 'todas' ? activeBranchId : student.branchId,
       templateId: template.id,
       templateName: template.name,
       templateVersion: template.version,
       studentId: params.studentId,
       studentName: varNomeAluno,
       studentCode: varCodigoAluno,
-      studentDocumentNumber: student?.documentNumber,
-      courseId: student?.courseId,
+      studentDocumentNumber: student.documentNumber,
+      courseId: student.courseId,
       courseName: varCurso,
-      classGroupId: student?.classGroupId,
+      classGroupId: student.classGroupId,
       classGroupName: varTurma,
-      value: typeof rawVal === 'number' ? rawVal : 4500,
-      valueFormatted: `${varValor} MT`,
+      value: hasNumericFee ? numericFee : 0,
+      valueFormatted: varValor ? `${varValor} MT` : '',
       duration: varDuracao,
       date: varData,
       institutionName: varInstituicao,
@@ -8186,25 +9158,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           status: 'ativo',
           changedAt: nowDateTime,
           changedBy: firebaseUser?.displayName || 'Secretaria Acadêmica',
-          reason: 'Contrato gerado automaticamente e emitido com sucesso.'
+          reason: 'Contrato gerado e emitido com assinaturas pendentes de validação.'
         }
       ],
-      signedByStudent: autoSignStudent,
-      signedByDirector: autoSignDirector,
+      signedByStudent: false,
+      signedByDirector: signDirectorNow,
       signatures: {
         student: {
-          signed: autoSignStudent,
+          signed: false,
           signerName: varNomeAluno,
-          signedAt: autoSignStudent ? nowDateTime : undefined,
+          signedAt: undefined,
           documentNumber: student?.documentNumber,
           role: 'Formando'
         },
         director: {
-          signed: autoSignDirector,
+          signed: signDirectorNow,
           signerName: varDiretor,
-          signedAt: autoSignDirector ? nowDateTime : undefined,
+          signedAt: signDirectorNow ? nowDateTime : undefined,
           role: 'Diretor Geral',
-          hasStamp: true
+          hasStamp: signDirectorNow
         }
       },
       generatedDate: nowIso,
@@ -8228,11 +9200,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateContractStatus = (contractId: string, newStatus: ContractStatus, reason?: string) => {
+    if (!activeInstitution?.id) return;
+    if (newStatus === 'cancelado' && !hasActivePermission('contratos.cancel')) {
+      addNotification({ title: 'Sem Permissão', message: 'O seu perfil não pode cancelar contratos.', type: 'system' });
+      return;
+    }
+    if (newStatus !== 'cancelado' && !hasActivePermission('contratos.edit')) {
+      addNotification({ title: 'Sem Permissão', message: 'O seu perfil não pode alterar o estado de contratos.', type: 'system' });
+      return;
+    }
+
+    const target = generatedContracts.find(c => c.id === contractId);
+    if (!target || target.institutionId !== activeInstitution.id) {
+      addNotification({ title: 'Isolamento Multi-Tenant', message: 'Contrato não pertence à instituição activa.', type: 'system' });
+      return;
+    }
+    if (target.status === 'cancelado' || target.status === 'encerrado') {
+      addNotification({ title: 'Transição Bloqueada', message: `Um contrato já ${target.status} não pode mudar de estado.`, type: 'system' });
+      return;
+    }
+
     const nowDateTime = new Date().toLocaleString('pt-MZ');
     const author = firebaseUser?.displayName || 'Secretaria Geral';
 
     setGeneratedContracts(prev => prev.map(cnt => {
-      if (cnt.id !== contractId) return cnt;
+      if (cnt.id !== contractId || cnt.institutionId !== activeInstitution.id) return cnt;
 
       const newHistoryEntry: ContractStatusHistoryEntry = {
         id: `csh-${Date.now()}`,
@@ -8261,13 +9253,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const renewContract = (
-    contractId: string, 
-    newDuration?: string, 
-    newValue?: number, 
+    contractId: string,
+    newDuration?: string,
+    newValue?: number,
     notes?: string
   ): GeneratedContract | null => {
-    const existing = generatedContracts.find(c => c.id === contractId);
+    if (!activeInstitution?.id) return null;
+    if (!hasActivePermission('contratos.renew')) {
+      addNotification({ title: 'Sem Permissão', message: 'O seu perfil não tem autorização para renovar contratos.', type: 'system' });
+      return null;
+    }
+
+    const existing = generatedContracts.find(
+      c => c.id === contractId && c.institutionId === activeInstitution.id
+    );
     if (!existing) return null;
+    if (existing.status === 'cancelado') {
+      addNotification({ title: 'Renovação Bloqueada', message: 'Contratos cancelados não podem ser renovados.', type: 'system' });
+      return null;
+    }
 
     const nowIso = new Date().toISOString().split('T')[0];
     const nowDateTime = new Date().toLocaleString('pt-MZ');
@@ -8323,9 +9327,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           reason: `Contrato ativo gerado por renovação do contrato #${existing.referenceNumber}.`
         }
       ],
+      signedByStudent: false,
+      signedByDirector: false,
       signatures: {
-        student: { ...existing.signatures.student, signed: true, signedAt: nowDateTime },
-        director: { ...existing.signatures.director, signed: true, signedAt: nowDateTime }
+        student: { ...existing.signatures.student, signed: false, signedAt: undefined },
+        director: { ...existing.signatures.director, signed: false, signedAt: undefined }
       }
     };
 
@@ -8341,14 +9347,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const signContract = (
-    contractId: string, 
-    party: 'student' | 'director', 
+    contractId: string,
+    party: 'student' | 'director',
     details: { signerName: string; signatureDataUrl?: string; documentNumber?: string }
   ) => {
+    if (!activeInstitution?.id) return;
+    const requiredPerm: Permission = party === 'director' ? 'contratos.sign_director' : 'contratos.sign_student';
+    if (!hasActivePermission(requiredPerm)) {
+      addNotification({
+        title: 'Assinatura Bloqueada',
+        message: party === 'director'
+          ? 'Apenas a Direção/Administração pode aplicar a assinatura institucional.'
+          : 'O seu perfil não possui autorização para registar a assinatura do formando.',
+        type: 'system'
+      });
+      return;
+    }
+
+    const target = generatedContracts.find(c => c.id === contractId);
+    if (!target || target.institutionId !== activeInstitution.id) {
+      addNotification({ title: 'Isolamento Multi-Tenant', message: 'Contrato não pertence à instituição activa.', type: 'system' });
+      return;
+    }
+    if (target.status === 'cancelado' || target.status === 'encerrado') {
+      addNotification({ title: 'Assinatura Bloqueada', message: `Não é possível assinar um contrato ${target.status}.`, type: 'system' });
+      return;
+    }
+
     const nowDateTime = new Date().toLocaleString('pt-MZ');
 
     setGeneratedContracts(prev => prev.map(cnt => {
-      if (cnt.id !== contractId) return cnt;
+      if (cnt.id !== contractId || cnt.institutionId !== activeInstitution.id) return cnt;
 
       const currentSignatures = cnt.signatures || {
         student: { signed: false, signerName: cnt.studentName },
@@ -8394,7 +9423,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     addNotification({
       title: 'Assinatura Registada',
-      message: `Assinatura de ${party === 'student' ? 'Formando' : 'Diretor Geral'} gravada digitalmente com autenticação.`,
+      message: `Assinatura de ${party === 'student' ? 'Formando' : 'Diretor Geral'} registada localmente.`,
       type: 'system'
     });
     soundManager.playSuccess();
@@ -8403,27 +9432,76 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // ==========================================================
   // 22. DOCUMENT STUDIO - GESTÃO DE MODELOS GRÁFICOS
   // ==========================================================
-  const saveStudioTemplate = (template: StudioTemplate) => {
+  const saveStudioTemplate = (template: StudioTemplate): StudioTemplate | null => {
+    if (!activeInstitution?.id) {
+      addNotification({
+        title: 'Ação Bloqueada',
+        message: 'Nenhuma instituição activa validada para guardar o modelo.',
+        type: 'system'
+      });
+      return null;
+    }
+    if (!hasActivePermission('studio.template_edit') && !hasActivePermission('studio.template_create')) {
+      addNotification({
+        title: 'Sem Permissão',
+        message: 'O seu perfil não possui autorização para editar modelos do Document Studio.',
+        type: 'system'
+      });
+      return null;
+    }
+
+    const author = firebaseUser?.displayName || activeInstitution.name || 'Secretaria Académica';
+
+    // Nunca alterar modelos globais SIGAR PRO: cria automaticamente uma cópia isolada para a instituição.
+    if (template.isSystemDefault || !template.institutionId || template.origin === 'system') {
+      const forked = forkSystemTemplateForInstitution(template, activeInstitution.id, author);
+      setAllStudioTemplates(prev => [forked, ...prev]);
+      addNotification({
+        title: 'Cópia Institucional Criada',
+        message: `O modelo global "${template.name}" foi preservado. As alterações foram guardadas numa cópia isolada.`,
+        type: 'system'
+      });
+      soundManager.playSuccess();
+      return forked;
+    }
+
+    if (template.institutionId !== activeInstitution.id) {
+      addNotification({
+        title: 'Isolamento Multi-Tenant',
+        message: 'Não é permitido editar modelos pertencentes a outra instituição.',
+        type: 'system'
+      });
+      return null;
+    }
+
+    const existing = allStudioTemplates.find(t => t.id === template.id);
+    if (existing && existing.institutionId === activeInstitution.id) {
+      const versioned = appendTemplateVersion(
+        existing,
+        { ...template, institutionId: activeInstitution.id },
+        author,
+        'Atualização guardada no Document Studio (versão anterior preservada).'
+      );
+      setAllStudioTemplates(prev => prev.map(t => (t.id === template.id ? versioned : t)));
+      addNotification({
+        title: 'Modelo Gráfico Salvo',
+        message: `"${versioned.name}" (${versioned.version}) foi salvo com histórico de versões preservado.`,
+        type: 'system'
+      });
+      soundManager.playSuccess();
+      return versioned;
+    }
+
     const nowStr = new Date().toISOString().split('T')[0];
-    const updated: StudioTemplate = {
-      ...template,
-      updatedAt: nowStr
-    };
-
-    setAllStudioTemplates(prev => {
-      const exists = prev.some(t => t.id === template.id);
-      if (exists) {
-        return prev.map(t => t.id === template.id ? updated : t);
-      }
-      return [updated, ...prev];
-    });
-
+    const saved: StudioTemplate = { ...template, institutionId: activeInstitution.id, updatedAt: nowStr };
+    setAllStudioTemplates(prev => [saved, ...prev]);
     addNotification({
       title: 'Modelo Gráfico Salvo',
-      message: `"${template.name}" foi salvo com sucesso.`,
+      message: `"${saved.name}" foi salvo com sucesso.`,
       type: 'system'
     });
     soundManager.playSuccess();
+    return saved;
   };
 
   const createStudioTemplate = (templateData: Partial<StudioTemplate>): StudioTemplate => {
@@ -8492,45 +9570,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const duplicateStudioTemplate = (templateId: string): StudioTemplate => {
-    const source = allStudioTemplates.find(t => t.id === templateId);
+    if (!activeInstitution?.id) {
+      throw new Error('Nenhuma instituição activa validada para duplicar modelo.');
+    }
+    if (!hasActivePermission('studio.template_create')) {
+      throw new Error('Sem permissão para duplicar ou criar modelos no Document Studio.');
+    }
+    const source = allStudioTemplates.find(
+      t => t.id === templateId && (t.isSystemDefault || t.institutionId === null || t.institutionId === activeInstitution.id)
+    );
     if (!source) {
-      throw new Error(`Template ${templateId} not found`);
+      throw new Error(`Modelo ${templateId} não encontrado ou fora da instituição activa.`);
     }
 
-    const id = `tpl-studio-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-    const nowStr = new Date().toISOString().split('T')[0];
-
-    const cloned: StudioTemplate = {
-      ...source,
-      id,
-      name: `${source.name} (Cópia)`,
-      version: 'v1.0',
-      createdAt: nowStr,
-      updatedAt: nowStr,
-      versionHistory: [
-        {
-          version: 'v1.0',
-          savedAt: nowStr,
-          savedBy: firebaseUser?.displayName || 'Secretaria Acadêmica',
-          changeNotes: `Duplicado a partir de ${source.name} (${source.version})`,
-          format: source.format,
-          frenteElements: JSON.parse(JSON.stringify(source.frenteElements || [])),
-          versoElements: JSON.parse(JSON.stringify(source.versoElements || [])),
-          backgroundFrente: JSON.parse(JSON.stringify(source.backgroundFrente)),
-          backgroundVerso: JSON.parse(JSON.stringify(source.backgroundVerso))
-        }
-      ],
-      frenteElements: JSON.parse(JSON.stringify(source.frenteElements || [])),
-      versoElements: JSON.parse(JSON.stringify(source.versoElements || [])),
-      backgroundFrente: JSON.parse(JSON.stringify(source.backgroundFrente)),
-      backgroundVerso: JSON.parse(JSON.stringify(source.backgroundVerso))
-    };
+    const author = firebaseUser?.displayName || activeInstitution.name || 'Secretaria Acadêmica';
+    const cloned = forkSystemTemplateForInstitution(source, activeInstitution.id, author);
+    cloned.name = `${source.name} (Cópia)`;
 
     setAllStudioTemplates(prev => [cloned, ...prev]);
 
     addNotification({
       title: 'Modelo Duplicado',
-      message: `"${cloned.name}" foi duplicado e já está disponível para personalização.`,
+      message: `"${cloned.name}" foi duplicado e isolado nesta instituição.`,
       type: 'system'
     });
     soundManager.playSuccess();
@@ -8538,34 +9599,99 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const toggleActiveStudioTemplate = (templateId: string) => {
+    if (!activeInstitution?.id) return;
+    if (!hasActivePermission('studio.template_publish') && !hasActivePermission('studio.template_edit')) {
+      addNotification({ title: 'Sem Permissão', message: 'O seu perfil não pode ativar/desativar modelos.', type: 'system' });
+      return;
+    }
+
+    const target = allStudioTemplates.find(t => t.id === templateId);
+    if (!target) return;
+    if (target.isSystemDefault || target.origin === 'system' || !target.institutionId) {
+      addNotification({
+        title: 'Modelo Global Protegido',
+        message: 'Modelos globais SIGAR PRO não podem ser desativados. Duplique para personalizar.',
+        type: 'system'
+      });
+      return;
+    }
+    if (target.institutionId !== activeInstitution.id) {
+      addNotification({ title: 'Isolamento Multi-Tenant', message: 'Não é permitido alterar modelos de outra instituição.', type: 'system' });
+      return;
+    }
+
     setAllStudioTemplates(prev => prev.map(t => {
-      if (t.id === templateId) {
+      if (t.id === templateId && t.institutionId === activeInstitution.id) {
         const nextActive = !t.isActive;
         addNotification({
           title: nextActive ? 'Modelo Ativado' : 'Modelo Desativado',
           message: `O modelo "${t.name}" foi ${nextActive ? 'ativado' : 'desativado'} para emissões.`,
           type: 'system'
         });
-        return { ...t, isActive: nextActive };
+        return { ...t, isActive: nextActive, archivedAt: nextActive ? undefined : t.archivedAt };
       }
       return t;
     }));
     soundManager.playClick();
   };
 
+  // Arquivamento lógico obrigatório: preserva integralmente o histórico e versões anteriores
   const deleteStudioTemplate = (templateId: string) => {
-    setAllStudioTemplates(prev => prev.filter(t => t.id !== templateId));
+    if (!activeInstitution?.id) return;
+    if (!hasActivePermission('studio.template_archive') && !hasActivePermission('studio.template_edit')) {
+      addNotification({ title: 'Sem Permissão', message: 'O seu perfil não pode arquivar modelos.', type: 'system' });
+      return;
+    }
+
+    const target = allStudioTemplates.find(t => t.id === templateId);
+    if (!target) return;
+    if (target.isSystemDefault || target.origin === 'system' || !target.institutionId) {
+      addNotification({
+        title: 'Modelo Global Protegido',
+        message: 'Modelos globais SIGAR PRO não podem ser arquivados ou removidos.',
+        type: 'system'
+      });
+      return;
+    }
+    if (target.institutionId !== activeInstitution.id) {
+      addNotification({ title: 'Isolamento Multi-Tenant', message: 'Não é permitido arquivar modelos de outra instituição.', type: 'system' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const author = firebaseUser?.displayName || activeInstitution.name || 'Administrador';
+    setAllStudioTemplates(prev =>
+      prev.map(t =>
+        t.id === templateId && t.institutionId === activeInstitution.id
+          ? { ...t, isActive: false, archivedAt: nowIso, archivedBy: author }
+          : t
+      )
+    );
     addNotification({
-      title: 'Modelo Removido',
-      message: 'O modelo de documento foi excluído com sucesso.',
+      title: 'Modelo Arquivado',
+      message: `O modelo "${target.name}" foi desativado e arquivado com todo o seu histórico preservado.`,
       type: 'system'
     });
     soundManager.playClick();
   };
 
-  const restoreStudioTemplateVersion = (templateId: string, versionNumber: string) => {
+  const restoreStudioTemplateVersion = (templateId: string, versionNumber: string): StudioTemplate | null => {
+    if (!activeInstitution?.id) return null;
+    if (!hasActivePermission('studio.template_edit')) {
+      addNotification({ title: 'Sem Permissão', message: 'O seu perfil não pode restaurar versões de modelos.', type: 'system' });
+      return null;
+    }
+
     const target = allStudioTemplates.find(t => t.id === templateId);
-    if (!target) return;
+    if (!target) return null;
+    if (target.isSystemDefault || target.origin === 'system' || target.institutionId !== activeInstitution.id) {
+      addNotification({
+        title: 'Ação Bloqueada',
+        message: 'Apenas modelos pertencentes à instituição activa podem ser restaurados.',
+        type: 'system'
+      });
+      return null;
+    }
 
     const historical = target.versionHistory?.find(v => v.version === versionNumber);
     if (!historical) {
@@ -8574,7 +9700,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         message: `Não foi possível encontrar o snapshot ${versionNumber}.`,
         type: 'system'
       });
-      return;
+      return null;
     }
 
     // Regra: "Não apagar versões anteriores" - salva o estado atual antes de restaurar
@@ -8585,27 +9711,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       savedBy: firebaseUser?.displayName || 'Secretaria Acadêmica',
       changeNotes: `Snapshot de segurança gravado antes da restauração da ${versionNumber}.`,
       format: target.format,
-      frenteElements: target.frenteElements,
-      versoElements: target.versoElements,
-      backgroundFrente: target.backgroundFrente,
-      backgroundVerso: target.backgroundVerso
+      frenteElements: JSON.parse(JSON.stringify(target.frenteElements || [])),
+      versoElements: JSON.parse(JSON.stringify(target.versoElements || [])),
+      backgroundFrente: JSON.parse(JSON.stringify(target.backgroundFrente)),
+      backgroundVerso: JSON.parse(JSON.stringify(target.backgroundVerso))
     };
 
-    setAllStudioTemplates(prev => prev.map(t => {
-      if (t.id !== templateId) return t;
+    const restoredTemplate: StudioTemplate = {
+      ...target,
+      version: `${versionNumber}-restaurada`,
+      updatedAt: nowStr,
+      format: historical.format || target.format,
+      frenteElements: JSON.parse(JSON.stringify(historical.frenteElements || [])),
+      versoElements: JSON.parse(JSON.stringify(historical.versoElements || [])),
+      backgroundFrente: historical.backgroundFrente ? JSON.parse(JSON.stringify(historical.backgroundFrente)) : target.backgroundFrente,
+      backgroundVerso: historical.backgroundVerso ? JSON.parse(JSON.stringify(historical.backgroundVerso)) : target.backgroundVerso,
+      versionHistory: [currentSnapshot, ...(target.versionHistory || [])]
+    };
 
-      return {
-        ...t,
-        version: `${versionNumber}-restaurada`,
-        updatedAt: nowStr,
-        format: historical.format || t.format,
-        frenteElements: JSON.parse(JSON.stringify(historical.frenteElements || [])),
-        versoElements: JSON.parse(JSON.stringify(historical.versoElements || [])),
-        backgroundFrente: historical.backgroundFrente ? JSON.parse(JSON.stringify(historical.backgroundFrente)) : t.backgroundFrente,
-        backgroundVerso: historical.backgroundVerso ? JSON.parse(JSON.stringify(historical.backgroundVerso)) : t.backgroundVerso,
-        versionHistory: [currentSnapshot, ...(t.versionHistory || [])]
-      };
-    }));
+    setAllStudioTemplates(prev => prev.map(t => (t.id === templateId ? restoredTemplate : t)));
 
     addNotification({
       title: 'Versão Restaurada',
@@ -8613,58 +9737,74 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       type: 'system'
     });
     soundManager.playSuccess();
+    return restoredTemplate;
   };
 
-  const createStudioTemplateVersion = (templateId: string, versionNumber: string, notes: string) => {
+  const createStudioTemplateVersion = (templateId: string, versionNumber: string, notes: string): StudioTemplate | null => {
+    if (!activeInstitution?.id) return null;
+    if (!hasActivePermission('studio.template_edit')) {
+      addNotification({ title: 'Sem Permissão', message: 'O seu perfil não pode criar revisões de modelos.', type: 'system' });
+      return null;
+    }
+
+    const t = allStudioTemplates.find(item => item.id === templateId);
+    if (!t) return null;
+    if (t.isSystemDefault || t.origin === 'system' || t.institutionId !== activeInstitution.id) {
+      addNotification({
+        title: 'Ação Bloqueada',
+        message: 'Modelos globais SIGAR PRO não podem ser versionados directamente. Duplique primeiro.',
+        type: 'system'
+      });
+      return null;
+    }
+
     const nowStr = new Date().toISOString().split('T')[0];
     const author = firebaseUser?.displayName || 'Secretaria Acadêmica';
 
-    setAllStudioTemplates(prev => prev.map(t => {
-      if (t.id !== templateId) return t;
+    const anteriorSnapshot = {
+      version: t.version,
+      name: t.name,
+      format: t.format,
+      elementsCount: (t.frenteElements?.length || 0) + (t.versoElements?.length || 0),
+      frenteElements: JSON.parse(JSON.stringify(t.frenteElements || [])),
+      versoElements: JSON.parse(JSON.stringify(t.versoElements || [])),
+      backgroundFrente: JSON.parse(JSON.stringify(t.backgroundFrente)),
+      backgroundVerso: JSON.parse(JSON.stringify(t.backgroundVerso))
+    };
 
-      const anteriorSnapshot = {
-        version: t.version,
-        name: t.name,
-        format: t.format,
-        elementsCount: (t.frenteElements?.length || 0) + (t.versoElements?.length || 0),
-        frenteElements: JSON.parse(JSON.stringify(t.frenteElements || [])),
-        versoElements: JSON.parse(JSON.stringify(t.versoElements || [])),
-        backgroundFrente: JSON.parse(JSON.stringify(t.backgroundFrente)),
-        backgroundVerso: JSON.parse(JSON.stringify(t.backgroundVerso))
-      };
+    const atualSnapshot = {
+      version: versionNumber,
+      name: t.name,
+      format: t.format,
+      elementsCount: (t.frenteElements?.length || 0) + (t.versoElements?.length || 0),
+      frenteElements: JSON.parse(JSON.stringify(t.frenteElements || [])),
+      versoElements: JSON.parse(JSON.stringify(t.versoElements || [])),
+      backgroundFrente: JSON.parse(JSON.stringify(t.backgroundFrente)),
+      backgroundVerso: JSON.parse(JSON.stringify(t.backgroundVerso))
+    };
 
-      const atualSnapshot = {
-        version: versionNumber,
-        name: t.name,
-        format: t.format,
-        elementsCount: (t.frenteElements?.length || 0) + (t.versoElements?.length || 0),
-        frenteElements: JSON.parse(JSON.stringify(t.frenteElements || [])),
-        versoElements: JSON.parse(JSON.stringify(t.versoElements || [])),
-        backgroundFrente: JSON.parse(JSON.stringify(t.backgroundFrente)),
-        backgroundVerso: JSON.parse(JSON.stringify(t.backgroundVerso))
-      };
+    const newSnapshot: StudioTemplateVersion = {
+      version: versionNumber,
+      savedAt: nowStr,
+      savedBy: author,
+      changeNotes: notes,
+      format: t.format,
+      frenteElements: JSON.parse(JSON.stringify(t.frenteElements || [])),
+      versoElements: JSON.parse(JSON.stringify(t.versoElements || [])),
+      backgroundFrente: JSON.parse(JSON.stringify(t.backgroundFrente)),
+      backgroundVerso: JSON.parse(JSON.stringify(t.backgroundVerso)),
+      documentoAnterior: anteriorSnapshot,
+      documentoAtual: atualSnapshot
+    };
 
-      const newSnapshot: StudioTemplateVersion = {
-        version: versionNumber,
-        savedAt: nowStr,
-        savedBy: author,
-        changeNotes: notes,
-        format: t.format,
-        frenteElements: JSON.parse(JSON.stringify(t.frenteElements || [])),
-        versoElements: JSON.parse(JSON.stringify(t.versoElements || [])),
-        backgroundFrente: JSON.parse(JSON.stringify(t.backgroundFrente)),
-        backgroundVerso: JSON.parse(JSON.stringify(t.backgroundVerso)),
-        documentoAnterior: anteriorSnapshot,
-        documentoAtual: atualSnapshot
-      };
+    const versioned: StudioTemplate = {
+      ...t,
+      version: versionNumber,
+      updatedAt: nowStr,
+      versionHistory: [newSnapshot, ...(t.versionHistory || [])]
+    };
 
-      return {
-        ...t,
-        version: versionNumber,
-        updatedAt: nowStr,
-        versionHistory: [newSnapshot, ...(t.versionHistory || [])]
-      };
-    }));
+    setAllStudioTemplates(prev => prev.map(item => (item.id === templateId ? versioned : item)));
 
     addNotification({
       title: 'Nova Versão Registrada',
@@ -8672,6 +9812,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       type: 'system'
     });
     soundManager.playSuccess();
+    return versioned;
   };
 
   // ==========================================
@@ -8949,6 +10090,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nowStr = new Date().toISOString().split('T')[0];
     const newSigner: OfficialSigner = {
       ...signer,
+      institutionId: activeInstitution.id,
       id: `signer-${Date.now()}`,
       registeredAt: nowStr
     };
@@ -8963,7 +10105,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateOfficialSigner = (id: string, updates: Partial<OfficialSigner>) => {
-    setOfficialSigners(prev => prev.map(s => s.id === id ? { ...s, ...updates } : s));
+    setOfficialSigners(prev =>
+      prev.map(s =>
+        s.id === id && s.institutionId === activeInstitution.id
+          ? { ...s, ...updates, institutionId: activeInstitution.id }
+          : s
+      )
+    );
     addNotification({
       title: 'Signatário Atualizado',
       message: 'Os dados do signatário oficial foram salvos.',
@@ -8973,7 +10121,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteOfficialSigner = (id: string) => {
-    setOfficialSigners(prev => prev.filter(s => s.id !== id));
+    setOfficialSigners(prev =>
+      prev.filter(s => !(s.id === id && s.institutionId === activeInstitution.id))
+    );
     addNotification({
       title: 'Signatário Removido',
       message: 'O signatário foi removido do diretório oficial da instituição.',
@@ -9894,12 +11044,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         checkResourceUsage,
         students,
         selectedStudent,
+        studentEnrollments,
+        allStudentEnrollments,
         addStudent,
+        addStudentAsync,
         updateStudent,
         deleteStudent,
         terminateStudent,
         reactivateStudent,
         changeStudentStatus,
+        findDuplicateStudents,
+        createStudentEnrollment,
+        updateStudentEnrollmentStatus,
         courses,
         allCourses,
         addCourse,
@@ -9980,6 +11136,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         certificates,
         allCertificates,
         addCertificate: (certData: Omit<CertificateData, 'id'>) => {
+          console.warn('[Integridade] addCertificate adiciona apenas ao estado local; utilize saveCertificate() para persistir oficialmente no Firestore.');
           const newCert: CertificateData = {
             ...certData,
             id: `cert-${Date.now()}`
@@ -10065,10 +11222,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         openWhatsAppMessage,
         applications,
         allApplications,
+        applicationsError,
+        isLoadingApplications,
         refreshApplications,
         onlineRegistrationConfig,
         updateOnlineRegistrationConfig,
         addApplication,
+        addApplicationAsync,
         updateApplication,
         approveApplication,
         rejectApplication,

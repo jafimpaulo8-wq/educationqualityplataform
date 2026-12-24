@@ -38,6 +38,7 @@ import { RecordDetailsModal, DetailField } from '../../components/common/RecordD
 import { RecordHistoryModal } from '../../components/common/RecordHistoryModal';
 import { ConfirmationModal } from '../../components/common/ConfirmationModal';
 import { EmptyState } from '../../components/common/EmptyState';
+import { ROLE_DEFINITIONS, toCanonicalRole, Permission } from '../../types/rbac';
 
 export const ContractsManagerView: React.FC = () => {
   const { 
@@ -54,8 +55,24 @@ export const ContractsManagerView: React.FC = () => {
     students, 
     courses,
     classes,
-    activeInstitution 
+    activeInstitution,
+    activeRole
   } = useApp();
+
+  // Granular RBAC permissions matching AppContext.hasActivePermission
+  const hasPermission = (perm: Permission): boolean => {
+    const canonical = toCanonicalRole(activeRole);
+    if (canonical === 'SUPER_ADMIN') return true;
+    return (ROLE_DEFINITIONS[canonical]?.permissions || []).includes(perm);
+  };
+  const canCreateContract = hasPermission('contratos.create');
+  const canEditContract = hasPermission('contratos.edit');
+  const canManageTemplates = hasPermission('contratos.template_manage') || canEditContract;
+  const canSignDirector = hasPermission('contratos.sign_director');
+  const canSignStudent = hasPermission('contratos.sign_student');
+  const canCancelContract = hasPermission('contratos.cancel');
+  const canRenewContract = hasPermission('contratos.renew');
+  const canExportContract = hasPermission('contratos.export');
 
   // Abas de navegação
   const [activeTab, setActiveTab] = useState<'contratos' | 'gerar' | 'modelos'>('contratos');
@@ -98,21 +115,66 @@ export const ContractsManagerView: React.FC = () => {
   const [changeNotes, setChangeNotes] = useState('');
   const [copiedTag, setCopiedTag] = useState<string | null>(null);
 
-  // Estados da Emissão de Contrato (Aba 'gerar')
-  const [genSelectedStudentId, setGenSelectedStudentId] = useState<string>(students[0]?.id || '');
+  // Estados da Emissão de Contrato (Aba 'gerar') — sem dados fictícios nem auto-assinatura
+  const [genSelectedStudentId, setGenSelectedStudentId] = useState<string>('');
   const [genSelectedTemplateId, setGenSelectedTemplateId] = useState<string>(contractTemplates[0]?.id || '');
   const [genCustomVariables, setGenCustomVariables] = useState({
     nome_aluno: '',
     curso: '',
     turma: '',
-    valor: '4.500',
+    valor: '',
     data: new Date().toLocaleDateString('pt-MZ'),
-    duracao: '12 Meses (1200 horas)',
+    duracao: '',
     instituicao: activeInstitution.name,
     diretor: activeInstitution.representativeName || (activeInstitution as any).signatoryName || ''
   });
-  const [genAutoSignStudent, setGenAutoSignStudent] = useState(true);
-  const [genAutoSignDirector, setGenAutoSignDirector] = useState(true);
+  const [genAutoSignDirector, setGenAutoSignDirector] = useState(false);
+
+  // Strict multi-tenant sync: reset editor, modals, and form state when switching institution
+  React.useEffect(() => {
+    const fallbackTpl = contractTemplates[0] || {
+      id: 'tpl-default',
+      name: 'Contrato de Formação',
+      title: 'CONTRATO DE PRESTAÇÃO DE SERVIÇOS EDUCACIONAIS',
+      type: 'formacao' as const,
+      version: 'v1.0',
+      updatedAt: new Date().toISOString().split('T')[0],
+      content: 'Minuta oficial do contrato com {{nome_aluno}} para o curso de {{curso}}.',
+      isDefault: true,
+      versionHistory: []
+    };
+    setSelectedTemplate(fallbackTpl);
+    setEditedTitle(fallbackTpl.title);
+    setEditedContent(fallbackTpl.content);
+    setChangeNotes('');
+    setViewingContract(null);
+    setViewingContractDetails(null);
+    setHistoryContract(null);
+    setContractToCancel(null);
+    setSigningContract(null);
+    setStatusModalContract(null);
+    setHistoryModalTemplate(null);
+    setIsNewTemplateModalOpen(false);
+    setGenSelectedStudentId('');
+    setGenSelectedTemplateId(contractTemplates[0]?.id || '');
+    setGenAutoSignDirector(false);
+    setGenCustomVariables(prev => ({
+      ...prev,
+      nome_aluno: '',
+      curso: '',
+      turma: '',
+      valor: '',
+      duracao: '',
+      instituicao: activeInstitution.name,
+      diretor: activeInstitution.representativeName || (activeInstitution as any).signatoryName || ''
+    }));
+  }, [activeInstitution.id, activeInstitution.name]);
+
+  React.useEffect(() => {
+    if (!canSignDirector && genAutoSignDirector) {
+      setGenAutoSignDirector(false);
+    }
+  }, [canSignDirector, genAutoSignDirector]);
 
   // As 8 Variáveis Mandatórias e Complementares
   const requiredTags = [
@@ -146,11 +208,11 @@ export const ContractsManagerView: React.FC = () => {
 
     setGenCustomVariables(prev => ({
       ...prev,
-      nome_aluno: st.fullName,
-      curso: st.courseName,
-      turma: st.classGroupName || targetClass?.name || 'Turma Regular',
-      valor: String(targetCourse?.monthlyFee || targetCourse?.feeMonthly || 4500),
-      duracao: targetCourse?.duration || '12 Meses (1200 horas)',
+      nome_aluno: st.fullName || '',
+      curso: st.courseName || targetCourse?.name || '',
+      turma: st.classGroupName || targetClass?.name || '',
+      valor: targetCourse?.monthlyFee || targetCourse?.feeMonthly ? String(targetCourse.monthlyFee || targetCourse.feeMonthly) : '',
+      duracao: targetCourse?.duration || (targetCourse?.workloadHours ? `${targetCourse.workloadHours} Horas` : ''),
       instituicao: activeInstitution.name,
       diretor: activeInstitution.representativeName || (activeInstitution as any).signatoryName || ''
     }));
@@ -173,7 +235,11 @@ export const ContractsManagerView: React.FC = () => {
 
   // Salvar modelo criando nova versão (REQUISITO: "Não apagar versões anteriores")
   const handleSaveModelWithVersion = () => {
-    updateContractTemplateWithVersion(
+    if (!canManageTemplates) {
+      toastError('Sem Permissão', 'O seu perfil não pode alterar ou versionar modelos de contrato.');
+      return;
+    }
+    const updated = updateContractTemplateWithVersion(
       selectedTemplate.id,
       {
         title: editedTitle,
@@ -182,13 +248,21 @@ export const ContractsManagerView: React.FC = () => {
       changeNotes || 'Atualização de cláusulas e termos do modelo oficial'
     );
 
-    // Atualiza o estado local do template
-    const updated = contractTemplates.find(t => t.id === selectedTemplate.id);
-    if (updated) {
-      setSelectedTemplate(updated);
+    if (!updated) {
+      toastError('Atualização Bloqueada', 'Não foi possível guardar a nova versão do modelo para esta instituição.');
+      return;
     }
+
+    setSelectedTemplate(updated);
+    setEditedTitle(updated.title);
+    setEditedContent(updated.content);
     setChangeNotes('');
-    success('Modelo Atualizado', 'Nova versão do modelo de contrato salva com histórico preservado.');
+    success(
+      'Modelo Atualizado',
+      updated.id !== selectedTemplate.id
+        ? `Cópia institucional "${updated.name}" criada (${updated.version}) sem alterar o modelo global.`
+        : `Nova versão (${updated.version}) salva com histórico preservado.`
+    );
   };
 
   // Exportação de contratos em CSV
@@ -226,30 +300,55 @@ export const ContractsManagerView: React.FC = () => {
   // Executar a emissão automática do contrato com injeção de variáveis
   const handleGenerateContract = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!genSelectedStudentId || !genSelectedTemplateId) return;
+    if (!genSelectedStudentId || !genSelectedTemplateId) {
+      toastError('Dados Incompletos', 'Selecione um formando e um modelo de contrato.');
+      return;
+    }
 
-    const newContract = generateContractWithVariables({
-      templateId: genSelectedTemplateId,
-      studentId: genSelectedStudentId,
-      customVariables: {
-        nome_aluno: genCustomVariables.nome_aluno,
-        curso: genCustomVariables.curso,
-        turma: genCustomVariables.turma,
-        valor: genCustomVariables.valor,
-        data: genCustomVariables.data,
-        duracao: genCustomVariables.duracao,
-        instituicao: genCustomVariables.instituicao,
-        diretor: genCustomVariables.diretor
-      },
-      autoSignStudent: genAutoSignStudent,
-      autoSignDirector: genAutoSignDirector
-    });
+    const requiredLabels: Record<string, string> = {
+      nome_aluno: 'Nome do aluno',
+      curso: 'Curso',
+      turma: 'Turma',
+      valor: 'Valor',
+      data: 'Data',
+      duracao: 'Duração',
+      instituicao: 'Instituição',
+      diretor: 'Diretor'
+    };
+    const missing = Object.keys(requiredLabels).filter(
+      k => !String((genCustomVariables as Record<string, string>)[k] || '').trim()
+    );
+    if (missing.length > 0) {
+      toastError(
+        'Campos Obrigatórios em Falta',
+        `Preencha antes de emitir: ${missing.map(k => requiredLabels[k]).join(', ')}.`
+      );
+      return;
+    }
 
-    success('Contrato Gerado', `Contrato ${newContract.referenceNumber} emitido com sucesso para ${newContract.studentName}.`);
+    try {
+      const newContract = generateContractWithVariables({
+        templateId: genSelectedTemplateId,
+        studentId: genSelectedStudentId,
+        customVariables: {
+          nome_aluno: genCustomVariables.nome_aluno,
+          curso: genCustomVariables.curso,
+          turma: genCustomVariables.turma,
+          valor: genCustomVariables.valor,
+          data: genCustomVariables.data,
+          duracao: genCustomVariables.duracao,
+          instituicao: genCustomVariables.instituicao,
+          diretor: genCustomVariables.diretor
+        },
+        autoSignDirector: canSignDirector && genAutoSignDirector
+      });
 
-    // Abre imediatamente o contrato gerado em modal para inspeção / impressão
-    setViewingContract(newContract);
-    setActiveTab('contratos');
+      success('Contrato Gerado', `Contrato ${newContract.referenceNumber} emitido para ${newContract.studentName} (assinatura do formando pendente).`);
+      setViewingContract(newContract);
+      setActiveTab('contratos');
+    } catch (err: any) {
+      toastError('Emissão Bloqueada', err?.message || 'Não foi possível gerar o contrato.');
+    }
   };
 
   // Estatísticas calculadas
@@ -329,29 +428,35 @@ export const ContractsManagerView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
-          <button
-            type="button"
-            onClick={handleExportContractsCsv}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs cursor-pointer border border-slate-700 transition-all"
-            title="Exportar Listagem de Contratos em Planilha CSV"
-          >
-            <Download className="w-4 h-4 text-emerald-400" />
-            <span>Exportar CSV</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('gerar')}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-pink-500 hover:bg-pink-400 text-slate-950 font-black text-xs cursor-pointer shadow-md transition-all"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Gerar Novo Contrato</span>
-          </button>
-          <button
-            onClick={() => setIsNewTemplateModalOpen(true)}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs cursor-pointer border border-slate-700 transition-all"
-          >
-            <FolderOpen className="w-4 h-4 text-pink-400" />
-            <span>Novo Modelo</span>
-          </button>
+          {canExportContract && (
+            <button
+              type="button"
+              onClick={handleExportContractsCsv}
+              className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs cursor-pointer border border-slate-700 transition-all"
+              title="Exportar Listagem de Contratos em Planilha CSV"
+            >
+              <Download className="w-4 h-4 text-emerald-400" />
+              <span>Exportar CSV</span>
+            </button>
+          )}
+          {canCreateContract && (
+            <button
+              onClick={() => setActiveTab('gerar')}
+              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-pink-500 hover:bg-pink-400 text-slate-950 font-black text-xs cursor-pointer shadow-md transition-all"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Gerar Novo Contrato</span>
+            </button>
+          )}
+          {canManageTemplates && (
+            <button
+              onClick={() => setIsNewTemplateModalOpen(true)}
+              className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs cursor-pointer border border-slate-700 transition-all"
+            >
+              <FolderOpen className="w-4 h-4 text-pink-400" />
+              <span>Novo Modelo</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -397,20 +502,22 @@ export const ContractsManagerView: React.FC = () => {
           <span>Contratos Emitidos ({generatedContracts.length})</span>
         </button>
 
-        <button
-          onClick={() => {
-            setActiveTab('gerar');
-            if (students[0]) handleSelectStudentForGen(students[0].id);
-          }}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-            activeTab === 'gerar'
-              ? 'bg-pink-500 text-slate-950 shadow-md'
-              : 'text-slate-400 hover:text-white bg-slate-900 border border-slate-800'
-          }`}
-        >
-          <Plus className="w-4 h-4" />
-          <span>Gerar Contrato com Variáveis</span>
-        </button>
+        {canCreateContract && (
+          <button
+            onClick={() => {
+              setActiveTab('gerar');
+              if (students[0]) handleSelectStudentForGen(students[0].id);
+            }}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              activeTab === 'gerar'
+                ? 'bg-pink-500 text-slate-950 shadow-md'
+                : 'text-slate-400 hover:text-white bg-slate-900 border border-slate-800'
+            }`}
+          >
+            <Plus className="w-4 h-4" />
+            <span>Gerar Contrato com Variáveis</span>
+          </button>
+        )}
 
         <button
           onClick={() => setActiveTab('modelos')}
@@ -486,8 +593,8 @@ export const ContractsManagerView: React.FC = () => {
                         <EmptyState
                           title="Nenhum contrato encontrado"
                           description="Não existem contratos emitidos correspondentes aos termos de busca ou filtro de estado selecionados."
-                          actionLabel="Gerar Novo Contrato"
-                          onAction={() => setActiveTab('gerar')}
+                          actionLabel={canCreateContract ? 'Gerar Novo Contrato' : undefined}
+                          onAction={canCreateContract ? () => setActiveTab('gerar') : undefined}
                           resetLabel="Limpar Filtros"
                           onReset={() => {
                             setSearchTerm('');
@@ -572,31 +679,41 @@ export const ContractsManagerView: React.FC = () => {
                                 <History className="w-4 h-4 text-purple-400" />
                               </button>
 
-                              {/* Botão Assinar se pendente */}
-                              {(!studentSig?.signed || !directorSig?.signed) && (
+                              {/* Botão Assinar se pendente, ativo e com permissão */}
+                              {(() => {
+                                const isClosed = c.status === 'cancelado' || c.status === 'encerrado';
+                                if (isClosed) return null;
+                                const nextParty: 'student' | 'director' | null =
+                                  !studentSig?.signed && canSignStudent
+                                    ? 'student'
+                                    : !directorSig?.signed && canSignDirector
+                                    ? 'director'
+                                    : null;
+                                if (!nextParty) return null;
+                                return (
+                                  <button
+                                    onClick={() => setSigningContract({ contract: c, party: nextParty })}
+                                    className="p-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 transition-all cursor-pointer"
+                                    title={nextParty === 'student' ? 'Assinatura do Formando' : 'Homologação da Direção'}
+                                  >
+                                    <PenTool className="w-4 h-4" />
+                                  </button>
+                                );
+                              })()}
+
+                              {/* Botão Alterar Estado */}
+                              {(canEditContract || canRenewContract || canCancelContract) && (
                                 <button
-                                  onClick={() => setSigningContract({
-                                    contract: c,
-                                    party: !studentSig?.signed ? 'student' : 'director'
-                                  })}
-                                  className="p-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 transition-all cursor-pointer"
-                                  title="Assinar Digitalmente"
+                                  onClick={() => setStatusModalContract(c)}
+                                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-all cursor-pointer"
+                                  title="Alterar Estado (Ativo, Renovado, Encerrado, Cancelado)"
                                 >
-                                  <PenTool className="w-4 h-4" />
+                                  <RefreshCw className="w-4 h-4 text-blue-400" />
                                 </button>
                               )}
 
-                              {/* Botão Alterar Estado */}
-                              <button
-                                onClick={() => setStatusModalContract(c)}
-                                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-all cursor-pointer"
-                                title="Alterar Estado (Ativo, Renovado, Encerrado, Cancelado)"
-                              >
-                                <RefreshCw className="w-4 h-4 text-blue-400" />
-                              </button>
-
                               {/* Botão Cancelar / Rescindir Contrato se não cancelado */}
-                              {c.status !== 'cancelado' && (
+                              {c.status !== 'cancelado' && canCancelContract && (
                                 <button
                                   onClick={() => setContractToCancel(c)}
                                   className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-rose-400 border border-slate-700 hover:border-rose-500/30 transition-all cursor-pointer"
@@ -773,32 +890,25 @@ export const ContractsManagerView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Opções de Assinatura */}
+              {/* Opções de Assinatura (auto-assinatura do aluno proibida na emissão) */}
               <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-2">
                 <span className="text-[11px] font-bold text-slate-300 block uppercase tracking-wider">
-                  Homologação e Assinaturas Imediatas:
+                  Homologação Institucional na Emissão:
                 </span>
-                <div className="flex flex-col sm:flex-row gap-4">
-                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={genAutoSignStudent}
-                      onChange={(e) => setGenAutoSignStudent(e.target.checked)}
-                      className="rounded-md border-slate-700 text-pink-500 focus:ring-pink-500"
-                    />
-                    <span>Assinar pelo Formando</span>
-                  </label>
-
-                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <p className="text-[11px] text-amber-300/90">
+                  A assinatura do formando nunca é aplicada automaticamente na emissão; deve ser recolhida posteriormente em estado pendente.
+                </p>
+                {canSignDirector && (
+                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer pt-1">
                     <input
                       type="checkbox"
                       checked={genAutoSignDirector}
                       onChange={(e) => setGenAutoSignDirector(e.target.checked)}
                       className="rounded-md border-slate-700 text-pink-500 focus:ring-pink-500"
                     />
-                    <span>Homologar com Carimbo da Direção Geral</span>
+                    <span>Homologar com Assinatura/Carimbo da Direção Geral</span>
                   </label>
-                </div>
+                )}
               </div>
 
               {/* Botão de Submissão */}
@@ -838,8 +948,8 @@ export const ContractsManagerView: React.FC = () => {
                     .replace(/{{duracao}}/g, genCustomVariables.duracao || '[DURACAO]')
                     .replace(/{{instituicao}}/g, genCustomVariables.instituicao || '[INSTITUICAO]')
                     .replace(/{{diretor}}/g, genCustomVariables.diretor || '[DIRETOR]')
-                    .replace(/{{bi}}/g, '110100482914B')
-                    .replace(/{{codigo_aluno}}/g, 'CFTPM-AL-2026-1042');
+                    .replace(/{{bi}}/g, students.find(s => s.id === genSelectedStudentId)?.documentNumber || '[BI]')
+                    .replace(/{{codigo_aluno}}/g, students.find(s => s.id === genSelectedStudentId)?.code || '[CODIGO_ALUNO]');
                   return text;
                 })()}
               </div>
@@ -997,14 +1107,24 @@ export const ContractsManagerView: React.FC = () => {
                   </span>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleSaveModelWithVersion}
-                  className="w-full py-2.5 rounded-xl bg-pink-500 hover:bg-pink-400 text-slate-950 font-black text-xs cursor-pointer shadow-md transition-all flex items-center justify-center gap-2"
-                >
-                  <Save className="w-4 h-4" />
-                  <span>Salvar Nova Versão no Modelo (Preservar Anteriores)</span>
-                </button>
+                {canManageTemplates ? (
+                  <button
+                    type="button"
+                    onClick={handleSaveModelWithVersion}
+                    className="w-full py-2.5 rounded-xl bg-pink-500 hover:bg-pink-400 text-slate-950 font-black text-xs cursor-pointer shadow-md transition-all flex items-center justify-center gap-2"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>
+                      {selectedTemplate.isDefault || !selectedTemplate.institutionId
+                        ? 'Criar Cópia Institucional (Preservar Modelo Global)'
+                        : 'Salvar Nova Versão no Modelo (Preservar Anteriores)'}
+                    </span>
+                  </button>
+                ) : (
+                  <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-amber-300 text-center">
+                    Modo de leitura: o seu perfil não possui permissão para editar modelos de contrato.
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1033,16 +1153,16 @@ export const ContractsManagerView: React.FC = () => {
 
                   <pre className="text-xs text-slate-200 font-serif leading-relaxed whitespace-pre-wrap">
                     {editedContent
-                      .replace(/{{nome_aluno}}/g, students[0]?.fullName || 'Arnaldo Tomás Mabunda')
-                      .replace(/{{curso}}/g, students[0]?.courseName || 'Engenharia de Software')
-                      .replace(/{{turma}}/g, students[0]?.classGroupName || 'Turma ES-2026-A')
-                      .replace(/{{valor}}/g, '4.500,00')
+                      .replace(/{{nome_aluno}}/g, students[0]?.fullName || '[{{nome_aluno}}]')
+                      .replace(/{{curso}}/g, students[0]?.courseName || '[{{curso}}]')
+                      .replace(/{{turma}}/g, students[0]?.classGroupName || '[{{turma}}]')
+                      .replace(/{{valor}}/g, '[{{valor}}]')
                       .replace(/{{data}}/g, new Date().toLocaleDateString('pt-MZ'))
-                      .replace(/{{duracao}}/g, '12 Meses (1200 horas)')
+                      .replace(/{{duracao}}/g, '[{{duracao}}]')
                       .replace(/{{instituicao}}/g, activeInstitution.name)
-                      .replace(/{{diretor}}/g, activeInstitution.representativeName || (activeInstitution as any).signatoryName || 'Direção Geral')
-                      .replace(/{{bi}}/g, students[0]?.documentNumber || '110100482914B')
-                      .replace(/{{telefone}}/g, students[0]?.phone || '+258 84 391 8201')}
+                      .replace(/{{diretor}}/g, activeInstitution.representativeName || (activeInstitution as any).signatoryName || '[{{diretor}}]')
+                      .replace(/{{bi}}/g, students[0]?.documentNumber || '[{{bi}}]')
+                      .replace(/{{telefone}}/g, students[0]?.phone || '[{{telefone}}]')}
                   </pre>
                 </div>
               </div>
@@ -1068,6 +1188,14 @@ export const ContractsManagerView: React.FC = () => {
               onClose={() => setViewingContract(null)}
               onSign={(party) => {
                 const target = viewingContract;
+                if (target.status === 'cancelado' || target.status === 'encerrado') {
+                  toastError('Contrato Encerrado', 'Contratos cancelados ou encerrados não podem ser assinados.');
+                  return;
+                }
+                if ((party === 'student' && !canSignStudent) || (party === 'director' && !canSignDirector)) {
+                  toastError('Sem Permissão', `O seu perfil não pode assinar em nome de ${party === 'student' ? 'formando' : 'direção'}.`);
+                  return;
+                }
                 setViewingContract(null);
                 setSigningContract({ contract: target, party });
               }}
@@ -1097,7 +1225,18 @@ export const ContractsManagerView: React.FC = () => {
               : 'Direção Geral SIVEC'
           }
           onConfirmSignature={(details) => {
-            signContract(signingContract.contract.id, signingContract.party, details);
+            const c = signingContract.contract;
+            if (c.status === 'cancelado' || c.status === 'encerrado') {
+              toastError('Contrato Encerrado', 'Contratos cancelados ou encerrados não podem ser assinados.');
+              setSigningContract(null);
+              return;
+            }
+            if ((signingContract.party === 'student' && !canSignStudent) || (signingContract.party === 'director' && !canSignDirector)) {
+              toastError('Sem Permissão', 'O seu perfil não tem autorização para assinar por esta parte.');
+              setSigningContract(null);
+              return;
+            }
+            signContract(c.id, signingContract.party, details);
             setSigningContract(null);
           }}
         />
@@ -1131,13 +1270,16 @@ export const ContractsManagerView: React.FC = () => {
           onClose={() => setHistoryModalTemplate(null)}
           template={historyModalTemplate}
           onRestoreVersion={(tplId, version) => {
-            restoreContractTemplateVersion(tplId, version);
-            const reloaded = contractTemplates.find(t => t.id === tplId);
-            if (reloaded) {
-              setSelectedTemplate(reloaded);
-              setEditedTitle(reloaded.title);
-              setEditedContent(reloaded.content);
+            const reloaded = restoreContractTemplateVersion(tplId, version);
+            if (!reloaded) {
+              toastError('Restauro Bloqueado', 'Sem permissão ou instituição inválida para restaurar esta versão.');
+              return;
             }
+            setSelectedTemplate(reloaded);
+            setEditedTitle(reloaded.title);
+            setEditedContent(reloaded.content);
+            setHistoryModalTemplate(reloaded);
+            success('Versão Restaurada', `Modelo restaurado para ${reloaded.version} com histórico preservado.`);
           }}
         />
       )}
@@ -1145,7 +1287,7 @@ export const ContractsManagerView: React.FC = () => {
       {/* ========================================================= */}
       {/* MODAL DE NOVO MODELO DE CONTRATO */}
       {/* ========================================================= */}
-      {isNewTemplateModalOpen && (
+      {isNewTemplateModalOpen && canManageTemplates && (
         <NewTemplateModal
           isOpen={isNewTemplateModalOpen}
           onClose={() => setIsNewTemplateModalOpen(false)}
@@ -1196,18 +1338,22 @@ export const ContractsManagerView: React.FC = () => {
               : 'Pendente de homologação'
           }
         ] : []}
-        onEdit={() => {
-          const c = viewingContractDetails;
-          setViewingContractDetails(null);
-          if (c) setStatusModalContract(c);
-        }}
+        onEdit={
+          canEditContract || canRenewContract || canCancelContract
+            ? () => {
+                const c = viewingContractDetails;
+                setViewingContractDetails(null);
+                if (c) setStatusModalContract(c);
+              }
+            : undefined
+        }
         onViewHistory={() => {
           const c = viewingContractDetails;
           setViewingContractDetails(null);
           if (c) setHistoryContract(c);
         }}
         onDelete={
-          viewingContractDetails && viewingContractDetails.status !== 'cancelado' 
+          viewingContractDetails && viewingContractDetails.status !== 'cancelado' && canCancelContract
             ? () => {
                 const c = viewingContractDetails;
                 setViewingContractDetails(null);
@@ -1237,6 +1383,11 @@ export const ContractsManagerView: React.FC = () => {
         requiredConfirmationWord="CANCELAR"
         onConfirm={() => {
           if (contractToCancel) {
+            if (!canCancelContract) {
+              toastError('Sem Permissão', 'O seu perfil não pode cancelar contratos.');
+              setContractToCancel(null);
+              return;
+            }
             updateContractStatus(contractToCancel.id, 'cancelado', 'Cancelamento homologado pela administração');
             success('Contrato Cancelado', `O contrato ${contractToCancel.referenceNumber} foi cancelado com sucesso.`);
             setContractToCancel(null);

@@ -10,11 +10,16 @@ import {
   where, 
   onSnapshot,
   runTransaction,
+  writeBatch,
   serverTimestamp
 } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType } from './firebase';
 import { fetchAllPublishedPublicInstitutions } from './publicInstitutionService';
-import { sanitizeFirestoreData } from '../utils/registrationConfigUtils';
+import { computeSha256Hex, sanitizeFirestoreData } from '../utils/registrationConfigUtils';
+import {
+  ApplicationsReadError,
+  createApplicationsReadError
+} from '../utils/applicationVisibilityUtils';
 import { 
   Institution, 
   Student, 
@@ -31,7 +36,8 @@ import {
   CertificateData,
   PaymentRecord,
   RegistrationApplication,
-  StudentInvitation
+  StudentInvitation,
+  StudentEnrollment
 } from '../types';
 
 // Collection Names
@@ -53,6 +59,7 @@ export const COLLECTIONS = {
   PAYMENTS: 'payments',
   NOTIFICATIONS: 'notifications',
   APPLICATIONS: 'applications',
+  ENROLLMENTS: 'enrollments',
   STUDENT_INVITATIONS: 'studentInvitations',
   USER_PREFERENCES: 'userPreferences'
 } as const;
@@ -345,6 +352,59 @@ export async function saveStudentToFirestore(student: Student): Promise<void> {
   }
 }
 
+// Student Enrollments (Matrículas desacopladas por ano letivo / período, isoladas por instituição)
+export async function getEnrollmentsByInstitution(
+  institutionId: string,
+  branchId?: string
+): Promise<StudentEnrollment[]> {
+  if (!institutionId) return [];
+  try {
+    const colRef = collection(db, COLLECTIONS.ENROLLMENTS);
+    let q = query(colRef, where('institutionId', '==', institutionId));
+    if (branchId && branchId !== 'todas') {
+      q = query(colRef, where('institutionId', '==', institutionId), where('branchId', '==', branchId));
+    }
+    const snapshot = await getDocs(q);
+    return snapshot.docs.map(d => ({ ...d.data(), id: d.id } as StudentEnrollment));
+  } catch (error) {
+    console.warn('Firestore getEnrollmentsByInstitution note:', error);
+    return [];
+  }
+}
+
+export async function getEnrollmentsByStudent(
+  institutionId: string,
+  studentId: string
+): Promise<StudentEnrollment[]> {
+  if (!institutionId || !studentId) return [];
+  try {
+    const colRef = collection(db, COLLECTIONS.ENROLLMENTS);
+    const q = query(
+      colRef,
+      where('institutionId', '==', institutionId),
+      where('studentId', '==', studentId)
+    );
+    const snapshot = await getDocs(q);
+    return snapshot.docs.map(d => ({ ...d.data(), id: d.id } as StudentEnrollment));
+  } catch (error) {
+    console.warn('Firestore getEnrollmentsByStudent note:', error);
+    return [];
+  }
+}
+
+export async function saveEnrollmentToFirestore(enrollment: StudentEnrollment): Promise<void> {
+  const path = `${COLLECTIONS.ENROLLMENTS}/${enrollment.id}`;
+  try {
+    const cleanEnrollment = sanitizeFirestoreData({
+      ...enrollment,
+      legacyDerived: false
+    });
+    await setDoc(doc(db, COLLECTIONS.ENROLLMENTS, enrollment.id), cleanEnrollment, { merge: true });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 // Courses
 export async function getCoursesByInstitution(institutionId: string): Promise<Course[]> {
   try {
@@ -626,14 +686,19 @@ export async function getAttendanceAuditsByInstitution(lessonId?: string): Promi
 }
 
 // Certificates (SIVEC)
+// NOTA P0 (Dependência Firebase pendente de publicação):
+// As colecções `evaluations`, `grades`, `reportCards`, `pautaHomologations` e as operações
+// críticas `issueCertificateCallable`, `revokeCertificateCallable` e `homologatePautaCallable`
+// requerem regras Firestore endurecidas e Cloud Functions no servidor antes de substituir
+// o estado local controlado. Não publicar regras ou funções sem revisão explícita.
 export async function getCertificatesByInstitution(institutionId: string): Promise<CertificateData[]> {
   try {
     const q = query(collection(db, COLLECTIONS.CERTIFICATES), where('institutionId', '==', institutionId));
     const snapshot = await getDocs(q);
     return snapshot.docs.map(d => ({ ...d.data(), id: d.id } as CertificateData));
   } catch (error) {
-    console.warn('Firestore getCertificatesByInstitution note:', error);
-    return [];
+    console.error('Firestore getCertificatesByInstitution error:', error);
+    throw error;
   }
 }
 
@@ -732,15 +797,16 @@ export async function getApplicationsByInstitution(institutionId: string, _branc
       snapshot.docs.map(d => ({ ...d.data(), id: d.id } as RegistrationApplication))
     );
   } catch (error) {
-    console.warn('Firestore getApplicationsByInstitution note:', error);
-    return [];
+    const readError = createApplicationsReadError(error);
+    console.error('Firestore getApplicationsByInstitution error:', readError.code || 'unknown', readError.message);
+    throw readError;
   }
 }
 
 export function subscribeApplicationsByInstitution(
   institutionId: string,
   onUpdate: (applications: RegistrationApplication[]) => void,
-  onError?: (err: unknown) => void
+  onError?: (err: ApplicationsReadError) => void
 ): () => void {
   if (!institutionId) return () => {};
   const colRef = collection(db, COLLECTIONS.APPLICATIONS);
@@ -753,8 +819,9 @@ export function subscribeApplicationsByInstitution(
       onUpdate(items);
     },
     (error) => {
-      console.warn('Firestore subscribeApplicationsByInstitution note:', error);
-      onError?.(error);
+      const readError = createApplicationsReadError(error);
+      console.error('Firestore subscribeApplicationsByInstitution error:', readError.code || 'unknown', readError.message);
+      onError?.(readError);
     }
   );
 }
@@ -772,28 +839,114 @@ export async function getApplicationById(applicationId: string): Promise<Registr
   }
 }
 
-export async function saveApplicationToFirestore(app: RegistrationApplication): Promise<void> {
-  const path = `${COLLECTIONS.APPLICATIONS}/${app.id}`;
-  try {
-    const cleanApp = sanitizeFirestoreData(app);
-    await setDoc(doc(db, COLLECTIONS.APPLICATIONS, app.id), cleanApp, { merge: true });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+const APPLICATION_CREATE_FORBIDDEN_KEYS = [
+  'studentId',
+  'matricula',
+  'approved',
+  'convertedStudentId',
+  'convertedStudentCode',
+  'role'
+] as const;
+
+function isValidFirestoreDocId(key: string): boolean {
+  return typeof key === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(key);
 }
 
-export async function syncApplicationStatusToSubcollections(app: RegistrationApplication): Promise<void> {
-  if (!app) return;
-  const instId = app.institutionId;
+function stripForbiddenCreateKeys(payload: Record<string, any>): Record<string, any> {
+  const clone: Record<string, any> = { ...payload };
+  for (const forbiddenKey of APPLICATION_CREATE_FORBIDDEN_KEYS) {
+    delete clone[forbiddenKey];
+  }
+  return clone;
+}
 
-  if (instId && app.id) {
-    const subPath = `institutions/${instId}/applications/${app.id}`;
-    try {
-      await setDoc(
-        doc(db, 'institutions', instId, 'applications', app.id),
+function buildRuleCompliantApplicationCreatePayload(app: RegistrationApplication): Record<string, any> {
+  const clean = sanitizeFirestoreData(app) as Record<string, any>;
+  const safe = stripForbiddenCreateKeys(clean);
+  return {
+    ...safe,
+    institutionId: String(app.institutionId || '').trim(),
+    fullName: String(app.fullName || '').trim(),
+    status: 'submetida',
+    paymentStatus: 'Pendente'
+  };
+}
+
+function buildRuleCompliantTrackingPayload(
+  app: RegistrationApplication,
+  mode: 'create' | 'update'
+): Record<string, any> {
+  return sanitizeFirestoreData({
+    institutionId: app.institutionId,
+    applicationId: app.id,
+    code: app.code,
+    ...(app.slug ? { slug: app.slug } : {}),
+    status: mode === 'create' ? 'submetida' : app.status,
+    courseId: app.courseId,
+    courseName: app.courseName,
+    paymentStatus: mode === 'create' ? 'Pendente' : app.paymentStatus,
+    ...(mode === 'update' && app.convertedStudentCode ? { convertedStudentCode: app.convertedStudentCode } : {}),
+    updatedAt: serverTimestamp()
+  });
+}
+
+function extractValidTrackingKeys(app: RegistrationApplication): string[] {
+  return Array.from(
+    new Set(
+      [app.code, (app as any).trackingToken]
+        .filter((k): k is string => typeof k === 'string')
+        .map(k => k.trim())
+        .filter(isValidFirestoreDocId)
+    )
+  );
+}
+
+export async function createApplicationInFirestore(app: RegistrationApplication): Promise<void> {
+  const path = `${COLLECTIONS.APPLICATIONS}/${app.id}`;
+  if (!isValidFirestoreDocId(app.id)) {
+    throw new Error('Identificador técnico da candidatura inválido.');
+  }
+  if (!app.institutionId || !app.institutionId.trim()) {
+    throw new Error('Identificador da instituição em falta ao registar a candidatura.');
+  }
+  if (!app.fullName || app.fullName.trim().length < 2) {
+    throw new Error('O nome completo do candidato deve ter pelo menos 2 caracteres.');
+  }
+
+  const instId = app.institutionId.trim();
+  const createPayload = buildRuleCompliantApplicationCreatePayload(app);
+  const trackingKeys = extractValidTrackingKeys(app);
+
+  try {
+    const createBatch = writeBatch(db);
+    createBatch.set(doc(db, COLLECTIONS.APPLICATIONS, app.id), createPayload);
+    createBatch.set(doc(db, COLLECTIONS.INSTITUTIONS, instId, 'applications', app.id), createPayload);
+    for (const key of trackingKeys) {
+      createBatch.set(doc(db, 'applicationTracking', key), buildRuleCompliantTrackingPayload(app, 'create'));
+    }
+    await createBatch.commit();
+
+    const needsSecretarialPostUpdate =
+      app.status !== 'submetida' ||
+      app.paymentStatus !== 'Pendente' ||
+      Boolean(
+        app.convertedStudentId ||
+          app.convertedStudentCode ||
+          (app as any).studentId ||
+          (app as any).matricula ||
+          (app as any).approved
+      );
+
+    if (needsSecretarialPostUpdate) {
+      const updateBatch = writeBatch(db);
+      const cleanFullApp = sanitizeFirestoreData(app);
+      updateBatch.set(doc(db, COLLECTIONS.APPLICATIONS, app.id), cleanFullApp, { merge: true });
+      updateBatch.set(
+        doc(db, COLLECTIONS.INSTITUTIONS, instId, 'applications', app.id),
         sanitizeFirestoreData({
           institutionId: instId,
           status: app.status,
+          paymentStatus: app.paymentStatus,
           analysisNotes: app.analysisNotes || null,
           rejectionReason: app.rejectionReason || null,
           analyzedBy: app.analyzedBy || null,
@@ -806,43 +959,182 @@ export async function syncApplicationStatusToSubcollections(app: RegistrationApp
         }),
         { merge: true }
       );
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, subPath);
+      for (const key of trackingKeys) {
+        updateBatch.set(
+          doc(db, 'applicationTracking', key),
+          buildRuleCompliantTrackingPayload(app, 'update'),
+          { merge: true }
+        );
+      }
+      await updateBatch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function saveApplicationToFirestore(app: RegistrationApplication): Promise<void> {
+  const path = `${COLLECTIONS.APPLICATIONS}/${app.id}`;
+  try {
+    const cleanApp = sanitizeFirestoreData(app);
+    await setDoc(doc(db, COLLECTIONS.APPLICATIONS, app.id), cleanApp, { merge: true });
+  } catch (error: any) {
+    const code = String(error?.code || '').toLowerCase();
+    const msg = String(error?.message || '').toLowerCase();
+    if (code.includes('permission-denied') || msg.includes('permission')) {
+      await createApplicationInFirestore(app);
+      return;
+    }
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function syncApplicationStatusToSubcollections(app: RegistrationApplication): Promise<void> {
+  if (!app) return;
+  const instId = app.institutionId;
+
+  if (instId && isValidFirestoreDocId(app.id)) {
+    const subPath = `institutions/${instId}/applications/${app.id}`;
+    const subRef = doc(db, 'institutions', instId, 'applications', app.id);
+    const subUpdatePayload = sanitizeFirestoreData({
+      institutionId: instId,
+      status: app.status,
+      paymentStatus: app.paymentStatus,
+      analysisNotes: app.analysisNotes || null,
+      rejectionReason: app.rejectionReason || null,
+      analyzedBy: app.analyzedBy || null,
+      analyzedAt: app.analyzedAt || null,
+      convertedStudentId: app.convertedStudentId || null,
+      convertedStudentCode: app.convertedStudentCode || null,
+      convertedClassId: app.convertedClassId || null,
+      convertedClassName: app.convertedClassName || null,
+      updatedAt: serverTimestamp()
+    });
+
+    try {
+      await setDoc(subRef, subUpdatePayload, { merge: true });
+    } catch (err: any) {
+      const code = String(err?.code || '').toLowerCase();
+      const msg = String(err?.message || '').toLowerCase();
+      if (code.includes('permission-denied') || msg.includes('permission')) {
+        try {
+          await setDoc(subRef, buildRuleCompliantApplicationCreatePayload(app));
+          await setDoc(subRef, subUpdatePayload, { merge: true });
+        } catch (bootstrapErr) {
+          handleFirestoreError(bootstrapErr, OperationType.WRITE, subPath);
+        }
+      } else {
+        handleFirestoreError(err, OperationType.WRITE, subPath);
+      }
     }
   }
 
-  const trackingKeys = Array.from(
-    new Set([app.code, (app as any).trackingToken].filter((k): k is string => typeof k === 'string' && k.trim().length > 0))
-  );
+  const trackingKeys = extractValidTrackingKeys(app);
   for (const key of trackingKeys) {
     const trackingPath = `applicationTracking/${key}`;
+    const trackingRef = doc(db, 'applicationTracking', key);
+    const trackingUpdatePayload = buildRuleCompliantTrackingPayload(app, 'update');
     try {
       // Sem PII: apenas estado público e metadados não pessoais do acompanhamento
-      await setDoc(
-        doc(db, 'applicationTracking', key),
-        sanitizeFirestoreData({
-          institutionId: instId,
-          status: app.status,
-          courseId: app.courseId,
-          courseName: app.courseName,
-          paymentStatus: app.paymentStatus,
-          ...(app.convertedStudentCode ? { convertedStudentCode: app.convertedStudentCode } : {}),
-          updatedAt: serverTimestamp()
-        }),
-        { merge: true }
-      );
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, trackingPath);
+      await setDoc(trackingRef, trackingUpdatePayload, { merge: true });
+    } catch (err: any) {
+      const code = String(err?.code || '').toLowerCase();
+      const msg = String(err?.message || '').toLowerCase();
+      if (code.includes('permission-denied') || msg.includes('permission')) {
+        try {
+          await setDoc(trackingRef, buildRuleCompliantTrackingPayload(app, 'create'));
+          await setDoc(trackingRef, trackingUpdatePayload, { merge: true });
+        } catch (bootstrapErr) {
+          console.warn(`Firestore tracking mirror warning (${trackingPath}):`, bootstrapErr);
+        }
+      } else {
+        console.warn(`Firestore tracking mirror warning (${trackingPath}):`, err);
+      }
     }
   }
 }
 
 export async function deleteApplicationFromFirestore(applicationId: string): Promise<void> {
   const path = `${COLLECTIONS.APPLICATIONS}/${applicationId}`;
+  let appSnapshotData: Record<string, any> | null = null;
+  try {
+    const existingSnap = await getDoc(doc(db, COLLECTIONS.APPLICATIONS, applicationId));
+    if (existingSnap.exists()) {
+      appSnapshotData = existingSnap.data() as Record<string, any>;
+    }
+  } catch {
+    // Prossegue com a remoção do documento principal mesmo se leitura prévia falhar
+  }
+
   try {
     await deleteDoc(doc(db, COLLECTIONS.APPLICATIONS, applicationId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+
+  if (!appSnapshotData) return;
+
+  const instId = typeof appSnapshotData.institutionId === 'string' ? appSnapshotData.institutionId.trim() : '';
+  if (instId && isValidFirestoreDocId(applicationId)) {
+    try {
+      await deleteDoc(doc(db, COLLECTIONS.INSTITUTIONS, instId, 'applications', applicationId));
+    } catch (err) {
+      console.warn(`Firestore subcollection delete warning (${instId}/applications/${applicationId}):`, err);
+    }
+  }
+
+  const trackingKeys = extractValidTrackingKeys(appSnapshotData as RegistrationApplication);
+  for (const key of trackingKeys) {
+    try {
+      await deleteDoc(doc(db, 'applicationTracking', key));
+    } catch (err) {
+      console.warn(`Firestore tracking delete warning (applicationTracking/${key}):`, err);
+    }
+  }
+
+  const courseId = typeof appSnapshotData.courseId === 'string' ? appSnapshotData.courseId.trim() : '';
+  if (instId && courseId) {
+    const safeCourse = courseId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+    const normDoc = String(appSnapshotData.documentNumber || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const normEmail = String(appSnapshotData.email || '').trim().toLowerCase();
+    const normPhone = String(appSnapshotData.phone || '').replace(/\D/g, '');
+    const normNameKey = String(appSnapshotData.fullName || '')
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+
+    const dedupCandidateIds: string[] = [];
+    if (normDoc.length >= 4) {
+      const h = await computeSha256Hex(`${instId}|${courseId}|doc:${normDoc}`);
+      dedupCandidateIds.push(`doc_${safeCourse}_${h.slice(0, 32)}`);
+    }
+    if (normEmail.length >= 5 && normEmail.includes('@')) {
+      const h1 = await computeSha256Hex(`${instId}|${courseId}|email:${normEmail}`);
+      dedupCandidateIds.push(`eml_${safeCourse}_${h1.slice(0, 32)}`);
+      if (normDoc.length < 4 && normNameKey) {
+        const h2 = await computeSha256Hex(`${instId}|${courseId}|email:${normEmail}|name:${normNameKey}`);
+        dedupCandidateIds.push(`eml_${safeCourse}_${h2.slice(0, 32)}`);
+      }
+    }
+    if (normPhone.length >= 6) {
+      const h1 = await computeSha256Hex(`${instId}|${courseId}|phone:${normPhone}`);
+      dedupCandidateIds.push(`phn_${safeCourse}_${h1.slice(0, 32)}`);
+      if (normDoc.length < 4 && normNameKey) {
+        const h2 = await computeSha256Hex(`${instId}|${courseId}|phone:${normPhone}|name:${normNameKey}`);
+        dedupCandidateIds.push(`phn_${safeCourse}_${h2.slice(0, 32)}`);
+      }
+    }
+
+    for (const dedupId of Array.from(new Set(dedupCandidateIds))) {
+      try {
+        await deleteDoc(doc(db, COLLECTIONS.INSTITUTIONS, instId, 'courseApplicationDedup', dedupId));
+      } catch (err) {
+        console.warn(`Firestore dedup delete warning (${instId}/courseApplicationDedup/${dedupId}):`, err);
+      }
+    }
   }
 }
 

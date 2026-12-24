@@ -63,7 +63,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
 
   // Calculate dimensions based on format
   // A4 ratio: 297mm x 210mm (Horizontal: 1.414:1, Vertical: 1:1.414)
-  // Carteirinha: 85mm x 54mm (approx 1:1.57)
+  // Carteirinha (CR-80 vertical): 54mm x 85mm (ratio 1:1.574)
   let canvasWidth = 840; // px reference width
   let canvasHeight = 594; // A4 Horizontal reference
 
@@ -72,7 +72,7 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     canvasHeight = 877;
   } else if (format === 'Carteirinha') {
     canvasWidth = 360;
-    canvasHeight = 520;
+    canvasHeight = 567;
   }
 
   const scaleFactor = zoom / 100;
@@ -474,6 +474,19 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
             borderColor: background.borderStyle === 'nenhuma' ? '#e2e8f0' : (background.borderColor || '#cbd5e1')
           }}
         >
+          {/* Imported Letterhead / Background Image */}
+          {background.imageUrl && (
+            <img
+              src={background.imageUrl}
+              alt="Papel timbrado institucional"
+              className="absolute inset-0 w-full h-full pointer-events-none select-none z-0"
+              style={{
+                objectFit: background.imageFit || 'fill',
+                opacity: background.imageOpacity ?? 1
+              }}
+            />
+          )}
+
           {/* Background Security Watermark */}
           {background.watermarkText && (
             <div

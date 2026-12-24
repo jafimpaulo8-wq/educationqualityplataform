@@ -481,7 +481,12 @@ export function extractPublishedPublicCourses(publicInsts: PublicInstitution[]):
         regimes,
         shifts,
         requirements,
-        vacancies: typeof c.vacancies === 'number' ? c.vacancies : 0,
+        vacancies:
+          typeof c.vacancies === 'number' && Number.isFinite(c.vacancies)
+            ? c.vacancies
+            : typeof (c as any).totalVacancies === 'number' && Number.isFinite((c as any).totalVacancies)
+              ? (c as any).totalVacancies
+              : 40,
         filledVacancies: typeof c.filledVacancies === 'number' ? c.filledVacancies : 0,
         certificate: 'Certificação Oficial Acreditada pelo SIVEC'
       });
@@ -718,7 +723,12 @@ function sanitizePublicOnlineRegistrationConfig(
           ...(typeof c.monthlyFee === 'number' && Number.isFinite(c.monthlyFee) ? { monthlyFee: c.monthlyFee } : {}),
           duration: typeof c.duration === 'string' ? c.duration : '',
           requirements: sanitizeStringArray(c.requirements, 20),
-          vacancies: typeof c.vacancies === 'number' && Number.isFinite(c.vacancies) ? c.vacancies : 0,
+          vacancies:
+            typeof c.vacancies === 'number' && Number.isFinite(c.vacancies)
+              ? c.vacancies
+              : typeof (c as any).totalVacancies === 'number' && Number.isFinite((c as any).totalVacancies)
+                ? (c as any).totalVacancies
+                : 40,
           filledVacancies: typeof c.filledVacancies === 'number' && Number.isFinite(c.filledVacancies) ? c.filledVacancies : 0,
           regimes: (() => {
             const filtered = sanitizeStringArray(c.regimes, 10).filter((r) => allowedRegimes.has(r));
@@ -1530,7 +1540,12 @@ function buildLegacyCompatiblePublicPayload(
           ...(tier === 'tier1' && typeof c.monthlyFee === 'number' ? { monthlyFee: c.monthlyFee } : {}),
           duration: c.duration || '',
           requirements: Array.isArray(c.requirements) ? c.requirements.slice(0, 10) : [],
-          vacancies: typeof c.vacancies === 'number' ? c.vacancies : 0,
+          vacancies:
+            typeof c.vacancies === 'number' && Number.isFinite(c.vacancies)
+              ? c.vacancies
+              : typeof (c as any).totalVacancies === 'number' && Number.isFinite((c as any).totalVacancies)
+                ? (c as any).totalVacancies
+                : 40,
           filledVacancies: typeof c.filledVacancies === 'number' ? c.filledVacancies : 0,
           regimes: Array.isArray(c.regimes) && c.regimes.length > 0 ? c.regimes.slice(0, 10) : ['Laboral', 'Pós-Laboral'],
           shifts: Array.isArray(c.shifts) ? c.shifts.slice(0, 10) : ['Manhã', 'Tarde', 'Noite']
@@ -1944,12 +1959,15 @@ export async function syncPublicInstitutionMetadata(
                 cachePublishedPublicInstitutionLocal(clientSafePayload);
                 return { status: 'success', slug };
               } catch (legacyErr: any) {
+                const legacyCode = legacyErr?.code ? `${legacyErr.code}: ` : '';
+                const legacyMsg = legacyErr?.message || String(legacyErr || 'Permissões insuficientes no servidor.');
+                const legacyReason = `${legacyCode}${legacyMsg}`;
                 console.warn(
                   `[PublicInstitutionService] Regras remotas bloquearam escrita directa em publicInstitutions/${slug}; activando publicação no catálogo local autorizado:`,
-                  legacyErr?.code || legacyErr?.message || legacyErr
+                  legacyReason
                 );
                 cachePublishedPublicInstitutionLocal(clientSafePayload);
-                return { status: 'success', slug, localSyncedOnly: true };
+                return { status: 'success', slug, localSyncedOnly: true, reason: legacyReason };
               }
             }
           }
@@ -2276,6 +2294,7 @@ export function preparePublicInstitutionsSyncPayloads(
 
 export interface StrictPublicInstitutionResult {
   institution: PublicInstitution | null;
+  isRemote?: boolean;
   error?: string;
 }
 
@@ -2301,7 +2320,7 @@ export async function fetchPublishedPublicInstitutionStrict(
     if (rawData?.published === false || isBlockedInstitutionStatus(rawData?.status)) {
       return { institution: null };
     }
-    return { institution: sanitizePublicInstitutionPayload(rawData as PublicInstitution) };
+    return { institution: sanitizePublicInstitutionPayload(rawData as PublicInstitution), isRemote: true };
   } catch (error: any) {
     const code = error?.code ? `${error.code}: ` : '';
     const message = error?.message || String(error);
@@ -2572,10 +2591,10 @@ export async function resolvePublicInstitutionStrictWithAliases(
         const remoteTs = Date.parse(remoteInst.updatedAt || '');
         const localTs = Date.parse(localMatch.updatedAt || '');
         if (Number.isFinite(localTs) && (!Number.isFinite(remoteTs) || localTs > remoteTs)) {
-          return { institution: localMatch };
+          return { institution: localMatch, isRemote: true };
         }
       }
-      return { institution: remoteInst };
+      return { institution: remoteInst, isRemote: true };
     }
   } catch (error) {
     console.warn(`[PublicInstitutionService] Aviso ao consultar publicInstitutions/${slug}; verificando catálogo completo:`, error);
@@ -2595,7 +2614,7 @@ export async function resolvePublicInstitutionStrictWithAliases(
         ) {
           return { institution: null };
         }
-        return { institution: candidate.institution };
+        return { institution: candidate.institution, isRemote: true };
       }
     }
   }
@@ -2614,19 +2633,19 @@ export async function resolvePublicInstitutionStrictWithAliases(
       return false;
     });
     if (matched) {
-      return { institution: buildPublicInstitutionFromModel(matched) };
+      return { institution: buildPublicInstitutionFromModel(matched), isRemote: false };
     }
   }
 
   // 4. Se marcado como despublicado localmente, não devolver
   if (localUnpublished.has(slug)) {
-    return { institution: null };
+    return { institution: null, isRemote: false };
   }
 
   // 5. Resolver a partir dos portais sincronizados localmente ou instituições activas acreditadas
   const localMatch = readLocalPublishedPublicPortals().find((p) => matchesPublicInstitutionAlias(p, slug));
   if (localMatch) {
-    return { institution: localMatch };
+    return { institution: localMatch, isRemote: false };
   }
 
   const builtinMatch = getBuiltinPublishedPublicInstitutions().find((p) =>
@@ -2636,7 +2655,7 @@ export async function resolvePublicInstitutionStrictWithAliases(
     const instSlugNorm = normalizeSlug(builtinMatch.slug);
     const instIdNorm = normalizeSlug(builtinMatch.institutionId);
     if (!localUnpublished.has(instSlugNorm) && (!instIdNorm || !localUnpublished.has(instIdNorm))) {
-      return { institution: builtinMatch };
+      return { institution: builtinMatch, isRemote: false };
     }
   }
 

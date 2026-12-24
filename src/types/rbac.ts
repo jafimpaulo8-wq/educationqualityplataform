@@ -180,7 +180,26 @@ export type Permission =
   // 58. Recrutamento & Vagas de Emprego
   | 'vagas.view'
   | 'vagas.manage'
-  | 'vagas.review_applications';
+  | 'vagas.review_applications'
+  // 59. Document Studio & Emissão Oficial
+  | 'studio.view'
+  | 'studio.template_create'
+  | 'studio.template_edit'
+  | 'studio.template_publish'
+  | 'studio.template_archive'
+  | 'studio.import_letterhead'
+  | 'studio.issue_document'
+  | 'studio.reprint_copy'
+  // 60. Assinaturas & Carimbos Oficiais
+  | 'assinaturas.view'
+  | 'assinaturas.manage_own'
+  | 'assinaturas.manage_institution'
+  | 'carimbos.manage'
+  // 61. Ciclo de Vida Avançado de Contratos
+  | 'contratos.template_manage'
+  | 'contratos.cancel'
+  | 'contratos.renew'
+  | 'contratos.export';
 
 export interface RoleDefinition {
   role: CanonicalRole;
@@ -281,7 +300,10 @@ export const ROLE_DEFINITIONS: Record<CanonicalRole, RoleDefinition> = {
       'auditoria.view', 'auditoria.export', 'auditoria.purge',
       'storage.view', 'storage.upload', 'storage.archive',
       'backup.view', 'backup.create', 'backup.restore',
-      'vagas.view', 'vagas.manage', 'vagas.review_applications'
+      'vagas.view', 'vagas.manage', 'vagas.review_applications',
+      'studio.view', 'studio.template_create', 'studio.template_edit', 'studio.template_publish', 'studio.template_archive', 'studio.import_letterhead', 'studio.issue_document', 'studio.reprint_copy',
+      'assinaturas.view', 'assinaturas.manage_own', 'assinaturas.manage_institution', 'carimbos.manage',
+      'contratos.template_manage', 'contratos.cancel', 'contratos.renew', 'contratos.export'
     ]
   },
   ADMIN_INSTITUICAO: {
@@ -318,7 +340,10 @@ export const ROLE_DEFINITIONS: Record<CanonicalRole, RoleDefinition> = {
       'auditoria.view', 'auditoria.export',
       'storage.view', 'storage.upload', 'storage.archive',
       'backup.view', 'backup.create', 'backup.restore',
-      'vagas.view', 'vagas.manage', 'vagas.review_applications'
+      'vagas.view', 'vagas.manage', 'vagas.review_applications',
+      'studio.view', 'studio.template_create', 'studio.template_edit', 'studio.template_publish', 'studio.template_archive', 'studio.import_letterhead', 'studio.issue_document', 'studio.reprint_copy',
+      'assinaturas.view', 'assinaturas.manage_own', 'assinaturas.manage_institution', 'carimbos.manage',
+      'contratos.template_manage', 'contratos.cancel', 'contratos.renew', 'contratos.export'
     ]
   },
   DIRETOR: {
@@ -353,7 +378,10 @@ export const ROLE_DEFINITIONS: Record<CanonicalRole, RoleDefinition> = {
       'relatorios_academicos.view', 'relatorios_academicos.export',
       'relatorios_administrativos.view', 'relatorios_administrativos.export',
       'auditoria.view', 'auditoria.export',
-      'vagas.view', 'vagas.manage', 'vagas.review_applications'
+      'vagas.view', 'vagas.manage', 'vagas.review_applications',
+      'studio.view', 'studio.template_create', 'studio.template_edit', 'studio.template_publish', 'studio.import_letterhead', 'studio.issue_document', 'studio.reprint_copy',
+      'assinaturas.view', 'assinaturas.manage_own', 'assinaturas.manage_institution', 'carimbos.manage',
+      'contratos.template_manage', 'contratos.cancel', 'contratos.renew', 'contratos.export'
     ]
   },
   CEO: {
@@ -387,7 +415,10 @@ export const ROLE_DEFINITIONS: Record<CanonicalRole, RoleDefinition> = {
       'relatorios_academicos.view', 'relatorios_academicos.export',
       'relatorios_administrativos.view', 'relatorios_administrativos.export',
       'auditoria.view', 'auditoria.export',
-      'vagas.view', 'vagas.manage', 'vagas.review_applications'
+      'vagas.view', 'vagas.manage', 'vagas.review_applications',
+      'studio.view', 'studio.template_create', 'studio.template_edit', 'studio.template_publish', 'studio.import_letterhead', 'studio.issue_document', 'studio.reprint_copy',
+      'assinaturas.view', 'assinaturas.manage_own', 'assinaturas.manage_institution', 'carimbos.manage',
+      'contratos.template_manage', 'contratos.cancel', 'contratos.renew', 'contratos.export'
     ]
   },
   SECRETARIA: {
@@ -419,7 +450,10 @@ export const ROLE_DEFINITIONS: Record<CanonicalRole, RoleDefinition> = {
       'comunicados.view', 'comunicados.publish', 'comunicados.delete',
       'relatorios_academicos.view', 'relatorios_academicos.export',
       'relatorios_administrativos.view', 'relatorios_administrativos.export',
-      'vagas.view', 'vagas.manage', 'vagas.review_applications'
+      'vagas.view', 'vagas.manage', 'vagas.review_applications',
+      'studio.view', 'studio.issue_document', 'studio.reprint_copy',
+      'assinaturas.view',
+      'contratos.export'
     ]
   },
   FINANCEIRO: {
@@ -439,7 +473,8 @@ export const ROLE_DEFINITIONS: Record<CanonicalRole, RoleDefinition> = {
       'turmas.view',
       'comunicados.view', 'comunicados.publish',
       'relatorios_academicos.view',
-      'relatorios_administrativos.view', 'relatorios_administrativos.export'
+      'relatorios_administrativos.view', 'relatorios_administrativos.export',
+      'contratos.export'
     ]
   },
   PROFESSOR: {

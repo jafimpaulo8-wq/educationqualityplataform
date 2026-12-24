@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { Building2 } from 'lucide-react';
 import { Institution } from '../../types';
 import { resolveInstitutionIdentity } from '../../utils/institutionIdentity';
 
@@ -67,10 +66,10 @@ export const InstitutionLogoBadge: React.FC<InstitutionLogoBadgeProps> = ({
   if (!identity.hasInstitution) {
     return (
       <div
-        className={`${sizeClass} ${roundedClass} bg-slate-800/80 border border-slate-700 text-slate-400 flex items-center justify-center shrink-0 ${className}`}
-        title="Sem instituição ativa"
+        className={`${sizeClass} ${roundedClass} bg-slate-900 border border-slate-700/80 flex items-center justify-center overflow-hidden shrink-0 shadow-xs ${className}`}
+        title="SIGAR PRO"
       >
-        <Building2 className="w-1/2 h-1/2" />
+        <img src="/sigar-logo.svg" alt="SIGAR PRO" className="w-full h-full object-contain" />
       </div>
     );
   }

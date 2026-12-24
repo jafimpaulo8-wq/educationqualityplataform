@@ -53,6 +53,7 @@ import { OnlineRegistrationSettingsPanel } from '../../components/settings/Onlin
 import { UserInvitationsPanel } from '../../components/auth/UserInvitationsPanel';
 import { InstitutionLogoBadge } from '../../components/common/InstitutionLogoBadge';
 import { DEFAULT_INSTITUTION_COLORS, resolveInstitutionIdentity } from '../../utils/institutionIdentity';
+import { resolveDefaultInstitutionLogo } from '../../assets/institutionLogos';
 import {
   compressImageToBase64,
   getUtf8ByteLength,
@@ -108,9 +109,24 @@ export const InstitutionSettingsView: React.FC = () => {
         return;
       }
 
-      if (target === 'logo') setLogoUrl(dataUrl);
-      else if (target === 'emblem') setEmblemUrl(dataUrl);
-      else setFaviconUrl(dataUrl);
+      if (target === 'logo') {
+        const defaultCrests = new Set(
+          [
+            resolveDefaultInstitutionLogo(activeInstitution.id),
+            resolveDefaultInstitutionLogo(activeInstitution.slug),
+            resolveDefaultInstitutionLogo(activeInstitution.code),
+          ].filter(Boolean)
+        );
+        const currentFav = faviconUrl.trim();
+        if (!currentFav || currentFav === logoUrl.trim() || defaultCrests.has(currentFav)) {
+          setFaviconUrl('');
+        }
+        setLogoUrl(dataUrl);
+      } else if (target === 'emblem') {
+        setEmblemUrl(dataUrl);
+      } else {
+        setFaviconUrl(dataUrl);
+      }
       soundManager.playSuccess();
       success(
         'Imagem Carregada',
@@ -345,7 +361,18 @@ export const InstitutionSettingsView: React.FC = () => {
 
     const cleanLogo = validateInstitutionalImageInput(logoUrl, { maxBytes: MAX_INSTITUTION_LOGO_BYTES, label: 'Logótipo' }).normalized;
     const cleanEmblem = validateInstitutionalImageInput(emblemUrl, { maxBytes: MAX_INSTITUTION_LOGO_BYTES, label: 'Emblema' }).normalized;
-    const cleanFavicon = validateInstitutionalImageInput(faviconUrl, { maxBytes: MAX_INSTITUTION_FAVICON_BYTES, label: 'Favicon' }).normalized;
+    const rawCleanFavicon = validateInstitutionalImageInput(faviconUrl, { maxBytes: MAX_INSTITUTION_FAVICON_BYTES, label: 'Favicon' }).normalized;
+    const defaultCrests = new Set(
+      [
+        resolveDefaultInstitutionLogo(activeInstitution.id),
+        resolveDefaultInstitutionLogo(activeInstitution.slug),
+        resolveDefaultInstitutionLogo(activeInstitution.code),
+      ].filter(Boolean)
+    );
+    const cleanFavicon =
+      cleanLogo && !defaultCrests.has(cleanLogo) && defaultCrests.has(rawCleanFavicon)
+        ? ''
+        : rawCleanFavicon;
 
     setSaving(true);
     try {

@@ -70,14 +70,18 @@ export const AssessmentsAndGradesView: React.FC = () => {
 
   // Selected entities
   const selectedClass = classes.find(c => c.id === selectedClassId) || classes[0];
-  const classStudents = students.filter(s => s.classGroupId === selectedClassId || s.status === 'Ativo');
+  const classStudents = students.filter(
+    s => s.institutionId === activeInstitution.id && s.classGroupId === selectedClassId
+  );
   
   const activeFormula: CalculationFormula = calculationFormulas.find(f => f.id === selectedFormulaId) 
     || calculationFormulas.find(f => f.isDefault) 
     || calculationFormulas[0];
 
   // Distinct disciplines and periods present in evaluations for this class
-  const classEvaluations = evaluations.filter(e => e.classGroupId === selectedClassId);
+  const classEvaluations = evaluations.filter(
+    e => e.institutionId === activeInstitution.id && e.classGroupId === selectedClassId
+  );
   const availableDisciplines = Array.from(new Set(classEvaluations.map(e => e.discipline).filter(Boolean)));
   const availablePeriods = Array.from(new Set(classEvaluations.map(e => e.period).filter(Boolean)));
 
@@ -94,33 +98,32 @@ export const AssessmentsAndGradesView: React.FC = () => {
 
       if (result) return result;
 
-      // Fallback
+      // Sem avaliações lançadas: NÃO inventar nota 0 nem 10, nem marcar como Reprovado/Aprovado
       return {
         studentId: student.id,
         studentName: student.fullName,
         studentCode: student.code,
-        finalScore: student.averageGrade || 10,
-        status: (student.averageGrade || 10) >= (activeFormula?.examExemptionScore || 14) 
-          ? 'Dispensado' 
-          : (student.averageGrade || 10) >= (activeFormula?.minPassingScore || 10)
-          ? 'Aprovado'
-          : 'Reprovado',
+        finalScore: null,
+        status: 'Pendente',
         componentScores: {},
         assessmentsList: []
       };
     });
-  }, [classStudents, selectedClassId, selectedDiscipline, selectedPeriod, activeFormula?.id, evaluations]);
+  }, [classStudents, selectedClassId, selectedDiscipline, selectedPeriod, activeFormula?.id, evaluations, calculateStudentFinalGrade]);
 
-  // General summary statistics
+  // General summary statistics (apenas sobre alunos com avaliações reais lançadas)
   const totalCount = calculatedGrades.length;
-  const passingCount = calculatedGrades.filter(g => g.status === 'Aprovado' || g.status === 'Dispensado').length;
-  const exemptCount = calculatedGrades.filter(g => g.status === 'Dispensado').length;
-  const recourseCount = calculatedGrades.filter(g => g.status === 'Recurso').length;
-  const failingCount = calculatedGrades.filter(g => g.status === 'Reprovado').length;
-  const passingRate = totalCount > 0 ? Math.round((passingCount / totalCount) * 100) : 0;
-  const averageGrade = totalCount > 0 
-    ? (calculatedGrades.reduce((acc, cur) => acc + cur.finalScore, 0) / totalCount).toFixed(1)
-    : '0.0';
+  const gradedGrades = calculatedGrades.filter(g => g.finalScore !== null);
+  const gradedCount = gradedGrades.length;
+  const pendingCount = totalCount - gradedCount;
+  const passingCount = gradedGrades.filter(g => g.status === 'Aprovado' || g.status === 'Dispensado').length;
+  const exemptCount = gradedGrades.filter(g => g.status === 'Dispensado').length;
+  const recourseCount = gradedGrades.filter(g => g.status === 'Recurso').length;
+  const failingCount = gradedGrades.filter(g => g.status === 'Reprovado').length;
+  const passingRate = gradedCount > 0 ? Math.round((passingCount / gradedCount) * 100) : null;
+  const averageGrade = gradedCount > 0
+    ? (gradedGrades.reduce((acc, cur) => acc + (cur.finalScore as number), 0) / gradedCount).toFixed(1)
+    : '—';
 
   const handleOpenGradebookForEval = (evalId: string) => {
     setGradebookEvaluationId(evalId);
@@ -131,7 +134,7 @@ export const AssessmentsAndGradesView: React.FC = () => {
     const componentScoresMap: Record<string, number> = {};
     if (activeFormula) {
       activeFormula.components.forEach(c => {
-        componentScoresMap[c.type] = student.componentScores[c.type]?.averageScore ?? 12;
+        componentScoresMap[c.type] = student.componentScores[c.type]?.averageScore ?? 0;
       });
     }
     setSimulatedStudent({
@@ -267,15 +270,18 @@ export const AssessmentsAndGradesView: React.FC = () => {
             <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
               <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Média Geral da Turma</span>
               <p className="text-2xl font-mono font-black text-white">
-                {averageGrade} <span className="text-xs text-slate-500 font-normal">/ 20v</span>
+                {averageGrade} <span className="text-xs text-slate-500 font-normal">{averageGrade !== '—' ? '/ 20v' : ''}</span>
               </p>
             </div>
 
             <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
               <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Aproveitamento</span>
               <p className="text-2xl font-mono font-black text-emerald-400">
-                {passingRate}%
+                {passingRate !== null ? `${passingRate}%` : '—'}
               </p>
+              {pendingCount > 0 && (
+                <span className="text-[10px] text-slate-400 block">{pendingCount} pendente(s)</span>
+              )}
             </div>
 
             <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
@@ -523,24 +529,30 @@ export const AssessmentsAndGradesView: React.FC = () => {
                         <td className="py-3 px-4 text-center bg-violet-950/20 border-x border-violet-500/20">
                           <div className="inline-flex items-baseline gap-1">
                             <span className={`text-base font-black font-mono ${
-                              grade.status === 'Dispensado' 
-                                ? 'text-emerald-400' 
-                                : grade.status === 'Aprovado' 
-                                ? 'text-sky-400' 
+                              grade.finalScore === null
+                                ? 'text-slate-500'
+                                : grade.status === 'Dispensado'
+                                ? 'text-emerald-400'
+                                : grade.status === 'Aprovado'
+                                ? 'text-sky-400'
                                 : grade.status === 'Recurso'
                                 ? 'text-amber-400'
                                 : 'text-rose-400'
                             }`}>
-                              {grade.finalScore.toFixed(1)}
+                              {grade.finalScore !== null ? grade.finalScore.toFixed(1) : '—'}
                             </span>
-                            <span className="text-[10px] text-slate-500 font-mono">v.</span>
+                            {grade.finalScore !== null && (
+                              <span className="text-[10px] text-slate-500 font-mono">v.</span>
+                            )}
                           </div>
                         </td>
 
                         {/* Situation Badge */}
                         <td className="py-3 px-3 text-center">
                           <span className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold border ${
-                            grade.status === 'Dispensado'
+                            grade.status === 'Pendente'
+                              ? 'bg-slate-800 text-slate-300 border-slate-700'
+                              : grade.status === 'Dispensado'
                               ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
                               : grade.status === 'Aprovado'
                               ? 'bg-sky-500/10 text-sky-400 border-sky-500/20'
@@ -591,15 +603,15 @@ export const AssessmentsAndGradesView: React.FC = () => {
                   type="button"
                   onClick={() => {
                     addNotification({
-                      title: 'Pauta Homologada Oficialmente',
-                      message: `Pauta da turma ${selectedClass?.name} homologada com ${passingCount} aprovados/dispensados.`,
-                      type: 'academic'
+                      title: 'Homologação Não Gravada Neste Ecrã',
+                      message: 'Este ecrã é apenas para apuração. Utilize o módulo "Pautas Académicas" para registar uma homologação (persistência oficial no Firebase ainda pendente de publicação).',
+                      type: 'warning'
                     });
-                    setBannerMessage(`Pauta da turma "${selectedClass?.name}" homologada e assinada digitalmente com autorização SIGAR!`);
+                    setBannerMessage('Atenção: a pauta não foi homologada oficialmente aqui. Use o módulo "Pautas Académicas". A gravação oficial no servidor Firebase está pendente de publicação.');
                   }}
-                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all shadow-lg shadow-emerald-600/20 cursor-pointer"
+                  className="px-5 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-100 border border-slate-600 text-xs font-bold transition-all cursor-pointer"
                 >
-                  Homologar e Fechar Pauta Oficial
+                  Ir para Homologação em Pautas Académicas
                 </button>
               </PermissionGate>
             </div>

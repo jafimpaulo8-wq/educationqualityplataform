@@ -19,9 +19,11 @@ export const Footer: React.FC = () => {
           {/* Col 1: Institutional Identity */}
           <div className="space-y-3">
             <div className="flex items-center gap-2.5">
-              <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-blue-800 text-white">
-                <GraduationCap className="w-4 h-4" />
-              </div>
+              <img
+                src="/sigar-logo.svg"
+                alt="SIGAR PRO"
+                className="w-8 h-8 rounded-lg shadow-xs shrink-0"
+              />
               <span className={`text-base font-bold tracking-tight ${isLight ? 'text-slate-900' : 'text-white'}`}>
                 SIGAR PRO
               </span>

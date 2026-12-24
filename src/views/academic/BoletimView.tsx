@@ -22,6 +22,7 @@ import {
   Filter
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { InstitutionLogoBadge } from '../../components/common/InstitutionLogoBadge';
 import { Student, PautaSituacao, BoletimDisciplineItem } from '../../types';
 
 export const BoletimView: React.FC = () => {
@@ -31,7 +32,8 @@ export const BoletimView: React.FC = () => {
     courses, 
     activeInstitution, 
     activeBranch,
-    evaluations, 
+    evaluations,
+    lessons,
     calculateStudentFinalGrade,
     activeTeacher
   } = useApp();
@@ -42,37 +44,56 @@ export const BoletimView: React.FC = () => {
   const [selectedPeriod, setSelectedPeriod] = useState<string>('1º Semestre 2026');
   const [searchTerm, setSearchTerm] = useState<string>('');
 
-  // Turma e Alunos
-  const currentClass = classes.find(c => c.id === selectedClassId) || classes[0];
+  // Turma e Alunos (isolamento estrito por instituição e turma)
+  const currentClass = classes.find(c => c.id === selectedClassId && c.institutionId === activeInstitution.id) || classes.find(c => c.institutionId === activeInstitution.id);
   const classStudents = useMemo(() => {
-    return students.filter(s => s.classGroupId === selectedClassId || s.status === 'Ativo');
-  }, [students, selectedClassId]);
+    return students.filter(s => s.institutionId === activeInstitution.id && s.classGroupId === (currentClass?.id || selectedClassId));
+  }, [students, activeInstitution.id, currentClass?.id, selectedClassId]);
 
   // Aluno Selecionado
   const selectedStudent = useMemo(() => {
-    return students.find(s => s.id === selectedStudentId) || classStudents[0] || students[0];
-  }, [students, selectedStudentId, classStudents]);
+    return classStudents.find(s => s.id === selectedStudentId) || classStudents[0];
+  }, [selectedStudentId, classStudents]);
 
   // Curso correspondente
   const currentCourse = useMemo(() => {
-    return courses.find(c => c.id === (currentClass?.courseId || selectedStudent?.courseId)) || courses[0];
-  }, [courses, currentClass, selectedStudent]);
+    return courses.find(c => c.institutionId === activeInstitution.id && c.id === (currentClass?.courseId || selectedStudent?.courseId));
+  }, [courses, activeInstitution.id, currentClass, selectedStudent]);
 
-  // Disciplinas do Curso / Turma com Notas, Médias e Frequência
+  // Disciplinas reais do curso ou das avaliações cadastradas (SEM módulos inventados)
   const disciplinesData: BoletimDisciplineItem[] = useMemo(() => {
     if (!selectedStudent) return [];
 
-    // Módulos do curso ou avaliações cadastradas
-    const modulesList = currentCourse?.modules || [
-      { id: 'm1', name: 'Programação Web & Algoritmos', hours: 120 },
-      { id: 'm2', name: 'Bases de Dados Relacionais & SQL', hours: 90 },
-      { id: 'm3', name: 'Arquitetura de Sistemas & Redes', hours: 80 },
-      { id: 'm4', name: 'Inglês Técnico Profissional', hours: 60 },
-      { id: 'm5', name: 'Empreendedorismo & Ética Profissional', hours: 50 }
-    ];
+    const courseModules = Array.isArray(currentCourse?.modules) && currentCourse!.modules.length > 0
+      ? currentCourse!.modules
+      : Array.from(
+          new Set(
+            evaluations
+              .filter(e => e.institutionId === activeInstitution.id && e.classGroupId === (currentClass?.id || '') && e.discipline)
+              .map(e => e.discipline)
+          )
+        ).map((name, i) => ({ id: `ev-disc-${i}`, name, hours: undefined as number | undefined }));
 
-    return modulesList.map(mod => {
-      // Cálculo da nota pelo motor de cálculo
+    if (courseModules.length === 0) return [];
+
+    const studentLessons = lessons.filter(
+      l =>
+        l.institutionId === activeInstitution.id &&
+        l.classGroupId === (currentClass?.id || '') &&
+        l.attendances &&
+        l.attendances[selectedStudent.id] !== undefined
+    );
+    const totalTrackedLessons = studentLessons.length;
+    const absentLessons = studentLessons.filter(l => {
+      const st = l.attendances[selectedStudent.id];
+      return st === 'ausente' || st === false;
+    }).length;
+    const hasRealAttendance = totalTrackedLessons > 0;
+    const realAttendancePct = hasRealAttendance
+      ? Math.round(((totalTrackedLessons - absentLessons) / totalTrackedLessons) * 100)
+      : null;
+
+    return courseModules.map((mod: any) => {
       const gradeResult = calculateStudentFinalGrade(
         selectedStudent.id,
         currentClass?.id || '',
@@ -80,68 +101,74 @@ export const BoletimView: React.FC = () => {
         selectedPeriod !== 'todos' ? selectedPeriod : undefined
       );
 
-      const finalAverage = gradeResult ? gradeResult.finalScore : (selectedStudent.averageGrade || 12.5);
+      const hasGrades = gradeResult !== null && gradeResult.finalScore !== null && gradeResult.assessmentsList.length > 0;
+      const finalAverage = hasGrades ? (gradeResult!.finalScore as number) : null;
 
-      // Frequência simulada e consistente por disciplina
-      const attendance = selectedStudent.attendancePercentage || 94;
-      const totalClasses = Math.round((mod.hours || 80) / 2);
-      const absences = Math.max(0, Math.round(totalClasses * ((100 - attendance) / 100)));
+      const attendance = realAttendancePct;
+      const totalClasses = totalTrackedLessons;
+      const absences = hasRealAttendance ? absentLessons : null;
 
-      let situation: PautaSituacao | 'DISPENSADO' = 'EM CURSO';
-      if (finalAverage >= 14) {
-        situation = 'DISPENSADO';
-      } else if (finalAverage >= 10) {
-        situation = 'APROVADO';
-      } else if (finalAverage > 0) {
-        situation = 'REPROVADO';
-      } else {
-        situation = 'PENDENTE';
+      let situation: PautaSituacao | 'DISPENSADO' = 'PENDENTE';
+      if (finalAverage !== null) {
+        if (finalAverage >= 14) {
+          situation = 'DISPENSADO';
+        } else if (finalAverage >= 10) {
+          situation = 'APROVADO';
+        } else {
+          situation = 'REPROVADO';
+        }
       }
 
       return {
-        disciplineId: mod.id,
+        disciplineId: mod.id || mod.name,
         disciplineName: mod.name,
-        code: `DISC-${mod.id.toUpperCase()}`,
-        workloadHours: mod.hours || 80,
-        teacherName: activeTeacher?.fullName || 'Docente Responsável',
+        code: mod.code || undefined,
+        workloadHours: mod.hours,
+        teacherName: activeTeacher?.fullName || undefined,
         evaluations: gradeResult?.assessmentsList?.map(a => ({
           label: a.name,
           score: a.score,
           maxScore: a.maxScore,
           weight: a.weight
-        })) || [
-          { label: 'Teste Teórico 1', score: Math.min(20, finalAverage - 1), maxScore: 20, weight: 30 },
-          { label: 'Projeto Prático', score: Math.min(20, finalAverage + 1), maxScore: 20, weight: 40 },
-          { label: 'Avaliação Contínua', score: finalAverage, maxScore: 20, weight: 30 }
-        ],
-        finalAverage: Math.round(finalAverage * 10) / 10,
+        })) || [],
+        finalAverage: finalAverage !== null ? Math.round(finalAverage * 10) / 10 : null,
         attendancePercentage: attendance,
         totalClasses,
         totalAbsences: absences,
         situation,
-        observations: finalAverage >= 14 ? 'Excelente aproveitamento' : finalAverage >= 10 ? 'Aproveitamento positivo' : 'Requer reforço pedagógico'
+        observations: finalAverage === null
+          ? 'Sem avaliações lançadas'
+          : finalAverage >= 14
+          ? 'Excelente aproveitamento'
+          : finalAverage >= 10
+          ? 'Aproveitamento positivo'
+          : 'Requer reforço pedagógico'
       };
     });
-  }, [selectedStudent, currentCourse, currentClass, calculateStudentFinalGrade, selectedPeriod, activeTeacher]);
+  }, [selectedStudent, currentCourse, currentClass, evaluations, lessons, activeInstitution.id, calculateStudentFinalGrade, selectedPeriod, activeTeacher]);
 
-  // Cálculos Globais
+  // Cálculos Globais (sempre sobre dados reais; null se inexistentes)
   const globalAverage = useMemo(() => {
-    if (disciplinesData.length === 0) return 0;
-    const sum = disciplinesData.reduce((acc, d) => acc + d.finalAverage, 0);
-    return Math.round((sum / disciplinesData.length) * 10) / 10;
+    const graded = disciplinesData.filter(d => d.finalAverage !== null);
+    if (graded.length === 0) return null;
+    const sum = graded.reduce((acc, d) => acc + (d.finalAverage as number), 0);
+    return Math.round((sum / graded.length) * 10) / 10;
   }, [disciplinesData]);
 
   const globalAttendance = useMemo(() => {
-    if (disciplinesData.length === 0) return 100;
-    const sum = disciplinesData.reduce((acc, d) => acc + d.attendancePercentage, 0);
-    return Math.round(sum / disciplinesData.length);
+    const withAtt = disciplinesData.filter(d => d.attendancePercentage !== null);
+    if (withAtt.length === 0) return null;
+    const sum = withAtt.reduce((acc, d) => acc + (d.attendancePercentage as number), 0);
+    return Math.round(sum / withAtt.length);
   }, [disciplinesData]);
 
   const overallSituation: PautaSituacao = useMemo(() => {
     if (disciplinesData.length === 0) return 'PENDENTE';
-    const hasFail = disciplinesData.some(d => d.situation === 'REPROVADO');
-    if (hasFail) return 'REPROVADO';
-    if (globalAverage >= 10) return 'APROVADO';
+    const graded = disciplinesData.filter(d => d.finalAverage !== null);
+    if (graded.length === 0) return 'PENDENTE';
+    if (graded.some(d => d.situation === 'REPROVADO')) return 'REPROVADO';
+    if (graded.length < disciplinesData.length) return 'EM CURSO';
+    if (globalAverage !== null && globalAverage >= 10) return 'APROVADO';
     return 'EM CURSO';
   }, [disciplinesData, globalAverage]);
 
@@ -263,6 +290,7 @@ export const BoletimView: React.FC = () => {
 
         {/* 1. CABEÇALHO OFICIAL */}
         <div className="text-center space-y-1.5 pb-6 border-b-2 border-slate-900 relative">
+          <InstitutionLogoBadge institution={activeInstitution} size="lg" rounded="xl" className="mx-auto mb-2.5 print:shadow-none" />
           <h4 className="text-xs font-bold uppercase tracking-widest text-slate-700">
             República de Moçambique
           </h4>
@@ -317,7 +345,7 @@ export const BoletimView: React.FC = () => {
             <div>
               <span className="text-slate-500 block text-[11px]">Documento de Identificação (BI):</span>
               <strong className="text-slate-800 block font-mono">
-                {selectedStudent?.documentNumber || '110100293841B'}
+                {selectedStudent?.documentNumber || '—'}
               </strong>
             </div>
 
@@ -376,53 +404,71 @@ export const BoletimView: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {disciplinesData.map((d, i) => (
+                {disciplinesData.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-8 px-3 text-center text-slate-500">
+                      Sem disciplinas ou avaliações registadas para este formando.
+                    </td>
+                  </tr>
+                ) : disciplinesData.map((d, i) => (
                   <tr key={d.disciplineId} className={i % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'}>
                     {/* Disciplina */}
                     <td className="py-2.5 px-3 border-r border-slate-200">
                       <strong className="text-slate-900 block">{d.disciplineName}</strong>
-                      <span className="text-[10px] text-slate-500 block">{d.teacherName}</span>
+                      {d.teacherName && <span className="text-[10px] text-slate-500 block">{d.teacherName}</span>}
                     </td>
 
                     {/* Carga Horária */}
                     <td className="py-2.5 px-3 border-r border-slate-200 text-center font-mono">
-                      {d.workloadHours}h
+                      {d.workloadHours ? `${d.workloadHours}h` : '—'}
                     </td>
 
                     {/* Notas Parcelares */}
                     <td className="py-2.5 px-3 border-r border-slate-200 text-center">
-                      <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                        {d.evaluations.map((ev, idx) => (
-                          <span 
-                            key={idx} 
-                            title={ev.label}
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
-                              ev.score >= 10 
-                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200' 
-                                : 'bg-rose-50 text-rose-800 border-rose-200'
-                            }`}
-                          >
-                            {ev.score.toFixed(1)}
-                          </span>
-                        ))}
-                      </div>
+                      {d.evaluations.length === 0 ? (
+                        <span className="text-[10px] text-slate-400 italic">Sem avaliações</span>
+                      ) : (
+                        <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                          {d.evaluations.map((ev, idx) => (
+                            <span
+                              key={idx}
+                              title={ev.label}
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
+                                ev.score >= 10
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                  : 'bg-rose-50 text-rose-800 border-rose-200'
+                              }`}
+                            >
+                              {ev.score.toFixed(1)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </td>
 
                     {/* Média */}
                     <td className="py-2.5 px-3 border-r border-slate-200 text-center font-bold font-mono text-xs">
-                      <span className={d.finalAverage >= 10 ? 'text-slate-900' : 'text-rose-700'}>
-                        {d.finalAverage.toFixed(1)}
+                      <span className={d.finalAverage === null ? 'text-slate-400' : d.finalAverage >= 10 ? 'text-slate-900' : 'text-rose-700'}>
+                        {d.finalAverage !== null ? d.finalAverage.toFixed(1) : '—'}
                       </span>
                     </td>
 
                     {/* Frequência */}
                     <td className="py-2.5 px-3 border-r border-slate-200 text-center">
-                      <div className="font-mono font-semibold text-slate-800">
-                        {d.attendancePercentage}%
-                      </div>
-                      <span className="text-[9px] text-slate-500 block">
-                        {d.totalAbsences} falta(s)
-                      </span>
+                      {d.attendancePercentage !== null ? (
+                        <>
+                          <div className="font-mono font-semibold text-slate-800">
+                            {d.attendancePercentage}%
+                          </div>
+                          {d.totalAbsences !== null && (
+                            <span className="text-[9px] text-slate-500 block">
+                              {d.totalAbsences} falta(s)
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-[10px] text-slate-400">—</span>
+                      )}
                     </td>
 
                     {/* Situação */}
@@ -432,6 +478,8 @@ export const BoletimView: React.FC = () => {
                           ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                           : d.situation === 'REPROVADO'
                           ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                          : d.situation === 'PENDENTE'
+                          ? 'bg-slate-100 text-slate-600 border border-slate-200'
                           : 'bg-sky-100 text-sky-800 border border-sky-200'
                       }`}>
                         {d.situation}
@@ -449,20 +497,25 @@ export const BoletimView: React.FC = () => {
           <div>
             <span className="text-slate-500 block text-[11px]">Média Geral do Período</span>
             <strong className="text-base font-black text-slate-900 mt-0.5 block font-mono">
-              {globalAverage.toFixed(1)} <span className="text-xs font-normal text-slate-500">/ 20</span>
+              {globalAverage !== null ? (
+                <>
+                  {globalAverage.toFixed(1)} <span className="text-xs font-normal text-slate-500">/ 20</span>
+                </>
+              ) : '—'}
             </strong>
           </div>
           <div>
             <span className="text-slate-500 block text-[11px]">Assiduidade Média Global</span>
             <strong className="text-base font-black text-slate-900 mt-0.5 block font-mono">
-              {globalAttendance}%
+              {globalAttendance !== null ? `${globalAttendance}%` : '—'}
             </strong>
           </div>
           <div>
             <span className="text-slate-500 block text-[11px]">Situação Global Oficial</span>
             <strong className={`text-base font-black mt-0.5 block uppercase ${
               overallSituation === 'APROVADO' ? 'text-emerald-700' :
-              overallSituation === 'REPROVADO' ? 'text-rose-700' : 'text-sky-700'
+              overallSituation === 'REPROVADO' ? 'text-rose-700' :
+              overallSituation === 'PENDENTE' ? 'text-slate-600' : 'text-sky-700'
             }`}>
               {overallSituation}
             </strong>
@@ -511,31 +564,27 @@ export const BoletimView: React.FC = () => {
           <div className="space-y-2">
             <div className="h-16 flex items-end justify-center">
               <span className="font-serif italic text-slate-800 text-sm border-b border-dashed border-slate-400 pb-1 px-4">
-                Prof. Doutor Zacarias Nhantumbo
+                {activeInstitution.directorName || 'Direção Geral'}
               </span>
             </div>
             <div>
               <strong className="text-slate-900 block">A Direção da Instituição</strong>
-              <span className="text-[10px] text-slate-500">Diretor Geral • SIGAR Core</span>
+              <span className="text-[10px] text-slate-500">{activeInstitution.name}</span>
             </div>
           </div>
         </div>
 
-        {/* Rodapé com Código SIVEC e QR de Segurança */}
+        {/* Rodapé informativo sem hash ou URL fictícia */}
         <div className="mt-8 pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between text-[10px] text-slate-500 gap-2">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
+            <ShieldCheck className="w-4 h-4 text-slate-500" />
             <span>
-              Documento Acadêmico Emitido pelo SIGAR • Hash de Validação: 
-              <strong className="font-mono text-slate-700 ml-1">
-                {selectedStudent?.code}-BOL-{selectedPeriod.replace(/\s+/g, '')}
-              </strong>
+              Boletim interno SIGAR • Verificação criptográfica online pendente de homologação no servidor.
             </span>
           </div>
 
           <div className="flex items-center gap-2 font-mono">
-            <QrCode className="w-4 h-4 text-slate-700" />
-            <span>Verificação Online: sivec.gov.mz/verificar</span>
+            <span>{activeInstitution.code || activeInstitution.id}</span>
           </div>
         </div>
       </div>

@@ -102,10 +102,13 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
             />
             <div>
               <h3 className="text-base sm:text-lg font-black text-white tracking-tight">
-                Editar Dados do Aluno
+                Editar Cadastro Permanente do Aluno
               </h3>
               <p className="text-xs text-amber-400 font-mono font-bold">
-                {student.code} • {student.documentNumber}
+                {student.code} • {student.documentNumber || 'Sem BI'}
+              </p>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Dados pessoais atualizam o dossiê permanente sem apagar matrículas de outros anos letivos.
               </p>
             </div>
           </div>

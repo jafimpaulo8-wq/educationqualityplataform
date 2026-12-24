@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Student } from '../../../types';
 import { useApp } from '../../../context/AppContext';
-import { getStudentTuitionInstallments } from '../mockStudentData';
 import { TuitionInstallment } from '../types';
 import { 
   CreditCard, 
@@ -35,22 +34,19 @@ export const StudentFinanceTab: React.FC<StudentFinanceTabProps> = ({
   onRequestAgreement
 }) => {
   const { submitPayment, activeInstitution, firebaseUser } = useApp();
-  const [installments, setInstallments] = useState<TuitionInstallment[]>(() =>
-    getStudentTuitionInstallments(currentStudent)
-  );
+  const [installments, setInstallments] = useState<TuitionInstallment[]>([]);
 
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [paymentNetwork, setPaymentNetwork] = useState<'M-Pesa' | 'e-Mola' | 'Ponto24' | 'Transferência'>('M-Pesa');
   const [transactionCode, setTransactionCode] = useState('');
   const [targetMonth, setTargetMonth] = useState('Outubro');
-  const [amountInput, setAmountInput] = useState('4500');
+  const [amountInput, setAmountInput] = useState('');
   const [proofFileName, setProofFileName] = useState('');
   const [paymentSuccess, setPaymentSuccess] = useState(false);
   const [showStatement, setShowStatement] = useState(false);
 
-  // Recalcular quando o aluno muda
   React.useEffect(() => {
-    setInstallments(getStudentTuitionInstallments(currentStudent));
+    setInstallments([]);
   }, [currentStudent]);
 
   const paidCount = installments.filter(i => i.status === 'pago').length;
@@ -60,6 +56,9 @@ export const StudentFinanceTab: React.FC<StudentFinanceTabProps> = ({
   const handlePaySubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!transactionCode.trim()) return;
+
+    const parsedAmount = parseFloat(amountInput);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return;
 
     // Submeter pagamento no AppContext
     submitPayment({
@@ -74,7 +73,7 @@ export const StudentFinanceTab: React.FC<StudentFinanceTabProps> = ({
       className: currentStudent.classGroupName,
       documentNumber: currentStudent.documentNumber,
       serviceItem: 'mensalidade',
-      amount: parseFloat(amountInput) || 4500,
+      amount: parsedAmount,
       feeType: 'Mensalidade Escolar',
       monthReference: `${targetMonth}/2026`,
       network: (paymentNetwork === 'Ponto24' || paymentNetwork === 'Transferência') ? 'Transferência Bancária' : paymentNetwork as any,

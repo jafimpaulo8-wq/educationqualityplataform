@@ -13,7 +13,9 @@ import {
   XCircle,
   Sparkles,
   Layers,
-  UserCheck
+  UserCheck,
+  Upload,
+  FileDown
 } from 'lucide-react';
 import { StudioTemplate, DocumentSide } from '../../types/studio';
 import { Student } from '../../types';
@@ -35,6 +37,13 @@ interface StudioToolbarProps {
   onDuplicateTemplate: () => void;
   onToggleActive: () => void;
   onPrint: () => void;
+  onImportLetterhead?: () => void;
+  onExportPdf?: () => void;
+  canCreateTemplate?: boolean;
+  canEditTemplate?: boolean;
+  canPublishTemplate?: boolean;
+  canImportLetterhead?: boolean;
+  canExportPdf?: boolean;
 }
 
 export const StudioToolbar: React.FC<StudioToolbarProps> = ({
@@ -53,8 +62,17 @@ export const StudioToolbar: React.FC<StudioToolbarProps> = ({
   onOpenVersionHistory,
   onDuplicateTemplate,
   onToggleActive,
-  onPrint
+  onPrint,
+  onImportLetterhead,
+  onExportPdf,
+  canCreateTemplate = true,
+  canEditTemplate = true,
+  canPublishTemplate = true,
+  canImportLetterhead = true,
+  canExportPdf = true
 }) => {
+  const isGlobal = Boolean(template.isSystemDefault || template.origin === 'system' || !template.institutionId);
+  const canSave = isGlobal ? canCreateTemplate : (canEditTemplate || canCreateTemplate);
   return (
     <header className="bg-white border-b border-slate-200 px-4 py-2.5 flex items-center justify-between shadow-xs select-none">
       {/* Left: Back button & Template info */}
@@ -79,6 +97,11 @@ export const StudioToolbar: React.FC<StudioToolbarProps> = ({
             <span className="text-[10px] font-mono bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200">
               {template.version}
             </span>
+            {isGlobal && (
+              <span className="text-[10px] font-bold bg-amber-100 text-amber-900 px-1.5 py-0.5 rounded border border-amber-300">
+                Global
+              </span>
+            )}
           </div>
           <span className="text-[11px] text-slate-500">
             Formato: <strong className="text-slate-700">{template.format.replace('_', ' ')}</strong>
@@ -187,30 +210,67 @@ export const StudioToolbar: React.FC<StudioToolbarProps> = ({
         </button>
 
         {/* Duplicate */}
-        <button
-          onClick={onDuplicateTemplate}
-          className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors flex items-center gap-1.5 text-xs font-semibold"
-          title="Duplicar Modelo"
-        >
-          <Copy className="w-3.5 h-3.5 text-slate-500" />
-          <span className="hidden xl:inline">Duplicar</span>
-        </button>
+        {canCreateTemplate && (
+          <button
+            onClick={onDuplicateTemplate}
+            className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors flex items-center gap-1.5 text-xs font-semibold"
+            title="Duplicar Modelo para esta Instituição"
+          >
+            <Copy className="w-3.5 h-3.5 text-slate-500" />
+            <span className="hidden xl:inline">Duplicar</span>
+          </button>
+        )}
 
         {/* Toggle Active/Inactive */}
         <button
           onClick={onToggleActive}
+          disabled={isGlobal || !canPublishTemplate}
           className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border transition-colors flex items-center gap-1.5 text-xs font-semibold ${
-            template.isActive
+            isGlobal || !canPublishTemplate
+              ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+              : template.isActive
               ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
               : 'bg-slate-100 text-slate-500 border-slate-200'
           }`}
-          title={template.isActive ? 'Modelo Ativo (visível para emissão)' : 'Modelo Desativado'}
+          title={
+            isGlobal
+              ? 'Modelo global protegido — duplique para personalizar'
+              : !canPublishTemplate
+              ? 'Sem permissão para ativar/desativar'
+              : template.isActive
+              ? 'Modelo Ativo (visível para emissão)'
+              : 'Modelo Desativado'
+          }
         >
           {template.isActive ? <CheckCircle className="w-3.5 h-3.5 text-emerald-600" /> : <XCircle className="w-3.5 h-3.5 text-slate-400" />}
           <span className="hidden xl:inline">{template.isActive ? 'Ativo' : 'Inativo'}</span>
         </button>
 
-        {/* Print / Export PDF */}
+        {/* Import Letterhead */}
+        {onImportLetterhead && canImportLetterhead && (
+          <button
+            onClick={onImportLetterhead}
+            className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors flex items-center gap-1.5 text-xs font-semibold"
+            title="Importar Papel Timbrado / Modelo Próprio"
+          >
+            <Upload className="w-3.5 h-3.5 text-sky-600" />
+            <span className="hidden xl:inline">Timbrado</span>
+          </button>
+        )}
+
+        {/* Export PDF */}
+        {onExportPdf && canExportPdf && (
+          <button
+            onClick={onExportPdf}
+            className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition-colors flex items-center gap-1.5 text-xs font-bold"
+            title="Exportar PDF (A4 / Carteirinha / Frente e Verso)"
+          >
+            <FileDown className="w-3.5 h-3.5 text-emerald-600" />
+            <span className="hidden sm:inline">PDF</span>
+          </button>
+        )}
+
+        {/* Print */}
         <button
           onClick={onPrint}
           className="p-1.5 sm:px-3 sm:py-1.5 rounded-lg border border-slate-300 text-slate-800 hover:bg-slate-50 transition-colors flex items-center gap-1.5 text-xs font-bold"
@@ -221,13 +281,16 @@ export const StudioToolbar: React.FC<StudioToolbarProps> = ({
         </button>
 
         {/* Save */}
-        <button
-          onClick={onSaveTemplate}
-          className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition-colors"
-        >
-          <Save className="w-3.5 h-3.5" />
-          <span>Salvar</span>
-        </button>
+        {canSave && (
+          <button
+            onClick={onSaveTemplate}
+            className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition-colors"
+            title={isGlobal ? 'Criar cópia institucional com estas alterações' : 'Guardar alterações do modelo'}
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>{isGlobal ? 'Criar Cópia' : 'Salvar'}</span>
+          </button>
+        )}
       </div>
     </header>
   );

@@ -110,26 +110,39 @@ export const StudentPortalView: React.FC = () => {
     activeInstitution,
     activeBranch,
     firebaseUser,
-    allCertificates,
+    certificates,
+    courses,
+    schedules,
+    paymentRecords,
+    notifications,
+    allEvaluations,
+    allPautaHomologations,
     activeRole,
     activeStudentPortalTab,
     setActiveStudentPortalTab
   } = useApp();
   const identity = resolveInstitutionIdentity(activeInstitution);
 
-  // Aluno autenticado real no Firebase (sem fallback automático para students[0])
+  // Resolução estrita de identidade: exige vínculo autenticado por UID (ou sessão discente validada)
+  // e correspondência exacta da instituição activa. Nunca aceita match apenas por e-mail ou nome.
   const currentStudent = useMemo<Student | null>(() => {
-    if (authenticatedStudent) return authenticatedStudent;
-    if (firebaseUser) {
-      const matchByUid = students.find(s => s.userId === firebaseUser.uid);
-      if (matchByUid) return matchByUid;
-      if (firebaseUser.email) {
-        const matchByEmail = students.find(s => s.email?.toLowerCase() === firebaseUser.email?.toLowerCase());
-        if (matchByEmail) return matchByEmail;
+    const activeInstId = activeInstitution?.id || '';
+    if (authenticatedStudent) {
+      if (activeInstId && authenticatedStudent.institutionId && authenticatedStudent.institutionId !== activeInstId) {
+        return null;
       }
+      return authenticatedStudent;
+    }
+    if (firebaseUser?.uid) {
+      const matchByUid = students.find(
+        s =>
+          s.userId === firebaseUser.uid &&
+          (!activeInstId || s.institutionId === activeInstId)
+      );
+      if (matchByUid) return matchByUid;
     }
     return null;
-  }, [authenticatedStudent, firebaseUser, students]);
+  }, [authenticatedStudent, firebaseUser, students, activeInstitution?.id]);
 
   const activeTab: PortalTabId = VALID_PORTAL_TABS.includes(activeStudentPortalTab as PortalTabId)
     ? (activeStudentPortalTab as PortalTabId)
@@ -152,14 +165,134 @@ export const StudentPortalView: React.FC = () => {
     setIsRequestModalOpen(true);
   };
 
-  // Cálculos reais do aluno (sem números inventados)
-  const studentAverage = currentStudent?.gradeAverage ?? currentStudent?.averageGrade ?? 0;
-  const attendanceRate = currentStudent?.attendanceRate ?? 0;
-  const missedHours = currentStudent?.unexcusedAbsences ?? 0;
+  const effectiveInstId = currentStudent?.institutionId || activeInstitution?.id || '';
+
+  // Curso real do aluno (mesma instituição)
+  const studentCourse = useMemo(() => {
+    if (!currentStudent || !effectiveInstId) return null;
+    return (
+      courses.find(
+        c =>
+          c.institutionId === effectiveInstId &&
+          (c.id === currentStudent.courseId ||
+            c.name?.toLowerCase() === (currentStudent.courseName || '').toLowerCase())
+      ) || null
+    );
+  }, [courses, currentStudent, effectiveInstId]);
+
+  const realCourseModules = useMemo(() => {
+    return studentCourse?.modules || [];
+  }, [studentCourse]);
+
+  // Avaliações oficiais (homologadas) do aluno na mesma instituição
+  const officialStudentEvaluations = useMemo(() => {
+    if (!currentStudent || !effectiveInstId) return [];
+    return allEvaluations.filter(
+      ev =>
+        ev.institutionId === effectiveInstId &&
+        ev.status === 'homologada' &&
+        ev.scores?.[currentStudent.id] !== undefined &&
+        typeof ev.scores[currentStudent.id].score === 'number'
+    );
+  }, [allEvaluations, currentStudent, effectiveInstId]);
+
+  // Pautas homologadas reais da turma/curso do aluno na mesma instituição
+  const studentHomologatedPautas = useMemo(() => {
+    if (!currentStudent || !effectiveInstId) return [];
+    return allPautaHomologations.filter(
+      p =>
+        p.institutionId === effectiveInstId &&
+        p.status === 'HOMOLOGADA' &&
+        ((currentStudent.classGroupId && p.classGroupId === currentStudent.classGroupId) ||
+          (currentStudent.courseId && p.courseId === currentStudent.courseId))
+    );
+  }, [allPautaHomologations, currentStudent, effectiveInstId]);
+
+  // Média real apenas quando há avaliações oficiais homologadas (nunca inventa 14.5 ou aprovação)
+  const studentAverage = useMemo<number | null>(() => {
+    if (!currentStudent) return null;
+    if (officialStudentEvaluations.length > 0 && studentHomologatedPautas.length > 0) {
+      const totalWeight = officialStudentEvaluations.reduce((sum, ev) => sum + (ev.weight || 1), 0);
+      const weighted = officialStudentEvaluations.reduce((sum, ev) => {
+        const raw = ev.scores[currentStudent.id].score;
+        const norm = (raw / (ev.maxScore || 20)) * 20;
+        return sum + norm * (ev.weight || 1);
+      }, 0);
+      return totalWeight > 0 ? Math.round((weighted / totalWeight) * 10) / 10 : null;
+    }
+    return null;
+  }, [currentStudent, officialStudentEvaluations, studentHomologatedPautas.length]);
+
+  const realAttendanceRate =
+    currentStudent?.attendanceRate !== undefined && currentStudent?.attendanceRate !== null && currentStudent.attendanceRate > 0
+      ? currentStudent.attendanceRate
+      : null;
+
+  // Horários reais da turma na mesma instituição
+  const studentSchedules = useMemo(() => {
+    if (!currentStudent || !effectiveInstId) return [];
+    return schedules.filter(
+      s =>
+        s.institutionId === effectiveInstId &&
+        Boolean(currentStudent.classGroupId) &&
+        s.classGroupId === currentStudent.classGroupId
+    );
+  }, [schedules, currentStudent, effectiveInstId]);
+
+  // Pagamentos reais do aluno na mesma instituição
+  const studentPayments = useMemo(() => {
+    if (!currentStudent || !effectiveInstId) return [];
+    return paymentRecords.filter(
+      p =>
+        p.institutionId === effectiveInstId &&
+        p.studentId === currentStudent.id
+    );
+  }, [paymentRecords, currentStudent, effectiveInstId]);
+
+  const totalPaidAmount = useMemo(() => {
+    return studentPayments
+      .filter(p => ['APPROVED', 'PAGO', 'APROVADO', 'Confirmado', 'Pago'].includes(p.status))
+      .reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+  }, [studentPayments]);
+
+  // Comunicados reais da instituição/utilizador
+  const realAnnouncements = useMemo(() => {
+    if (!effectiveInstId) return [];
+    return (notifications || []).filter(
+      n =>
+        (!n.institutionId || n.institutionId === effectiveInstId) &&
+        (!n.userId || n.userId === firebaseUser?.uid)
+    );
+  }, [notifications, effectiveInstId, firebaseUser?.uid]);
+
+  // Certificados reais do aluno na mesma instituição (NUNCA faz match por nome completo)
   const studentCertificates = useMemo(() => {
-    if (!currentStudent) return [];
-    return allCertificates.filter(c => c.studentId === currentStudent.id || c.studentName?.toLowerCase() === currentStudent.fullName?.toLowerCase());
-  }, [allCertificates, currentStudent]);
+    if (!currentStudent || !effectiveInstId) return [];
+    return certificates.filter(
+      c =>
+        c.institutionId === effectiveInstId &&
+        Boolean(c.studentId) &&
+        c.studentId === currentStudent.id &&
+        (c.status || '').trim().toLowerCase() !== 'rascunho'
+    );
+  }, [certificates, currentStudent, effectiveInstId]);
+
+  // Resumo académico real por disciplina/avaliação homologada
+  const disciplineSummaries = useMemo(() => {
+    if (!currentStudent || officialStudentEvaluations.length === 0) return [];
+    const map = new Map<string, { total: number; weight: number }>();
+    officialStudentEvaluations.forEach(ev => {
+      const name = ev.discipline || ev.name;
+      const cur = map.get(name) || { total: 0, weight: 0 };
+      const norm = (ev.scores[currentStudent.id].score / (ev.maxScore || 20)) * 20;
+      const w = ev.weight || 1;
+      map.set(name, { total: cur.total + norm * w, weight: cur.weight + w });
+    });
+    return Array.from(map.entries()).map(([name, acc]) => {
+      const score = acc.weight > 0 ? Math.round((acc.total / acc.weight) * 10) / 10 : null;
+      return { name, score };
+    });
+  }, [currentStudent, officialStudentEvaluations]);
 
   if (!currentStudent) {
     return (
@@ -301,8 +434,12 @@ export const StudentPortalView: React.FC = () => {
                   </div>
                   <div>
                     <span className="text-xs font-semibold text-slate-500 block">Disciplinas</span>
-                    <span className="text-2xl font-black text-slate-900 block leading-tight">6</span>
-                    <span className="text-[11px] text-blue-600 font-medium">em curso</span>
+                    <span className="text-2xl font-black text-slate-900 block leading-tight">
+                      {realCourseModules.length > 0 ? realCourseModules.length : '—'}
+                    </span>
+                    <span className="text-[11px] text-blue-600 font-medium">
+                      {realCourseModules.length > 0 ? 'registadas no curso' : 'Sem registos'}
+                    </span>
                   </div>
                 </div>
 
@@ -317,9 +454,13 @@ export const StudentPortalView: React.FC = () => {
                   <div>
                     <span className="text-xs font-semibold text-slate-500 block">Frequência</span>
                     <span className="text-2xl font-black text-slate-900 block leading-tight">
-                      {attendanceRate > 0 ? `${attendanceRate}%` : '92%'}
+                      {realAttendanceRate !== null ? `${realAttendanceRate}%` : '—'}
                     </span>
-                    <span className="text-[11px] text-emerald-600 font-medium">Boa frequência</span>
+                    <span className="text-[11px] text-slate-500 font-medium">
+                      {realAttendanceRate !== null
+                        ? (realAttendanceRate >= 75 ? 'Assiduidade regular' : 'Abaixo do mínimo')
+                        : 'Sem registos'}
+                    </span>
                   </div>
                 </div>
 
@@ -332,11 +473,23 @@ export const StudentPortalView: React.FC = () => {
                     <TrendingUp className="w-6 h-6" />
                   </div>
                   <div>
-                    <span className="text-xs font-semibold text-slate-500 block">Média Geral</span>
+                    <span className="text-xs font-semibold text-slate-500 block">Média Oficial</span>
                     <span className="text-2xl font-black text-slate-900 block leading-tight">
-                      {studentAverage > 0 ? studentAverage.toFixed(1) : '14.5'}
+                      {studentAverage !== null ? studentAverage.toFixed(1) : '—'}
                     </span>
-                    <span className="text-[11px] text-purple-600 font-medium">Aprovado</span>
+                    <span className={`text-[11px] font-medium ${
+                      studentAverage === null
+                        ? 'text-slate-500'
+                        : studentAverage >= 10
+                          ? 'text-emerald-600'
+                          : 'text-rose-600'
+                    }`}>
+                      {studentAverage === null
+                        ? 'Sem avaliações lançadas'
+                        : studentAverage >= 10
+                          ? 'Aprovado'
+                          : 'Reprovado'}
+                    </span>
                   </div>
                 </div>
 
@@ -351,9 +504,15 @@ export const StudentPortalView: React.FC = () => {
                   <div>
                     <span className="text-xs font-semibold text-slate-500 block">Pagamentos</span>
                     <span className="text-2xl font-black text-slate-900 block leading-tight">
-                      3.500 <span className="text-xs font-bold text-slate-500">MT</span>
+                      {studentPayments.length > 0 ? (
+                        <>
+                          {totalPaidAmount.toLocaleString('pt-PT')} <span className="text-xs font-bold text-slate-500">MT</span>
+                        </>
+                      ) : '—'}
                     </span>
-                    <span className="text-[11px] text-emerald-600 font-medium font-semibold">em dia</span>
+                    <span className="text-[11px] text-slate-500 font-medium">
+                      {studentPayments.length > 0 ? `${studentPayments.length} registo(s)` : 'Sem registos'}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -381,64 +540,36 @@ export const StudentPortalView: React.FC = () => {
                     </div>
 
                     <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs">
-                        <thead>
-                          <tr className="border-b border-slate-100 text-slate-500 font-semibold">
-                            <th className="pb-2.5 font-medium">Data</th>
-                            <th className="pb-2.5 font-medium">Hora</th>
-                            <th className="pb-2.5 font-medium">Disciplina</th>
-                            <th className="pb-2.5 font-medium">Turma</th>
-                            <th className="pb-2.5 font-medium">Professor</th>
-                            <th className="pb-2.5 font-medium text-right">Sala</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                          <tr className="hover:bg-slate-50/80 transition-colors">
-                            <td className="py-2.5 text-slate-900 font-semibold flex items-center gap-1.5">
-                              <span className="w-2 h-2 rounded-full bg-blue-500"></span>
-                              25/09/2026
-                            </td>
-                            <td className="py-2.5 text-slate-600 font-mono">08:00 - 10:00</td>
-                            <td className="py-2.5 font-bold text-slate-900">Informática</td>
-                            <td className="py-2.5 text-slate-500 font-mono">{realTurma}</td>
-                            <td className="py-2.5 text-slate-600">Dr. Silva</td>
-                            <td className="py-2.5 text-right font-mono font-semibold text-slate-800">Sala 01</td>
-                          </tr>
-                          <tr className="hover:bg-slate-50/80 transition-colors">
-                            <td className="py-2.5 text-slate-900 font-semibold flex items-center gap-1.5">
-                              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                              26/09/2026
-                            </td>
-                            <td className="py-2.5 text-slate-600 font-mono">10:00 - 12:00</td>
-                            <td className="py-2.5 font-bold text-slate-900">Inglês Técnico</td>
-                            <td className="py-2.5 text-slate-500 font-mono">{realTurma}</td>
-                            <td className="py-2.5 text-slate-600">Dra. Costa</td>
-                            <td className="py-2.5 text-right font-mono font-semibold text-slate-800">Sala 02</td>
-                          </tr>
-                          <tr className="hover:bg-slate-50/80 transition-colors">
-                            <td className="py-2.5 text-slate-900 font-semibold flex items-center gap-1.5">
-                              <span className="w-2 h-2 rounded-full bg-amber-500"></span>
-                              27/09/2026
-                            </td>
-                            <td className="py-2.5 text-slate-600 font-mono">08:00 - 10:00</td>
-                            <td className="py-2.5 font-bold text-slate-900">Matemática</td>
-                            <td className="py-2.5 text-slate-500 font-mono">{realTurma}</td>
-                            <td className="py-2.5 text-slate-600">Prof. João</td>
-                            <td className="py-2.5 text-right font-mono font-semibold text-slate-800">Sala 03</td>
-                          </tr>
-                          <tr className="hover:bg-slate-50/80 transition-colors">
-                            <td className="py-2.5 text-slate-900 font-semibold flex items-center gap-1.5">
-                              <span className="w-2 h-2 rounded-full bg-purple-500"></span>
-                              29/09/2026
-                            </td>
-                            <td className="py-2.5 text-slate-600 font-mono">14:00 - 16:00</td>
-                            <td className="py-2.5 font-bold text-slate-900">Programação</td>
-                            <td className="py-2.5 text-slate-500 font-mono">{realTurma}</td>
-                            <td className="py-2.5 text-slate-600">Eng. Carlos</td>
-                            <td className="py-2.5 text-right font-mono font-semibold text-slate-800">Lab 01</td>
-                          </tr>
-                        </tbody>
-                      </table>
+                      {studentSchedules.length === 0 ? (
+                        <div className="p-4 rounded-xl border border-slate-100 bg-slate-50/60 text-center text-xs text-slate-500">
+                          Sem registos de horário atribuídos à sua turma.
+                        </div>
+                      ) : (
+                        <table className="w-full text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-100 text-slate-500 font-semibold">
+                              <th className="pb-2.5 font-medium">Dia</th>
+                              <th className="pb-2.5 font-medium">Hora</th>
+                              <th className="pb-2.5 font-medium">Disciplina</th>
+                              <th className="pb-2.5 font-medium">Turma</th>
+                              <th className="pb-2.5 font-medium">Professor</th>
+                              <th className="pb-2.5 font-medium text-right">Sala</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                            {studentSchedules.slice(0, 5).map(slot => (
+                              <tr key={slot.id} className="hover:bg-slate-50/80 transition-colors">
+                                <td className="py-2.5 text-slate-900 font-semibold">{['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'][slot.dayOfWeek] || '—'}</td>
+                                <td className="py-2.5 text-slate-600 font-mono">{slot.startTime} - {slot.endTime}</td>
+                                <td className="py-2.5 font-bold text-slate-900">{slot.disciplineName}</td>
+                                <td className="py-2.5 text-slate-500 font-mono">{slot.classGroupName || realTurma}</td>
+                                <td className="py-2.5 text-slate-600">{slot.teacherName || '—'}</td>
+                                <td className="py-2.5 text-right font-mono font-semibold text-slate-800">{slot.room || '—'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
                     </div>
                   </div>
 
@@ -458,109 +589,78 @@ export const StudentPortalView: React.FC = () => {
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                      {[
-                        { name: 'Informática', score: 16.0, percent: 80, color: 'bg-blue-600', iconBg: 'bg-blue-50 text-blue-600' },
-                        { name: 'Inglês', score: 14.0, percent: 70, color: 'bg-emerald-600', iconBg: 'bg-emerald-50 text-emerald-600' },
-                        { name: 'Matemática', score: 12.0, percent: 60, color: 'bg-amber-500', iconBg: 'bg-amber-50 text-amber-600' },
-                        { name: 'Programação', score: 15.0, percent: 75, color: 'bg-purple-600', iconBg: 'bg-purple-50 text-purple-600' },
-                        { name: 'Gestão de Sistemas', score: 13.5, percent: 68, color: 'bg-pink-600', iconBg: 'bg-pink-50 text-pink-600' },
-                        { name: 'Redes e Segurança', score: 14.0, percent: 70, color: 'bg-teal-600', iconBg: 'bg-teal-50 text-teal-600' }
-                      ].map((item, idx) => (
-                        <div key={idx} className="p-3.5 rounded-xl border border-slate-100 bg-slate-50/50 hover:bg-white hover:border-slate-200 transition-all flex items-center gap-3">
-                          <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 ${item.iconBg}`}>
-                            <BookOpen className="w-4 h-4" />
-                          </div>
-                          <div className="flex-1 min-w-0 space-y-1">
-                            <div className="flex items-center justify-between text-xs">
-                              <span className="font-bold text-slate-900 truncate">{item.name}</span>
-                              <span className="font-mono font-bold text-slate-700">{item.score.toFixed(1)} / 20</span>
+                    {disciplineSummaries.length === 0 && realCourseModules.length === 0 ? (
+                      <div className="p-4 rounded-xl border border-slate-100 bg-slate-50/60 text-center text-xs text-slate-500">
+                        Sem registos de disciplinas associadas ao seu curso.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                        {(disciplineSummaries.length > 0
+                          ? disciplineSummaries
+                          : realCourseModules.map(m => ({ name: m.name, score: null as number | null }))
+                        ).slice(0, 6).map((item, idx) => {
+                          const percent = item.score !== null ? Math.round((item.score / 20) * 100) : null;
+                          return (
+                            <div key={idx} className="p-3.5 rounded-xl border border-slate-100 bg-slate-50/50 hover:bg-white hover:border-slate-200 transition-all flex items-center gap-3">
+                              <div className="w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 bg-blue-50 text-blue-600">
+                                <BookOpen className="w-4 h-4" />
+                              </div>
+                              <div className="flex-1 min-w-0 space-y-1">
+                                <div className="flex items-center justify-between text-xs gap-2">
+                                  <span className="font-bold text-slate-900 truncate">{item.name}</span>
+                                  <span className="font-mono font-bold text-slate-700 shrink-0">
+                                    {item.score !== null ? `${item.score.toFixed(1)} / 20` : 'Sem nota'}
+                                  </span>
+                                </div>
+                                {percent !== null && (
+                                  <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                                    <div className={`h-full rounded-full ${item.score! >= 10 ? 'bg-emerald-600' : 'bg-rose-500'}`} style={{ width: `${percent}%` }}></div>
+                                  </div>
+                                )}
+                              </div>
                             </div>
-                            <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
-                              <div className={`h-full rounded-full ${item.color}`} style={{ width: `${item.percent}%` }}></div>
-                            </div>
-                          </div>
-                          <span className="text-[11px] font-mono font-bold text-slate-500 shrink-0">{item.percent}%</span>
-                        </div>
-                      ))}
-                    </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
-                  {/* Resumo Académico (Donut Chart) & Últimos Pagamentos */}
+                  {/* Resumo Académico & Últimos Pagamentos */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     
-                    {/* Donut Chart: Resumo Académico */}
+                    {/* Resumo Académico Real */}
                     <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-4">
                       <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                         <Award className="w-4 h-4 text-blue-600" />
                         Resumo Académico
                       </h3>
 
-                      <div className="flex items-center justify-around py-3">
-                        {/* Circular SVG Donut */}
-                        <div className="relative w-28 h-28 flex items-center justify-center">
-                          <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
-                            {/* Background circle */}
-                            <path
-                              className="text-slate-100"
-                              strokeWidth="3.8"
-                              stroke="currentColor"
-                              fill="none"
-                              d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                            />
-                            {/* Slice 1: Aprovadas (67%) */}
-                            <path
-                              className="text-emerald-500"
-                              strokeDasharray="67, 100"
-                              strokeWidth="3.8"
-                              strokeLinecap="round"
-                              stroke="currentColor"
-                              fill="none"
-                              d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                            />
-                            {/* Slice 2: Em curso (33%) */}
-                            <path
-                              className="text-blue-500"
-                              strokeDasharray="33, 100"
-                              strokeDashoffset="-67"
-                              strokeWidth="3.8"
-                              strokeLinecap="round"
-                              stroke="currentColor"
-                              fill="none"
-                              d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                            />
-                          </svg>
-                          <div className="absolute text-center">
-                            <span className="text-xl font-black text-slate-900 block leading-none">6</span>
-                            <span className="text-[9px] text-slate-500 font-semibold uppercase">Disciplinas</span>
-                          </div>
+                      {disciplineSummaries.length === 0 ? (
+                        <div className="p-4 rounded-xl border border-slate-100 bg-slate-50/60 text-center text-xs text-slate-500">
+                          Sem avaliações lançadas ou homologadas até ao momento.
                         </div>
-
-                        {/* Legend */}
-                        <div className="space-y-2 text-xs">
-                          <div className="flex items-center justify-between gap-4">
-                            <span className="flex items-center gap-1.5 text-slate-600 font-medium">
-                              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                              Aprovadas
-                            </span>
-                            <span className="font-bold text-slate-900">4 <span className="text-slate-400 font-normal">(67%)</span></span>
+                      ) : (() => {
+                        const approvedCount = disciplineSummaries.filter(d => d.score !== null && d.score >= 10).length;
+                        const failedCount = disciplineSummaries.filter(d => d.score !== null && d.score < 10).length;
+                        const total = disciplineSummaries.length;
+                        const pendingCount = Math.max(0, total - approvedCount - failedCount);
+                        return (
+                          <div className="space-y-2.5 text-xs">
+                            <div className="flex items-center justify-between p-2.5 rounded-xl bg-emerald-50 border border-emerald-100">
+                              <span className="font-semibold text-emerald-900">Aprovadas</span>
+                              <span className="font-bold text-emerald-700">{approvedCount}</span>
+                            </div>
+                            <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                              <span className="font-semibold text-slate-700">Sem avaliação / Em curso</span>
+                              <span className="font-bold text-slate-900">{pendingCount}</span>
+                            </div>
+                            <div className="flex items-center justify-between p-2.5 rounded-xl bg-rose-50 border border-rose-100">
+                              <span className="font-semibold text-rose-900">Reprovadas</span>
+                              <span className="font-bold text-rose-700">{failedCount}</span>
+                            </div>
                           </div>
-                          <div className="flex items-center justify-between gap-4">
-                            <span className="flex items-center gap-1.5 text-slate-600 font-medium">
-                              <span className="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
-                              Em curso
-                            </span>
-                            <span className="font-bold text-slate-900">2 <span className="text-slate-400 font-normal">(33%)</span></span>
-                          </div>
-                          <div className="flex items-center justify-between gap-4">
-                            <span className="flex items-center gap-1.5 text-slate-600 font-medium">
-                              <span className="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
-                              Reprovadas
-                            </span>
-                            <span className="font-bold text-slate-900">0 <span className="text-slate-400 font-normal">(0%)</span></span>
-                          </div>
-                        </div>
-                      </div>
+                        );
+                      })()}
                     </div>
 
                     {/* Últimos Pagamentos */}
@@ -579,27 +679,28 @@ export const StudentPortalView: React.FC = () => {
                         </button>
                       </div>
 
-                      <div className="space-y-2.5">
-                        {[
-                          { date: '25/09/2026', desc: 'Mensalidade - Setembro', value: '2.500 MT', method: 'M-Pesa', status: 'Pago' },
-                          { date: '24/09/2026', desc: 'Inscrição', value: '1.000 MT', method: 'e-Mola', status: 'Pago' },
-                          { date: '05/07/2026', desc: 'Mensalidade - Julho', value: '2.500 MT', method: 'M-Pesa', status: 'Pago' },
-                          { date: '05/06/2026', desc: 'Mensalidade - Junho', value: '2.500 MT', method: 'e-Mola', status: 'Pago' }
-                        ].map((p, idx) => (
-                          <div key={idx} className="flex items-center justify-between text-xs p-2 rounded-xl hover:bg-slate-50 transition-colors">
-                            <div>
-                              <p className="font-bold text-slate-900">{p.desc}</p>
-                              <span className="text-[10px] text-slate-400 font-mono">{p.date} • {p.method}</span>
+                      {studentPayments.length === 0 ? (
+                        <div className="p-4 rounded-xl border border-slate-100 bg-slate-50/60 text-center text-xs text-slate-500">
+                          Sem registos de pagamento.
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {studentPayments.slice(0, 4).map((p) => (
+                            <div key={p.id} className="flex items-center justify-between text-xs p-2 rounded-xl hover:bg-slate-50 transition-colors">
+                              <div>
+                                <p className="font-bold text-slate-900">{p.feeType || p.monthReference || 'Pagamento'}</p>
+                                <span className="text-[10px] text-slate-400 font-mono">{p.date || '—'} • {p.network || '—'}</span>
+                              </div>
+                              <div className="text-right">
+                                <span className="font-bold text-slate-900 font-mono block">{Number(p.amount || 0).toLocaleString('pt-PT')} MT</span>
+                                <span className="text-[10px] font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-full">
+                                  {p.status}
+                                </span>
+                              </div>
                             </div>
-                            <div className="text-right">
-                              <span className="font-bold text-slate-900 font-mono block">{p.value}</span>
-                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
-                                {p.status}
-                              </span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -720,9 +821,13 @@ export const StudentPortalView: React.FC = () => {
                           <button 
                             type="button"
                             onClick={() => setActiveTab('certificados')}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold hover:bg-emerald-100 transition-colors shrink-0 cursor-pointer"
+                            className={`px-2.5 py-1 rounded-lg border text-xs font-bold transition-colors shrink-0 cursor-pointer ${
+                              String(cert.status || '').toLowerCase().includes('revog') || String(cert.status || '').toLowerCase().includes('anul') || String(cert.status || '').toLowerCase().includes('cancel')
+                                ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                                : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                            }`}
                           >
-                            Verificar
+                            {cert.status || 'Ver'}
                           </button>
                         </div>
                       ))}
@@ -736,31 +841,29 @@ export const StudentPortalView: React.FC = () => {
                         <MessageSquare className="w-4 h-4 text-blue-600" />
                         Comunicados da Secretaria
                       </h3>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-700">
-                        2 novos
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">
+                        {realAnnouncements.length}
                       </span>
                     </div>
 
                     <div className="space-y-2 text-xs">
-                      <div className="p-3 rounded-xl bg-blue-50/50 border border-blue-100 text-blue-950 space-y-1">
-                        <span className="font-bold block">Renovação de Matrícula 2º Semestre</span>
-                        <p className="text-[11px] text-blue-800 leading-relaxed">
-                          O prazo para confirmação de cadeiras do 2º semestre decorre até 15 de Outubro.
-                        </p>
-                      </div>
-                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 text-slate-700 space-y-1">
-                        <span className="font-bold block">Palestra de Cibersegurança na Sexta-feira</span>
-                        <p className="text-[11px] text-slate-500 leading-relaxed">
-                          Às 15h no Auditório Central com transmissão online pelo portal.
-                        </p>
-                      </div>
+                      {realAnnouncements.length === 0 ? (
+                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 text-slate-500 text-center">
+                          Sem comunicados registados.
+                        </div>
+                      ) : realAnnouncements.slice(0, 3).map((n) => (
+                        <div key={n.id} className="p-3 rounded-xl bg-blue-50/50 border border-blue-100 text-blue-950 space-y-1">
+                          <span className="font-bold block">{n.title}</span>
+                          <p className="text-[11px] text-blue-800 leading-relaxed">{n.message}</p>
+                        </div>
+                      ))}
                     </div>
                   </div>
 
                 </div>
               </div>
 
-              {/* 4. FOOTER QUICK ACTION BAR (IMAGE 3) */}
+              {/* 4. FOOTER QUICK ACTION BAR */}
               <div className="bg-white border border-slate-200/90 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500 shadow-2xs">
                 <div className="flex items-center gap-5 flex-wrap">
                   <button 
@@ -778,7 +881,6 @@ export const StudentPortalView: React.FC = () => {
                   >
                     <MessageSquare className="w-4 h-4 text-blue-600" />
                     <span>Mensagens</span>
-                    <span className="w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center">2</span>
                   </button>
                   <button 
                     type="button" 

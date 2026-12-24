@@ -43,20 +43,25 @@ export const AiStudentRegistrationCard: React.FC<AiStudentRegistrationCardProps>
   draft,
   onStudentRegistered
 }) => {
-  const { addStudent, courses, activeInstitution, activeBranchId } = useApp();
+  const { addStudentAsync, courses, activeInstitution, activeBranchId } = useApp();
   
   const [formData, setFormData] = useState({
     ...draft
   });
   const [isEditing, setIsEditing] = useState(false);
   const [isEnrolled, setIsEnrolled] = useState(false);
+  const [isEnrolling, setIsEnrolling] = useState(false);
+  const [enrollError, setEnrollError] = useState<string | null>(null);
   const [enrolledStudent, setEnrolledStudent] = useState<any>(null);
 
   const matchedCourse: Course | undefined = courses.find(
     c => c.name.toLowerCase() === formData.courseName.toLowerCase()
   ) || courses[0];
 
-  const handleEnroll = () => {
+  const handleEnroll = async () => {
+    if (isEnrolling) return;
+    setEnrollError(null);
+    setIsEnrolling(true);
     try {
       const newStudentData = {
         institutionId: activeInstitution.id,
@@ -89,14 +94,17 @@ export const AiStudentRegistrationCard: React.FC<AiStudentRegistrationCardProps>
         assessments: []
       };
 
-      const created = addStudent(newStudentData);
+      const created = await addStudentAsync(newStudentData);
       setEnrolledStudent(created);
       setIsEnrolled(true);
       if (onStudentRegistered) {
         onStudentRegistered(created);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Erro ao cadastrar aluno via IA:', err);
+      setEnrollError(err instanceof Error ? err.message : 'Falha ao gravar aluno no servidor.');
+    } finally {
+      setIsEnrolling(false);
     }
   };
 
@@ -275,6 +283,13 @@ export const AiStudentRegistrationCard: React.FC<AiStudentRegistrationCardProps>
           </div>
         )}
 
+        {enrollError && (
+          <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{enrollError}</span>
+          </div>
+        )}
+
         {/* Action Button */}
         <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-100">
           <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
@@ -284,11 +299,12 @@ export const AiStudentRegistrationCard: React.FC<AiStudentRegistrationCardProps>
 
           <button
             type="button"
+            disabled={isEnrolling}
             onClick={handleEnroll}
-            className="w-full sm:w-auto px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+            className="w-full sm:w-auto px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <CheckCircle2 className="w-4 h-4" />
-            Confirmar e Cadastrar Aluno no Sistema
+            {isEnrolling ? 'A gravar...' : 'Confirmar e Cadastrar Aluno no Sistema'}
           </button>
         </div>
       </div>

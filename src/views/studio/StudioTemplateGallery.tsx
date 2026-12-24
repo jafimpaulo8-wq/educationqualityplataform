@@ -16,7 +16,7 @@ import {
   CreditCard,
   Table,
   CheckCircle2,
-  Trash2
+  Archive
 } from 'lucide-react';
 import { StudioTemplate, DocumentCategory } from '../../types/studio';
 import { Institution } from '../../types';
@@ -30,6 +30,10 @@ interface StudioTemplateGalleryProps {
   onToggleActiveTemplate: (templateId: string) => void;
   onOpenVersionHistory: (template: StudioTemplate) => void;
   onDeleteTemplate?: (templateId: string) => void;
+  canCreateTemplate?: boolean;
+  canEditTemplate?: boolean;
+  canPublishTemplate?: boolean;
+  canArchiveTemplate?: boolean;
 }
 
 const CATEGORY_TABS: { id: 'todas' | DocumentCategory; label: string }[] = [
@@ -60,7 +64,11 @@ export const StudioTemplateGallery: React.FC<StudioTemplateGalleryProps> = ({
   onDuplicateTemplate,
   onToggleActiveTemplate,
   onOpenVersionHistory,
-  onDeleteTemplate
+  onDeleteTemplate,
+  canCreateTemplate = true,
+  canEditTemplate = true,
+  canPublishTemplate = true,
+  canArchiveTemplate = true
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<'todas' | DocumentCategory>('todas');
   const [searchQuery, setSearchQuery] = useState('');
@@ -109,13 +117,15 @@ export const StudioTemplateGallery: React.FC<StudioTemplateGalleryProps> = ({
             </p>
           </div>
 
-          <button
-            onClick={onNewTemplate}
-            className="px-4 py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 shadow-xs hover:shadow-md transition-all shrink-0 self-start sm:self-auto"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Criar Novo Modelo</span>
-          </button>
+          {canCreateTemplate && (
+            <button
+              onClick={onNewTemplate}
+              className="px-4 py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 shadow-xs hover:shadow-md transition-all shrink-0 self-start sm:self-auto"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Criar Novo Modelo</span>
+            </button>
+          )}
         </div>
 
         {/* Metrics Summary Strip */}
@@ -197,17 +207,21 @@ export const StudioTemplateGallery: React.FC<StudioTemplateGalleryProps> = ({
             <p className="text-xs text-slate-500 max-w-sm mx-auto">
               Não encontramos nenhum modelo com os filtros aplicados. Crie um novo modelo personalizado ou ajuste os filtros.
             </p>
-            <button
-              onClick={onNewTemplate}
-              className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-xl"
-            >
-              Criar Primeiro Modelo
-            </button>
+            {canCreateTemplate && (
+              <button
+                onClick={onNewTemplate}
+                className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-xl"
+              >
+                Criar Primeiro Modelo
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {filteredTemplates.map((template) => {
               const elementsCount = (template.frenteElements?.length || 0) + (template.versoElements?.length || 0);
+              const isGlobal = Boolean(template.isSystemDefault || template.origin === 'system' || !template.institutionId);
+              const isArchived = Boolean(template.archivedAt);
 
               return (
                 <div
@@ -247,15 +261,27 @@ export const StudioTemplateGallery: React.FC<StudioTemplateGalleryProps> = ({
                       </span>
                     </div>
 
-                    <div className="relative z-10 flex items-center justify-between">
+                    <div className="relative z-10 flex items-center justify-between gap-1 flex-wrap">
                       <span className="text-[10px] font-bold bg-sky-100/90 text-sky-800 px-2 py-0.5 rounded-md border border-sky-200">
                         {template.category.replace('_', ' ')}
                       </span>
-                      {template.hasBackSide && (
-                        <span className="text-[10px] font-bold bg-purple-100/90 text-purple-800 px-2 py-0.5 rounded-md border border-purple-200">
-                          Frente & Verso
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1">
+                        {isGlobal && (
+                          <span className="text-[10px] font-bold bg-amber-100/95 text-amber-900 px-2 py-0.5 rounded-md border border-amber-300">
+                            SIGAR PRO • Global
+                          </span>
+                        )}
+                        {isArchived && (
+                          <span className="text-[10px] font-bold bg-slate-200 text-slate-700 px-2 py-0.5 rounded-md border border-slate-300">
+                            Arquivado
+                          </span>
+                        )}
+                        {template.hasBackSide && (
+                          <span className="text-[10px] font-bold bg-purple-100/90 text-purple-800 px-2 py-0.5 rounded-md border border-purple-200">
+                            Frente & Verso
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -286,12 +312,23 @@ export const StudioTemplateGallery: React.FC<StudioTemplateGalleryProps> = ({
                     {/* Active toggle button */}
                     <button
                       onClick={() => onToggleActiveTemplate(template.id)}
+                      disabled={isGlobal || !canPublishTemplate}
                       className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                        template.isActive
+                        isGlobal || !canPublishTemplate
+                          ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
+                          : template.isActive
                           ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-300'
                           : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
                       }`}
-                      title={template.isActive ? 'Clique para Desativar este modelo' : 'Clique para Ativar este modelo'}
+                      title={
+                        isGlobal
+                          ? 'Modelo global protegido. Duplique para criar uma cópia institucional.'
+                          : !canPublishTemplate
+                          ? 'Sem permissão para ativar ou desativar modelos'
+                          : template.isActive
+                          ? 'Clique para Desativar este modelo'
+                          : 'Clique para Ativar este modelo'
+                      }
                     >
                       {template.isActive ? <CheckCircle className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
                       <span>{template.isActive ? 'Ativo' : 'Inativo'}</span>
@@ -308,21 +345,34 @@ export const StudioTemplateGallery: React.FC<StudioTemplateGalleryProps> = ({
                       </button>
 
                       {/* Duplicate */}
-                      <button
-                        onClick={() => onDuplicateTemplate(template.id)}
-                        className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-200 rounded-lg transition-colors"
-                        title="Duplicar este Modelo"
-                      >
-                        <Copy className="w-4 h-4" />
-                      </button>
+                      {canCreateTemplate && (
+                        <button
+                          onClick={() => onDuplicateTemplate(template.id)}
+                          className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-200 rounded-lg transition-colors"
+                          title={isGlobal ? 'Criar cópia editável para esta instituição' : 'Duplicar este Modelo'}
+                        >
+                          <Copy className="w-4 h-4" />
+                        </button>
+                      )}
 
-                      {/* Edit in Studio */}
+                      {/* Logical archive (only non-global, non-archived institutional templates) */}
+                      {!isGlobal && !isArchived && canArchiveTemplate && onDeleteTemplate && (
+                        <button
+                          onClick={() => onDeleteTemplate(template.id)}
+                          className="p-1.5 text-amber-700 hover:text-amber-900 hover:bg-amber-100 rounded-lg transition-colors"
+                          title="Arquivar modelo (histórico e versões preservados)"
+                        >
+                          <Archive className="w-4 h-4" />
+                        </button>
+                      )}
+
+                      {/* Edit / View in Studio */}
                       <button
                         onClick={() => onSelectTemplate(template)}
                         className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-2xs transition-colors"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
-                        <span>Abrir Studio</span>
+                        <span>{isGlobal || !canEditTemplate ? 'Visualizar' : 'Abrir Studio'}</span>
                       </button>
                     </div>
                   </div>

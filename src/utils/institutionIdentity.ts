@@ -124,17 +124,39 @@ export function resolveInstitutionIdentity(inst?: Partial<Institution> | null): 
   const code = hasInstitution ? ((inst?.code || '').trim() || id) : '';
   const sigla = hasInstitution ? ((inst?.sigla || inst?.shortName || code || '').trim()) : '';
 
-  const defaultCrest = hasInstitution
-    ? resolveDefaultInstitutionLogo(id || inst?.slug || code)
-    : '';
-  const logoUrl = hasInstitution
-    ? (sanitizeImageUrl(inst?.logoUrl || inst?.logo) || defaultCrest)
-    : '';
+  const defaultCrestCandidates = hasInstitution
+    ? Array.from(
+        new Set(
+          [
+            resolveDefaultInstitutionLogo(id),
+            resolveDefaultInstitutionLogo(inst?.slug),
+            resolveDefaultInstitutionLogo(code),
+          ].filter(Boolean)
+        )
+      )
+    : [];
+  const defaultCrest = defaultCrestCandidates[0] || '';
+  const isDefaultSeedCrest = (url: string) => Boolean(url && defaultCrestCandidates.includes(url));
+
+  const rawLogo = hasInstitution ? sanitizeImageUrl(inst?.logoUrl || inst?.logo) : '';
+  const rawEmblem = hasInstitution ? sanitizeImageUrl(inst?.emblemUrl) : '';
+  const rawFavicon = hasInstitution ? sanitizeImageUrl(inst?.faviconUrl) : '';
+
+  const logoUrl = hasInstitution ? (rawLogo || defaultCrest) : '';
+  const customBrandAsset =
+    (rawLogo && !isDefaultSeedCrest(rawLogo) ? rawLogo : '') ||
+    (rawEmblem && !isDefaultSeedCrest(rawEmblem) ? rawEmblem : '');
+
   const emblemUrl = hasInstitution
-    ? (sanitizeImageUrl(inst?.emblemUrl || logoUrl) || defaultCrest)
+    ? rawEmblem && (!isDefaultSeedCrest(rawEmblem) || !customBrandAsset)
+      ? rawEmblem
+      : logoUrl || defaultCrest
     : '';
+
   const faviconUrl = hasInstitution
-    ? (sanitizeImageUrl(inst?.faviconUrl || logoUrl || emblemUrl) || defaultCrest)
+    ? rawFavicon && (!isDefaultSeedCrest(rawFavicon) || !customBrandAsset)
+      ? rawFavicon
+      : customBrandAsset || logoUrl || emblemUrl || defaultCrest
     : '';
 
   const anyInst = inst as any;

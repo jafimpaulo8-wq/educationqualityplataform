@@ -31,8 +31,25 @@ import { getSivecRegistry, findSivecCertificate, maskPrivateDocument } from './s
 import { QrCodeScannerModal } from './components/QrCodeScannerModal';
 import { normalizeSivecStatus } from './components/SivecRegistryTab';
 import { useApp } from '../../context/AppContext';
-import { getStudentsByInstitution, getCertificateByCode } from '../../services/firestoreService';
-import { Student, Institution, CertificateData } from '../../types';
+import { InstitutionLogoBadge } from '../../components/common/InstitutionLogoBadge';
+import { httpsCallable } from 'firebase/functions';
+import { getStudentsByInstitution } from '../../services/firestoreService';
+import { functions } from '../../services/firebase';
+import { fetchAllPublishedPublicInstitutions } from '../../services/publicInstitutionService';
+import { Student, Institution, PublicInstitution } from '../../types';
+
+interface PublicVerificationApiResult {
+  code: string;
+  valid: boolean;
+  status: 'valid' | 'revoked' | 'not_found' | 'invalid';
+  documentType?: string;
+  institutionName?: string;
+  courseName?: string;
+  issuedDate?: string;
+  templateVersion?: string;
+  integrityHashSha256?: string;
+  revokedAt?: string;
+}
 
 interface PublicSivecVerifyPageProps {
   initialId?: string;
@@ -60,7 +77,7 @@ export const PublicSivecVerifyPage: React.FC<PublicSivecVerifyPageProps> = ({
   // Extrair ID/Carteirinha da prop ou diretamente da URL /verify/:id ou ?card=...&inst=...
   const getInitialUrlParams = () => {
     if (typeof window === 'undefined') {
-      return { query: initialId || 'SIVEC-MZ-2026-8819', card: '', inst: '' };
+      return { query: initialId || '', card: '', inst: '' };
     }
     const searchParams = new URLSearchParams(window.location.search);
     const cardParam = searchParams.get('card')?.trim() || '';
@@ -78,7 +95,7 @@ export const PublicSivecVerifyPage: React.FC<PublicSivecVerifyPageProps> = ({
     }
     const queryId = searchParams.get('verify') || searchParams.get('id');
     if (queryId) return { query: queryId, card: '', inst: instParam };
-    return { query: 'SIVEC-MZ-2026-8819', card: '', inst: '' };
+    return { query: '', card: '', inst: '' };
   };
 
   const initialUrlInfo = getInitialUrlParams();
@@ -90,19 +107,99 @@ export const PublicSivecVerifyPage: React.FC<PublicSivecVerifyPageProps> = ({
   const [cardLookupLoading, setCardLookupLoading] = useState<boolean>(false);
 
   const [registry, setRegistry] = useState<SivecRegistryEntry[]>(getSivecRegistry);
-  const [currentEntry, setCurrentEntry] = useState<SivecRegistryEntry | null>(() => {
-    if (initialUrlInfo.card) return null;
-    return findSivecCertificate(initialUrlInfo.query, registry) || registry[0] || null;
-  });
+  const [currentEntry, setCurrentEntry] = useState<SivecRegistryEntry | null>(null);
 
   const [copiedHash, setCopiedHash] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [hasSearched, setHasSearched] = useState(true);
 
-  const { themeMode, students, allInstitutions, activeInstitution, firebaseUser, activeRole, navigate } = useApp();
+  const [publicCatalog, setPublicCatalog] = useState<PublicInstitution[]>([]);
+
+  const { themeMode, students, allInstitutions, activeInstitution, firebaseUser, activeRole, navigate, setPublicPortalIdentity } = useApp();
   const isLight = themeMode === 'branco';
   const isStaffGateAuthorized = Boolean(firebaseUser && activeRole && STAFF_GATE_ROLES.has(activeRole));
+
+  useEffect(() => {
+    let active = true;
+    fetchAllPublishedPublicInstitutions()
+      .then((res) => {
+        if (active && res.institutions.length > 0) {
+          setPublicCatalog(res.institutions);
+        }
+      })
+      .catch(() => {
+        // fallback silencioso
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const resolvedVerifiedInstitution = React.useMemo<Partial<Institution> | null>(() => {
+    if (cardQuery && verifiedCardInstitution) {
+      return verifiedCardInstitution;
+    }
+    const instNameRaw = (currentEntry?.institutionName || '').trim().toLowerCase();
+    if (!instNameRaw) return null;
+
+    const fromAll = allInstitutions.find(
+      (i) =>
+        i.name.trim().toLowerCase() === instNameRaw ||
+        (i.shortName || '').trim().toLowerCase() === instNameRaw ||
+        instNameRaw.includes(i.name.trim().toLowerCase())
+    );
+    if (fromAll) return fromAll;
+
+    const fromPublic = publicCatalog.find(
+      (p) =>
+        p.name.trim().toLowerCase() === instNameRaw ||
+        (p.sigla || '').trim().toLowerCase() === instNameRaw ||
+        instNameRaw.includes(p.name.trim().toLowerCase())
+    );
+    if (fromPublic) {
+      return {
+        id: fromPublic.institutionId,
+        slug: fromPublic.slug,
+        name: fromPublic.name,
+        shortName: fromPublic.sigla,
+        sigla: fromPublic.sigla,
+        logoUrl: fromPublic.logoUrl,
+        emblemUrl: fromPublic.emblemUrl,
+        faviconUrl: fromPublic.faviconUrl,
+        institutionalColors: fromPublic.primaryColor
+          ? {
+              primary: fromPublic.primaryColor,
+              secondary: '#0f172a',
+              accent: fromPublic.accentColor || '#10b981'
+            }
+          : undefined
+      };
+    }
+
+    return null;
+  }, [cardQuery, verifiedCardInstitution, currentEntry?.institutionName, allInstitutions, publicCatalog]);
+
+  useEffect(() => {
+    if (resolvedVerifiedInstitution?.id && resolvedVerifiedInstitution?.name) {
+      setPublicPortalIdentity({
+        officialName: resolvedVerifiedInstitution.name,
+        logoUrl: resolvedVerifiedInstitution.logoUrl,
+        emblemUrl: resolvedVerifiedInstitution.emblemUrl,
+        faviconUrl:
+          resolvedVerifiedInstitution.faviconUrl ||
+          resolvedVerifiedInstitution.logoUrl ||
+          resolvedVerifiedInstitution.emblemUrl,
+        institutionId: resolvedVerifiedInstitution.id,
+        slug: resolvedVerifiedInstitution.slug
+      });
+    } else {
+      setPublicPortalIdentity(null);
+    }
+    return () => {
+      setPublicPortalIdentity(null);
+    };
+  }, [resolvedVerifiedInstitution, setPublicPortalIdentity]);
 
   // Lookup seguro de carteirinha discente (somente leitura, sem expor dados privados ou gravar logs)
   const resolvePublicStudentCard = async (rawCode: string, explicitInstId?: string) => {
@@ -147,50 +244,79 @@ export const PublicSivecVerifyPage: React.FC<PublicSivecVerifyPageProps> = ({
     }
   };
 
-  const mapCertificateToEntry = (cert: CertificateData): SivecRegistryEntry => {
-    const inst = allInstitutions.find(i => i.id === cert.institutionId);
-    const verCode = cert.verificationCode || cert.id;
+  const verifyPublicDocumentRemote = async (rawCode: string): Promise<PublicVerificationApiResult | null> => {
+    const clean = rawCode.trim();
+    if (!clean) return null;
+    try {
+      const callable = httpsCallable<{ code: string; channel: string }, PublicVerificationApiResult>(
+        functions,
+        'verifyPublicDocumentCallable'
+      );
+      const res = await callable({ code: clean, channel: 'web_qr' });
+      const data = res?.data;
+      if (!data || data.status === 'not_found' || data.status === 'invalid') {
+        return null;
+      }
+      return data;
+    } catch {
+      return null;
+    }
+  };
+
+  const mapProjectionToEntry = (proj: PublicVerificationApiResult): SivecRegistryEntry => {
+    const inst = proj.institutionName
+      ? allInstitutions.find(i => (i.name || '').trim().toLowerCase() === proj.institutionName!.trim().toLowerCase())
+      : undefined;
+    const verCode = proj.code;
+    const mappedStatus: SivecCredentialState =
+      proj.status === 'revoked'
+        ? 'REVOGADO'
+        : proj.valid && proj.status === 'valid'
+          ? 'ATIVO'
+          : 'CANCELADO';
+
     return {
-      id: cert.id,
+      id: verCode,
       sivecCode: verCode,
-      uniqueCertificateId: cert.id,
-      certificateNumber: cert.id,
-      certificateTitle: cert.courseName ? `Certificado — ${cert.courseName}` : 'Certificado Oficial',
+      uniqueCertificateId: verCode,
+      certificateNumber: verCode,
+      certificateTitle: proj.courseName ? `${proj.documentType || 'Certificado'} — ${proj.courseName}` : (proj.documentType || 'Certificado Oficial'),
       credentialType:
-        cert.certificateType === 'diploma_tecnico'
+        (proj.documentType || '').toLowerCase().includes('diploma')
           ? 'diploma'
-          : cert.certificateType === 'declaracao_com_notas'
+          : (proj.documentType || '').toLowerCase().includes('declara')
             ? 'declaracao_notas'
             : 'certificado',
-      bookNumber: cert.bookNumber || 'Livro 01',
-      sheetNumber: cert.sheetNumber || 'Folha 01',
-      entryNumber: cert.entryNumber || verCode,
-      studentId: cert.studentId || cert.studentCode || 'N/A',
-      studentName: cert.studentName,
+      bookNumber: '—',
+      sheetNumber: '—',
+      entryNumber: verCode,
+      studentId: 'Protegido',
+      studentName: 'Titular protegido (verificação pública sem PII)',
       studentEmail: '',
-      studentDocument: cert.bi || cert.documentNumber || 'Documento Verificado',
-      courseName: cert.courseName,
-      academicLevel: cert.certificateType || 'Formação Profissional',
-      finalGrade: cert.grade || cert.finalAverage || 'Aprovado',
-      durationHours: Number(cert.workloadHours || cert.durationHours) || 0,
-      institutionName: cert.institutionName || inst?.name || 'Instituição Credenciada SIGAR',
+      studentDocument: 'Protegido por privacidade',
+      courseName: proj.courseName || 'Não especificado na projecção pública',
+      academicLevel: proj.documentType || 'Documento Oficial',
+      finalGrade: 'Protegido por privacidade',
+      durationHours: 0,
+      institutionName: proj.institutionName || inst?.name || 'Instituição Credenciada SIGAR',
       institutionNuit: inst?.nuit || 'N/A',
-      institutionCampus: inst?.city || 'Campus Central',
-      issueDate: cert.issueDate || new Date().toISOString().slice(0, 10),
-      completionDate: cert.issueDate,
-      timestampUtc: cert.issueDate ? `${cert.issueDate}T00:00:00.000Z` : new Date().toISOString(),
-      sha256Hash: cert.securityHash || cert.authHash || `SHA256-${verCode}`,
-      status: cert.status === 'Revogado' ? 'REVOGADO' : 'ATIVO',
-      issuerName: cert.directorName || inst?.representativeName || 'Direção Geral',
-      issuerRole: 'Direção Geral / Secretaria',
-      issuerDepartment: 'Secretaria Académica SIGAR',
+      institutionCampus: inst?.city || '—',
+      issueDate: proj.issuedDate || '—',
+      completionDate: proj.issuedDate,
+      timestampUtc: proj.issuedDate ? `${proj.issuedDate}T00:00:00.000Z` : '',
+      sha256Hash: proj.integrityHashSha256 || 'Não disponível',
+      status: mappedStatus,
+      revocationDate: proj.revokedAt,
+      issuerName: 'Instituição Emissora Verificada',
+      issuerRole: 'Verificação Pública SIVEC',
+      issuerDepartment: 'SIGAR PRO',
       signatures: [],
       history: [],
       verificationCount: 1,
       accreditation: {
         hasAnepAccreditation: Boolean(inst?.licenseNumber),
         anepRegisterNumber: inst?.licenseNumber || undefined,
-        legalDisclaimer: 'Registo verificado no repositório SIVEC / SIGAR PRO.'
+        legalDisclaimer: 'Verificação pública sem exposição de dados pessoais (BI, nome completo, notas ou PDFs).'
       }
     };
   };
@@ -201,16 +327,21 @@ export const PublicSivecVerifyPage: React.FC<PublicSivecVerifyPageProps> = ({
       return;
     }
     if (initialUrlInfo.query) {
-      const localFound = findSivecCertificate(initialUrlInfo.query, registry);
-      if (!localFound) {
-        void getCertificateByCode(initialUrlInfo.query).then(cert => {
-          if (cert) {
-            setCurrentEntry(mapCertificateToEntry(cert));
+      void verifyPublicDocumentRemote(initialUrlInfo.query)
+        .then(proj => {
+          if (proj) {
+            setCurrentEntry(mapProjectionToEntry(proj));
             setCardQuery('');
             setHasSearched(true);
+          } else {
+            setCurrentEntry(null);
+            setHasSearched(true);
           }
+        })
+        .catch(() => {
+          setCurrentEntry(null);
+          setHasSearched(true);
         });
-      }
     }
   }, [students.length, allInstitutions.length]);
 
@@ -257,28 +388,14 @@ export const PublicSivecVerifyPage: React.FC<PublicSivecVerifyPageProps> = ({
     }
 
     setSearchQuery(raw);
-    const foundLocal = findSivecCertificate(raw, registry);
-    if (foundLocal) {
-      setCardQuery('');
-      setVerifiedCardStudent(null);
-      setCurrentEntry(foundLocal);
-      setHasSearched(true);
-      if (typeof window !== 'undefined') {
-        const cleanPath = `/verify/${encodeURIComponent(raw)}`;
-        if (window.location.pathname !== cleanPath) {
-          window.history.pushState(null, '', cleanPath);
-        }
-      }
-      return;
-    }
 
-    // Consultar Firestore (certificates & sivecCertificates)
+    // Consultar apenas a callable pública sem PII (compatível com certificados novos e QR antigos)
     try {
-      const remoteCert = await getCertificateByCode(raw);
-      if (remoteCert) {
+      const projection = await verifyPublicDocumentRemote(raw);
+      if (projection) {
         setCardQuery('');
         setVerifiedCardStudent(null);
-        setCurrentEntry(mapCertificateToEntry(remoteCert));
+        setCurrentEntry(mapProjectionToEntry(projection));
         setHasSearched(true);
         if (typeof window !== 'undefined') {
           const cleanPath = `/verify/${encodeURIComponent(raw)}`;
@@ -292,7 +409,7 @@ export const PublicSivecVerifyPage: React.FC<PublicSivecVerifyPageProps> = ({
       // Continuar para pesquisa de carteirinha discente
     }
 
-    // Tentar verificar como código de carteirinha discente
+    // Não confirmar certificados apenas presentes em localStorage; tentar apenas como código de carteirinha
     setCurrentEntry(null);
     setCardQuery(raw);
     setHasSearched(true);
@@ -351,11 +468,11 @@ export const PublicSivecVerifyPage: React.FC<PublicSivecVerifyPageProps> = ({
               </button>
             )}
 
-            <div className={`p-2.5 rounded-2xl border ${
-              isLight ? 'bg-emerald-50 border-emerald-200 text-emerald-600' : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-            }`}>
-              <ShieldCheck className="w-6 h-6" />
-            </div>
+            {resolvedVerifiedInstitution ? (
+              <InstitutionLogoBadge institution={resolvedVerifiedInstitution} size="md" rounded="xl" />
+            ) : (
+              <img src="/sigar-logo.svg" alt="SIGAR PRO" className="w-11 h-11 rounded-2xl shrink-0 shadow-xs" />
+            )}
 
             <div>
               <div className="flex items-center gap-2">
@@ -517,11 +634,14 @@ export const PublicSivecVerifyPage: React.FC<PublicSivecVerifyPageProps> = ({
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-                      <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
+                      <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2">
                         <span className="text-[10px] font-mono uppercase text-slate-400 block">Instituição</span>
-                        <strong className="text-white text-sm block">
-                          {verifiedCardInstitution?.name || 'Instituição Credenciada SIGAR'}
-                        </strong>
+                        <div className="flex items-center gap-2.5">
+                          <InstitutionLogoBadge institution={resolvedVerifiedInstitution} size="sm" rounded="lg" />
+                          <strong className="text-white text-sm block min-w-0 truncate">
+                            {verifiedCardInstitution?.name || 'Instituição Credenciada SIGAR'}
+                          </strong>
+                        </div>
                       </div>
                       <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
                         <span className="text-[10px] font-mono uppercase text-slate-400 block">Curso / Formação</span>
@@ -772,18 +892,23 @@ export const PublicSivecVerifyPage: React.FC<PublicSivecVerifyPageProps> = ({
                   </div>
 
                   {/* PONTO 4: INSTITUIÇÃO EMISSORA */}
-                  <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-1.5">
+                  <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2">
                     <span className="text-slate-400 block text-[10px] font-mono uppercase font-bold">
                       4. Instituição Emissora:
                     </span>
-                    <strong className="text-white text-xs block truncate" title={currentEntry.institutionName}>
-                      {currentEntry.institutionName}
-                    </strong>
-                    <div className="text-slate-400 text-[11px]">
-                      NUIT: {currentEntry.institutionNuit}
-                    </div>
-                    <div className="text-[10px] text-slate-500 truncate">
-                      {currentEntry.institutionCampus || 'Campus Central'}
+                    <div className="flex items-center gap-2.5">
+                      <InstitutionLogoBadge institution={resolvedVerifiedInstitution} size="sm" rounded="lg" />
+                      <div className="min-w-0">
+                        <strong className="text-white text-xs block truncate" title={currentEntry.institutionName}>
+                          {currentEntry.institutionName}
+                        </strong>
+                        <div className="text-slate-400 text-[11px]">
+                          NUIT: {currentEntry.institutionNuit}
+                        </div>
+                        <div className="text-[10px] text-slate-500 truncate">
+                          {currentEntry.institutionCampus || 'Campus Central'}
+                        </div>
+                      </div>
                     </div>
                   </div>
 
@@ -980,12 +1105,6 @@ export const PublicSivecVerifyPage: React.FC<PublicSivecVerifyPageProps> = ({
                   >
                     <QrCode className="w-4 h-4" />
                     <span>Escanear QR Code Novamente</span>
-                  </button>
-                  <button
-                    onClick={() => executeSearch('SIVEC-MZ-2026-8819')}
-                    className="px-4 py-2.5 rounded-xl bg-slate-800 text-white font-bold text-xs cursor-pointer"
-                  >
-                    Ver Exemplo Válido (Benedito)
                   </button>
                 </div>
               </div>

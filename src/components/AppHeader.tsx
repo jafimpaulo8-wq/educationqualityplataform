@@ -17,7 +17,9 @@ import {
   Sun,
   Moon,
   Palette,
-  ChevronDown
+  ChevronDown,
+  PanelLeftClose,
+  PanelLeftOpen
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useTranslation } from '../i18n/LanguageContext';
@@ -29,12 +31,16 @@ interface AppHeaderProps {
   onOpenMobileMenu: () => void;
   onOpenNotificationCenter: () => void;
   onOpenAuthModal?: () => void;
+  desktopSidebarCollapsed?: boolean;
+  onToggleDesktopSidebar?: () => void;
 }
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
   onOpenMobileMenu,
   onOpenNotificationCenter,
-  onOpenAuthModal
+  onOpenAuthModal,
+  desktopSidebarCollapsed = false,
+  onToggleDesktopSidebar
 }) => {
   const {
     currentRoute,
@@ -186,7 +192,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           : 'bg-[#090d16]/95 border-b border-slate-800 text-white'
       }`}
     >
-      {/* Left: Drawer Toggle (<1280px) + Institutional Identity Breadcrumb */}
+      {/* Left: Drawer Toggle (<1280px) + Desktop Collapse Toggle (>=1280px) + Institutional Identity Breadcrumb */}
       <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
         <button
           type="button"
@@ -201,9 +207,27 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           <Menu className="w-5 h-5" />
         </button>
 
+        {onToggleDesktopSidebar && (
+          <button
+            type="button"
+            onClick={onToggleDesktopSidebar}
+            aria-label={desktopSidebarCollapsed ? 'Expandir Barra Lateral' : 'Recolher Barra Lateral'}
+            title={desktopSidebarCollapsed ? 'Expandir barra lateral' : 'Recolher barra lateral'}
+            className={`hidden xl:inline-flex p-2 rounded-xl border shrink-0 cursor-pointer transition-colors ${
+              isLight
+                ? 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+                : 'bg-[#0d1527] border-slate-800 text-slate-300 hover:text-white'
+            }`}
+          >
+            {desktopSidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+          </button>
+        )}
+
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          {identity.hasInstitution && (
+          {identity.hasInstitution ? (
             <InstitutionLogoBadge institution={activeInstitution} size="xs" rounded="lg" className="shrink-0" />
+          ) : (
+            <img src="/sigar-logo.svg" alt="SIGAR PRO" className="w-7 h-7 rounded-lg shrink-0" />
           )}
           <span
             className={`text-xs sm:text-sm font-semibold tracking-tight truncate block ${

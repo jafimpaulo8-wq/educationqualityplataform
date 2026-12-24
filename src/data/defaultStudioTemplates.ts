@@ -4,7 +4,8 @@ export const DEFAULT_STUDIO_TEMPLATES: StudioTemplate[] = [
   // 1. CERTIFICADO (A4 Horizontal - Frente e Verso)
   {
     id: 'tpl-studio-cert-01',
-    institutionId: 'inst-1',
+    institutionId: null,
+    origin: 'system',
     name: 'Certificado de Formação Profissional de Honra',
     description: 'Modelo oficial horizontal com moldura barroca dourada, brasão da República, QR Code SIVEC e 3 assinaturas.',
     category: 'certificado',
@@ -370,7 +371,8 @@ export const DEFAULT_STUDIO_TEMPLATES: StudioTemplate[] = [
   // 2. DECLARAÇÃO COM NOTAS (A4 Vertical)
   {
     id: 'tpl-studio-decl-01',
-    institutionId: 'inst-1',
+    institutionId: null,
+    origin: 'system',
     name: 'Declaração Oficial de Conclusão com Notas',
     description: 'A4 vertical formal para requerimentos, concursos públicos e universidades com tabela curricular e carimbo.',
     category: 'declaracao',
@@ -538,7 +540,8 @@ export const DEFAULT_STUDIO_TEMPLATES: StudioTemplate[] = [
   // 3. CONTRATO DE PRESTAÇÃO DE SERVIÇOS (A4 Vertical)
   {
     id: 'tpl-studio-contrato-01',
-    institutionId: 'inst-1',
+    institutionId: null,
+    origin: 'system',
     name: 'Contrato de Formação Profissional & Matrícula',
     description: 'Contrato formal com cláusulas jurídicas, obrigações recíprocas, valores, assinaturas das partes e carimbo.',
     category: 'contrato',
@@ -685,7 +688,8 @@ export const DEFAULT_STUDIO_TEMPLATES: StudioTemplate[] = [
   // 4. RECIBO DE PAGAMENTO & QUITAÇÃO (A4 Vertical)
   {
     id: 'tpl-studio-recibo-01',
-    institutionId: 'inst-1',
+    institutionId: null,
+    origin: 'system',
     name: 'Recibo Oficial de Quitação de Propinas',
     description: 'A4 vertical formal para tesouraria, com discriminação de valores, formas de pagamento e carimbo PAGO.',
     category: 'recibo',
@@ -862,7 +866,8 @@ export const DEFAULT_STUDIO_TEMPLATES: StudioTemplate[] = [
   // 5. PAUTA OFICIAL DE TURMA (A4 Horizontal)
   {
     id: 'tpl-studio-pauta-01',
-    institutionId: 'inst-1',
+    institutionId: null,
+    origin: 'system',
     name: 'Pauta Oficial de Avaliação & Exames da Turma',
     description: 'Pauta acadêmica A4 horizontal com quadro de formandos, notas de testes, trabalhos, exames e deliberação final.',
     category: 'pauta',
@@ -1000,7 +1005,8 @@ export const DEFAULT_STUDIO_TEMPLATES: StudioTemplate[] = [
   // 6. BOLETIM INDIVIDUAL DE NOTAS (A4 Vertical)
   {
     id: 'tpl-studio-boletim-01',
-    institutionId: 'inst-1',
+    institutionId: null,
+    origin: 'system',
     name: 'Boletim Individual de Aproveitamento & Frequência',
     description: 'A4 vertical detalhado com assiduidade percentual, notas de cada disciplina, parecer pedagógico e QR de autenticação.',
     category: 'boletim',
@@ -1164,7 +1170,8 @@ export const DEFAULT_STUDIO_TEMPLATES: StudioTemplate[] = [
   // 7. CARTEIRINHA / CRACHÁ DE ESTUDANTE (Formato Cartão / ID Card - Frente e Verso)
   {
     id: 'tpl-studio-cracha-01',
-    institutionId: 'inst-1',
+    institutionId: null,
+    origin: 'system',
     name: 'Carteirinha de Estudante & Acesso Portaria QR',
     description: 'Crachá frente e verso com fotografia 3x4, chip visual, QR Code criptográfico para catraca e dados de emergência.',
     category: 'carteirinha',
@@ -1343,7 +1350,8 @@ export const DEFAULT_STUDIO_TEMPLATES: StudioTemplate[] = [
   // 8. CARTA DE OPERADOR / CREDENCIAL TÉCNICA (A4 Horizontal)
   {
     id: 'tpl-studio-operador-01',
-    institutionId: 'inst-1',
+    institutionId: null,
+    origin: 'system',
     name: 'Carta / Certificado de Operador de Máquinas & Equipamentos',
     description: 'Credencial profissional de operador técnico com selo de aptidão médica, foto, normas de segurança e alvará.',
     category: 'carta_operador',
@@ -1492,7 +1500,8 @@ export const DEFAULT_STUDIO_TEMPLATES: StudioTemplate[] = [
   // 9. DECLARAÇÃO DE FREQUÊNCIA (A4 Vertical)
   {
     id: 'tpl-studio-frequencia-01',
-    institutionId: 'inst-1',
+    institutionId: null,
+    origin: 'system',
     name: 'Declaração de Matrícula & Frequência Regular',
     description: 'Atestado emitido para comprovação de matrícula ativa perante embaixadas, empresas, bancos e transportes.',
     category: 'declaracao_frequencia',
@@ -1622,7 +1631,8 @@ export const DEFAULT_STUDIO_TEMPLATES: StudioTemplate[] = [
   // 10. DECLARAÇÃO DE ESTÁGIO (A4 Vertical)
   {
     id: 'tpl-studio-estagio-01',
-    institutionId: 'inst-1',
+    institutionId: null,
+    origin: 'system',
     name: 'Termo de Encaminhamento & Conclusão de Estágio Curricular',
     description: 'Declaração formal para empresas parceiras de estágio com carga horária, avaliação do supervisor e competências.',
     category: 'declaracao_estagio',

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { 
   Building2, 
   Users, 
@@ -60,8 +60,9 @@ export const PrivateRegistrationView: React.FC = () => {
     activeBranchId,
     courses, 
     classes, 
-    addStudent, 
-    addApplication,
+    students,
+    addStudentAsync, 
+    addApplicationAsync,
     incrementCourseFilledVacancy,
     applications,
     navigate,
@@ -134,6 +135,11 @@ export const PrivateRegistrationView: React.FC = () => {
     enrollmentType: 'direta' | 'candidatura';
     timestamp: string;
   } | null>(null);
+
+  // Submission Mutex & Error State
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
 
   // Private Invite Token (Requisito 5: gerado uma vez, guardado em privateInvites/{token}, estável entre ecrãs)
   const [privateInvite, setPrivateInvite] = useState<PrivateInvite | null>(null);
@@ -211,172 +217,220 @@ export const PrivateRegistrationView: React.FC = () => {
   // Handle Submit Balcão Form
   const handleSubmitBalcao = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current || isSubmitting) return;
+
+    setSubmitError(null);
     if (!fullName.trim() || !documentNumber.trim() || !phone.trim()) {
-      toastError('Campos Obrigatórios', 'Preencha o Nome Completo, Número do Documento e Contacto Telefónico.');
+      const msg = 'Preencha o Nome Completo, Número do Documento e Contacto Telefónico.';
+      setSubmitError(msg);
+      toastError('Campos Obrigatórios', msg);
       return;
     }
     if (!selectedCourse) {
-      toastError('Curso Obrigatório', 'Selecione um curso válido da instituição antes de concluir.');
+      const msg = 'Selecione um curso válido da instituição antes de concluir.';
+      setSubmitError(msg);
+      toastError('Curso Obrigatório', msg);
       return;
     }
 
     if (enrollmentMode === 'direta' && isCourseSoldOut(selectedCourse)) {
-      toastError(
-        'Vagas Esgotadas',
-        `O curso "${selectedCourse.name}" não possui vagas disponíveis para matrícula directa. Aumente o limite de vagas primeiro.`
-      );
+      const msg = `O curso "${selectedCourse.name}" não possui vagas disponíveis para matrícula directa. Aumente o limite de vagas primeiro.`;
+      setSubmitError(msg);
+      toastError('Vagas Esgotadas', msg);
       return;
     }
 
-    soundManager.playClick();
-
-    if (enrollmentMode === 'direta') {
-      const vacancyReserved = await incrementCourseFilledVacancy(selectedCourse.id, activeInstitution.id);
-      if (!vacancyReserved) {
+    const normDoc = documentNumber.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (normDoc.length >= 4) {
+      const dupApp = applications.find(
+        a =>
+          a.institutionId === activeInstitution.id &&
+          a.courseId === selectedCourse.id &&
+          a.status !== 'Rejeitada' &&
+          a.documentNumber.trim().toUpperCase().replace(/[^A-Z0-9]/g, '') === normDoc
+      );
+      if (dupApp) {
+        const msg = `Já existe uma inscrição activa (#${dupApp.code}) neste curso para o documento "${documentNumber.trim()}".`;
+        setSubmitError(msg);
+        toastError('Inscrição Duplicada', msg);
         return;
       }
+      if (enrollmentMode === 'direta') {
+        const dupStudent = students.find(
+          s =>
+            s.institutionId === activeInstitution.id &&
+            s.courseId === selectedCourse.id &&
+            s.status !== 'Inativo' &&
+            s.status !== 'Baixado' &&
+            s.status !== 'Desistente' &&
+            s.documentNumber.trim().toUpperCase().replace(/[^A-Z0-9]/g, '') === normDoc
+        );
+        if (dupStudent) {
+          const msg = `O formando já se encontra matriculado neste curso (${dupStudent.code}).`;
+          setSubmitError(msg);
+          toastError('Matrícula Duplicada', msg);
+          return;
+        }
+      }
+    }
 
-      // Create student directly
-      const chosenClass = classes.find(c => c.id === selectedClassId) || availableClasses[0];
+    submittingRef.current = true;
+    setIsSubmitting(true);
+    soundManager.playClick();
 
-      const createdStudent = addStudent({
-        institutionId: activeInstitution.id,
-        branchId: activeBranchId !== 'todas' ? activeBranchId : undefined,
-        fullName: fullName.trim(),
-        documentType: (documentType === 'Cédula' ? 'BI' : documentType) as any,
-        documentNumber: documentNumber.trim(),
-        birthDate,
-        gender: gender as any,
-        phone: phone.trim(),
-        whatsapp: whatsapp.trim() || undefined,
-        email: email.trim(),
-        province,
-        city,
-        address: address.trim(),
-        guardianName: guardianName.trim() || undefined,
-        guardianPhone: guardianPhone.trim() || undefined,
-        emergencyContact: guardianPhone.trim() || phone.trim(),
-        courseId: selectedCourse.id,
-        courseName: selectedCourse.name,
-        classGroupId: chosenClass?.id || '',
-        classGroupName: chosenClass?.name || 'Sem Turma Alocada',
-        regime,
-        status: 'Matriculado' as StudentStatus,
-        paymentStatus: paymentStatus === 'Pendente' ? 'Pendente' : 'Pago',
-        balanceOwing: paymentStatus === 'Pendente' ? paymentAmount : 0,
-        attendancePercentage: 100,
-        averageGrade: 0,
-        assessments: [],
-        enrollmentDate: new Date().toISOString().split('T')[0],
-        notes: isScholarship ? `Bolsista Institucional: ${scholarshipNote}` : 'Inscrição presencial no balcão da secretaria.',
-        photoUrl: ''
-      });
+    try {
+      if (enrollmentMode === 'direta') {
+        const vacancyReserved = await incrementCourseFilledVacancy(selectedCourse.id, activeInstitution.id);
+        if (!vacancyReserved) {
+          throw new Error(`Não foi possível reservar uma vaga no curso "${selectedCourse.name}".`);
+        }
 
-      // Also record as processed application
-      addApplication({
-        institutionId: activeInstitution.id,
-        branchId: activeBranchId !== 'todas' ? activeBranchId : undefined,
-        fullName: fullName.trim(),
-        documentType: documentType as any,
-        documentNumber: documentNumber.trim(),
-        birthDate,
-        gender: gender as any,
-        phone: phone.trim(),
-        email: email.trim(),
-        province,
-        city,
-        address: address.trim(),
-        guardianName: guardianName.trim() || undefined,
-        guardianPhone: guardianPhone.trim() || undefined,
-        courseId: selectedCourse.id,
-        courseName: selectedCourse.name,
-        regime,
-        shift,
-        photoUrl: '',
-        status: 'Matriculado',
-        convertedStudentId: createdStudent.id,
-        convertedStudentCode: createdStudent.code,
-        paymentStatus: paymentStatus === 'Isento' ? 'Pago' : paymentStatus,
-        paymentAmount: paymentStatus === 'Isento' ? 0 : paymentAmount,
-        paymentMethod,
-        paymentReference: receiptNumber,
-        analysisNotes: chosenClass
-          ? `Matrícula direta no balcão (${chosenClass.name}). Recibo ${receiptNumber}.`
-          : `Matrícula direta no balcão. Recibo ${receiptNumber}.`
-      });
+        const chosenClass = classes.find(c => c.id === selectedClassId) || availableClasses[0];
 
-      confetti({
-        particleCount: 130,
-        spread: 80,
-        origin: { y: 0.6 }
-      });
-      soundManager.playSuccess();
+        const createdStudent = await addStudentAsync({
+          institutionId: activeInstitution.id,
+          branchId: activeBranchId !== 'todas' ? activeBranchId : undefined,
+          fullName: fullName.trim(),
+          documentType: (documentType === 'Cédula' ? 'BI' : documentType) as any,
+          documentNumber: documentNumber.trim(),
+          birthDate,
+          gender: gender as any,
+          phone: phone.trim(),
+          whatsapp: whatsapp.trim() || undefined,
+          email: email.trim(),
+          province,
+          city,
+          address: address.trim(),
+          guardianName: guardianName.trim() || undefined,
+          guardianPhone: guardianPhone.trim() || undefined,
+          emergencyContact: guardianPhone.trim() || phone.trim(),
+          courseId: selectedCourse.id,
+          courseName: selectedCourse.name,
+          classGroupId: chosenClass?.id || '',
+          classGroupName: chosenClass?.name || 'Sem Turma Alocada',
+          regime,
+          status: 'Matriculado' as StudentStatus,
+          paymentStatus: paymentStatus === 'Pendente' ? 'Pendente' : 'Pago',
+          balanceOwing: paymentStatus === 'Pendente' ? paymentAmount : 0,
+          attendancePercentage: 100,
+          averageGrade: 0,
+          assessments: [],
+          enrollmentDate: new Date().toISOString().split('T')[0],
+          notes: isScholarship ? `Bolsista Institucional: ${scholarshipNote}` : 'Inscrição presencial no balcão da secretaria.',
+          photoUrl: ''
+        });
 
-      setCompletedResult({
-        code: createdStudent.code,
-        studentName: createdStudent.fullName,
-        courseName: createdStudent.courseName,
-        className: createdStudent.classGroupName,
-        regime: createdStudent.regime,
-        paymentStatus: paymentStatus,
-        paymentAmount: paymentStatus === 'Isento' ? 0 : paymentAmount,
-        receiptNumber,
-        enrollmentType: 'direta',
-        timestamp: new Date().toLocaleString('pt-PT')
-      });
+        await addApplicationAsync({
+          institutionId: activeInstitution.id,
+          branchId: activeBranchId !== 'todas' ? activeBranchId : undefined,
+          fullName: fullName.trim(),
+          documentType: documentType as any,
+          documentNumber: documentNumber.trim(),
+          birthDate,
+          gender: gender as any,
+          phone: phone.trim(),
+          email: email.trim(),
+          province,
+          city,
+          address: address.trim(),
+          guardianName: guardianName.trim() || undefined,
+          guardianPhone: guardianPhone.trim() || undefined,
+          courseId: selectedCourse.id,
+          courseName: selectedCourse.name,
+          regime,
+          shift,
+          photoUrl: '',
+          status: 'Matriculado',
+          convertedStudentId: createdStudent.id,
+          convertedStudentCode: createdStudent.code,
+          paymentStatus: paymentStatus === 'Isento' ? 'Pago' : paymentStatus,
+          paymentAmount: paymentStatus === 'Isento' ? 0 : paymentAmount,
+          paymentMethod,
+          paymentReference: receiptNumber,
+          analysisNotes: chosenClass
+            ? `Matrícula direta no balcão (${chosenClass.name}). Recibo ${receiptNumber}.`
+            : `Matrícula direta no balcão. Recibo ${receiptNumber}.`
+        });
 
-      success('Matrícula Concluída!', `${createdStudent.fullName} matriculado com sucesso sob o código ${createdStudent.code}!`);
-    } else {
-      // Register as candidate application
-      const newCand = addApplication({
-        institutionId: activeInstitution.id,
-        branchId: activeBranchId !== 'todas' ? activeBranchId : undefined,
-        fullName: fullName.trim(),
-        documentType: documentType as any,
-        documentNumber: documentNumber.trim(),
-        birthDate,
-        gender: gender as any,
-        phone: phone.trim(),
-        email: email.trim(),
-        province,
-        city,
-        address: address.trim(),
-        guardianName: guardianName.trim() || undefined,
-        guardianPhone: guardianPhone.trim() || undefined,
-        courseId: selectedCourse.id,
-        courseName: selectedCourse.name,
-        regime,
-        shift,
-        photoUrl: '',
-        status: 'Aprovada',
-        paymentStatus: paymentStatus === 'Isento' ? 'Pago' : paymentStatus,
-        paymentAmount: paymentStatus === 'Isento' ? 0 : paymentAmount,
-        paymentMethod,
-        paymentReference: receiptNumber,
-        analysisNotes: `Candidatura presencial de balcão pré-aprovada. Recibo: ${receiptNumber}.`
-      });
+        confetti({
+          particleCount: 130,
+          spread: 80,
+          origin: { y: 0.6 }
+        });
+        soundManager.playSuccess();
 
-      confetti({
-        particleCount: 100,
-        spread: 70,
-        origin: { y: 0.6 }
-      });
-      soundManager.playSuccess();
+        setCompletedResult({
+          code: createdStudent.code,
+          studentName: createdStudent.fullName,
+          courseName: createdStudent.courseName,
+          className: createdStudent.classGroupName,
+          regime: createdStudent.regime,
+          paymentStatus: paymentStatus,
+          paymentAmount: paymentStatus === 'Isento' ? 0 : paymentAmount,
+          receiptNumber,
+          enrollmentType: 'direta',
+          timestamp: new Date().toLocaleString('pt-PT')
+        });
 
-      setCompletedResult({
-        code: newCand.code,
-        studentName: newCand.fullName,
-        courseName: newCand.courseName,
-        className: 'Pendente de Alocação',
-        regime: newCand.regime,
-        paymentStatus: paymentStatus,
-        paymentAmount: paymentStatus === 'Isento' ? 0 : paymentAmount,
-        receiptNumber,
-        enrollmentType: 'candidatura',
-        timestamp: new Date().toLocaleString('pt-PT')
-      });
+        success('Matrícula Concluída!', `${createdStudent.fullName} matriculado com sucesso sob o código ${createdStudent.code}!`);
+      } else {
+        const newCand = await addApplicationAsync({
+          institutionId: activeInstitution.id,
+          branchId: activeBranchId !== 'todas' ? activeBranchId : undefined,
+          fullName: fullName.trim(),
+          documentType: documentType as any,
+          documentNumber: documentNumber.trim(),
+          birthDate,
+          gender: gender as any,
+          phone: phone.trim(),
+          email: email.trim(),
+          province,
+          city,
+          address: address.trim(),
+          guardianName: guardianName.trim() || undefined,
+          guardianPhone: guardianPhone.trim() || undefined,
+          courseId: selectedCourse.id,
+          courseName: selectedCourse.name,
+          regime,
+          shift,
+          photoUrl: '',
+          status: 'submetida',
+          paymentStatus: paymentStatus === 'Isento' ? 'Pago' : paymentStatus,
+          paymentAmount: paymentStatus === 'Isento' ? 0 : paymentAmount,
+          paymentMethod,
+          paymentReference: receiptNumber,
+          analysisNotes: `Candidatura presencial registada no balcão (Pendente de validação/alocação). Recibo: ${receiptNumber}.`
+        });
 
-      success('Candidatura Registada', `Inscrição #${newCand.code} de ${newCand.fullName} aprovada pela secretaria.`);
+        confetti({
+          particleCount: 100,
+          spread: 70,
+          origin: { y: 0.6 }
+        });
+        soundManager.playSuccess();
+
+        setCompletedResult({
+          code: newCand.code,
+          studentName: newCand.fullName,
+          courseName: newCand.courseName,
+          className: 'Pendente de Alocação',
+          regime: newCand.regime,
+          paymentStatus: paymentStatus,
+          paymentAmount: paymentStatus === 'Isento' ? 0 : paymentAmount,
+          receiptNumber,
+          enrollmentType: 'candidatura',
+          timestamp: new Date().toLocaleString('pt-PT')
+        });
+
+        success('Candidatura Registada', `Inscrição #${newCand.code} de ${newCand.fullName} gravada e enviada para a fila pendente da secretaria.`);
+      }
+    } catch (err: any) {
+      const errMsg = err instanceof Error ? err.message : 'Erro ao gravar os dados da inscrição no servidor.';
+      setSubmitError(errMsg);
+      toastError('Falha ao Concluir Inscrição', errMsg);
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
     }
   };
 
@@ -949,20 +1003,36 @@ export const PrivateRegistrationView: React.FC = () => {
                 </label>
               </div>
 
+              {submitError && (
+                <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-start gap-2.5 text-xs text-rose-300">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <span>{submitError}</span>
+                </div>
+              )}
+
               {/* Submit Button */}
               <button
                 type="submit"
-                disabled={enrollmentMode === 'direta' && Boolean(selectedCourse) && isCourseSoldOut(selectedCourse)}
+                disabled={isSubmitting || (enrollmentMode === 'direta' && Boolean(selectedCourse) && isCourseSoldOut(selectedCourse))}
                 className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-sm shadow-xl shadow-amber-950/40 transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                <CheckCircle2 className="w-5 h-5 text-slate-950" />
-                <span>
-                  {enrollmentMode === 'direta' && selectedCourse && isCourseSoldOut(selectedCourse)
-                    ? 'Curso Esgotado para Matrícula'
-                    : enrollmentMode === 'direta'
-                    ? 'Efetivar Matrícula Direta'
-                    : 'Aprovar Candidatura Balcão'}
-                </span>
+                {isSubmitting ? (
+                  <>
+                    <RefreshCw className="w-5 h-5 text-slate-950 animate-spin" />
+                    <span>A gravar inscrição...</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-5 h-5 text-slate-950" />
+                    <span>
+                      {enrollmentMode === 'direta' && selectedCourse && isCourseSoldOut(selectedCourse)
+                        ? 'Curso Esgotado para Matrícula'
+                        : enrollmentMode === 'direta'
+                        ? 'Efetivar Matrícula Direta'
+                        : 'Registar Candidatura Balcão'}
+                    </span>
+                  </>
+                )}
               </button>
 
             </div>

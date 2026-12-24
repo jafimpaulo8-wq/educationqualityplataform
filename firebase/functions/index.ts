@@ -2,29 +2,49 @@ import * as crypto from 'node:crypto';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { getStorage } from 'firebase-admin/storage';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import {
+  buildCompositeRateLimitKeys,
   buildCourseApplicationDedupKeys,
   buildJobDedupKey,
+  buildLegacyPublicVerificationDoc,
+  buildPublicVerificationProjection,
+  computeIntegrityDigestSha256,
   evaluateInvitationForActivation,
+  evaluatePrivateInviteForApplication,
   evaluateRateLimitWindow,
+  extractTrustedClientIp,
+  hasServerRolePermission,
   isValidFirestoreId,
   isValidInviteTokenFormat,
   maskCandidateNameServer,
   normalizeRoleUpper,
   normalizeSlugServer,
+  RESERVED_INSTITUTION_IDS,
   sanitizePublicInstitutionServerPayload,
+  sanitizeSelfServiceInitialCourse,
+  sanitizeSelfServiceInstitutionInput,
   sha256Hex,
+  validateActorInstitutionAccess,
+  validateContractIssuancePayload,
+  validateContractRenewalDates,
+  validateContractSignatureTransition,
+  validateContractStatusTransition,
+  validateContractTemplateMutation,
   validateCourseApplicationServerPayload,
   validateCourseVacancyAvailable,
   validateJobApplicationServerPayload,
+  validateStudioDocumentIssuance,
+  validateStudioTemplateMutation,
   validateVacancyAcceptingApplications
 } from './src/validation';
 
 const app = getApps().length ? getApp() : initializeApp();
 const db = getFirestore(app);
 const adminAuth = getAuth(app);
+const adminStorage = getStorage(app);
 
 /**
  * 1. Validação e activação transaccional de convites de acesso único.
@@ -113,6 +133,23 @@ export const validateAndConsumeUserInvitation = onCall(async (request) => {
           'Conta SUPER_ADMIN não pode ser sobrescrita por fluxo de convite.'
         );
       }
+      const existingInstId = String(existingUser.institutionId || '').trim();
+      const existingEstado = String(existingUser.estado || '').trim().toLowerCase();
+      const existingStatus = String(existingUser.status || '').trim().toLowerCase();
+      const inactiveStates = new Set([
+        'inativo', 'inactivo', 'suspenso', 'suspensa', 'revogado', 'revogada',
+        'bloqueado', 'bloqueada', 'desativado', 'desactivado'
+      ]);
+      const isExistingInactive =
+        existingUser.disabled === true ||
+        inactiveStates.has(existingEstado) ||
+        inactiveStates.has(existingStatus);
+      if (existingInstId && existingInstId !== evaluation.institutionId && !isExistingInactive) {
+        throw new HttpsError(
+          'permission-denied',
+          'Esta conta já se encontra activa noutra instituição e não pode ser sobrescrita por convite.'
+        );
+      }
     }
 
     const permissions = Array.isArray(inviteData?.permissions)
@@ -155,6 +192,12 @@ export const validateAndConsumeUserInvitation = onCall(async (request) => {
       userPayload.teacherId = linkedEntityId;
     }
 
+    const linkedStudentRef =
+      linkedEntityType === 'student' && isValidFirestoreId(linkedEntityId)
+        ? db.collection('students').doc(linkedEntityId)
+        : null;
+    const linkedStudentSnap = linkedStudentRef ? await tx.get(linkedStudentRef) : null;
+
     tx.set(userRef, userPayload, { merge: true });
 
     if (sourceCollection === 'userInvitations') {
@@ -172,15 +215,11 @@ export const validateAndConsumeUserInvitation = onCall(async (request) => {
       });
     }
 
-    if (linkedEntityType === 'student' && isValidFirestoreId(linkedEntityId)) {
-      const studentRef = db.collection('students').doc(linkedEntityId);
-      const studentSnap = await tx.get(studentRef);
-      if (studentSnap.exists && studentSnap.data()?.institutionId === evaluation.institutionId) {
-        tx.update(studentRef, {
-          userId: uid,
-          updatedAt: nowIso
-        });
-      }
+    if (linkedStudentRef && linkedStudentSnap && linkedStudentSnap.exists && linkedStudentSnap.data()?.institutionId === evaluation.institutionId) {
+      tx.update(linkedStudentRef, {
+        userId: uid,
+        updatedAt: nowIso
+      });
     }
 
     const auditRef = db.collection('auditLogs').doc(`invaud_${token}_${uid}`);
@@ -257,7 +296,19 @@ export const submitPublicJobApplicationCallable = onCall(async (request) => {
     .collection('jobApplicationDedup')
     .doc(dedupId);
 
-  const rateLimitRef = db.collection('_rateLimits').doc(`jobsub_${emailHash}`);
+  const trustedIp = extractTrustedClientIp(request.rawRequest);
+  const jobRateBuckets = buildCompositeRateLimitKeys({
+    prefix: 'jobsub',
+    institutionId: clean.institutionId,
+    actorUid: request.auth?.uid,
+    trustedIp,
+    contactIdentifier: clean.email,
+    ipMax: 10,
+    contactMax: 5,
+    institutionMax: 120,
+    windowMs: 15 * 60 * 1000
+  });
+  const rateLimitRefs = jobRateBuckets.map((b) => db.collection('_rateLimits').doc(b.docId));
 
   const appId = `jobapp-${nowMs}-${crypto.randomBytes(4).toString('hex')}`;
   const trackingToken = crypto.randomBytes(24).toString('hex'); // 192 bits de entropia
@@ -266,10 +317,10 @@ export const submitPublicJobApplicationCallable = onCall(async (request) => {
   const applicationCode = `VAGA-${year}-${seq}`;
 
   const result = await db.runTransaction(async (tx) => {
-    const [vacancySnap, dedupSnap, rateSnap] = await Promise.all([
+    const [vacancySnap, dedupSnap, ...rateSnaps] = await Promise.all([
       tx.get(vacancyRef),
       tx.get(dedupRef),
-      tx.get(rateLimitRef)
+      ...rateLimitRefs.map((ref) => tx.get(ref))
     ]);
 
     const vacancyData = vacancySnap.exists ? (vacancySnap.data() as Record<string, any>) : null;
@@ -278,15 +329,21 @@ export const submitPublicJobApplicationCallable = onCall(async (request) => {
       throw new HttpsError(vacancyCheck.error.code, vacancyCheck.error.message);
     }
 
-    const existingTimestamps = rateSnap.exists && Array.isArray(rateSnap.data()?.timestamps)
-      ? (rateSnap.data()!.timestamps as number[])
-      : [];
-    const rateCheck = evaluateRateLimitWindow(existingTimestamps, nowMs);
-    if (!rateCheck.allowed) {
-      throw new HttpsError(
-        'resource-exhausted',
-        'Demasiadas submissões em pouco tempo. Aguarde alguns minutos antes de tentar novamente.'
-      );
+    const rateUpdates: Array<{ ref: FirebaseFirestore.DocumentReference; timestamps: number[] }> = [];
+    for (let i = 0; i < jobRateBuckets.length; i++) {
+      const bucket = jobRateBuckets[i];
+      const snap = rateSnaps[i];
+      const existingTimestamps = snap.exists && Array.isArray(snap.data()?.timestamps)
+        ? (snap.data()!.timestamps as number[])
+        : [];
+      const rateCheck = evaluateRateLimitWindow(existingTimestamps, nowMs, bucket.windowMs, bucket.maxAttempts);
+      if (!rateCheck.allowed) {
+        throw new HttpsError(
+          'resource-exhausted',
+          'Demasiadas submissões em pouco tempo. Aguarde alguns minutos antes de tentar novamente.'
+        );
+      }
+      rateUpdates.push({ ref: rateLimitRefs[i], timestamps: rateCheck.nextTimestamps });
     }
 
     if (dedupSnap.exists) {
@@ -368,14 +425,16 @@ export const submitPublicJobApplicationCallable = onCall(async (request) => {
       applicationId: appId,
       createdAt: nowIso
     });
-    tx.set(
-      rateLimitRef,
-      {
-        timestamps: rateCheck.nextTimestamps,
-        updatedAt: nowIso
-      },
-      { merge: true }
-    );
+    for (const ru of rateUpdates) {
+      tx.set(
+        ru.ref,
+        {
+          timestamps: ru.timestamps,
+          updatedAt: nowIso
+        },
+        { merge: true }
+      );
+    }
     tx.update(vacancyRef, {
       applicationsCount: FieldValue.increment(1),
       updatedAt: nowIso
@@ -527,18 +586,26 @@ async function verifyServerInstitutionActor(
   if (!matchedRole) {
     throw new HttpsError('permission-denied', `Perfil "${role}" não autorizado para esta operação.`);
   }
-  const allowsSecretariaByRole =
+  if (
     role === 'SECRETARIA' &&
     Array.isArray(requiredSecretariaPermissions) &&
-    requiredSecretariaPermissions.length > 0;
-  if (allowsSecretariaByRole) {
-    // Active SECRETARIA linked to the institution is authorized to manage courses, portals, and vacancies.
+    requiredSecretariaPermissions.length > 0
+  ) {
+    const userPerms = Array.isArray(u.permissions)
+      ? u.permissions.filter((p: unknown): p is string => typeof p === 'string').map((p: string) => p.trim())
+      : [];
+    const hasRequiredPerm = requiredSecretariaPermissions.some((reqPerm) => userPerms.includes(reqPerm));
+    if (!hasRequiredPerm) {
+      throw new HttpsError(
+        'permission-denied',
+        `Perfil SECRETARIA sem permissão explícita obrigatória (${requiredSecretariaPermissions.join(' ou ')}).`
+      );
+    }
   }
   const belongs =
     u.institutionId === institutionId ||
     (Array.isArray(u.institutionIds) && u.institutionIds.includes(institutionId)) ||
-    (Array.isArray(u.ownedInstitutions) && u.ownedInstitutions.includes(institutionId)) ||
-    token?.institutionId === institutionId;
+    (Array.isArray(u.ownedInstitutions) && u.ownedInstitutions.includes(institutionId));
   if (!belongs) {
     throw new HttpsError('permission-denied', 'Utilizador não pertence à instituição alvo.');
   }
@@ -733,7 +800,7 @@ export const publishPublicInstitutionCallable = onCall(async (request) => {
     tx.set(indexRef, { slugs: nextSlugs, updatedAt: nowIso });
     tx.set(privRef, { publicPortalPublished: true, updatedAt: nowIso }, { merge: true });
 
-    const auditRef = db.collection('auditLogs').doc(`pubaud_${institutionId}_${Date.now()}`);
+    const auditRef = db.collection('auditLogs').doc(`pubaud_${institutionId}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`);
     tx.set(auditRef, {
       id: auditRef.id,
       institutionId,
@@ -835,7 +902,7 @@ export const unpublishPublicInstitutionCallable = onCall(async (request) => {
       tx.set(privRef, { publicPortalPublished: false, updatedAt: nowIso }, { merge: true });
     }
 
-    const auditRef = db.collection('auditLogs').doc(`pubunpub_${targetInstId}_${Date.now()}`);
+    const auditRef = db.collection('auditLogs').doc(`pubunpub_${targetInstId}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`);
     tx.set(auditRef, {
       id: auditRef.id,
       institutionId: targetInstId,
@@ -876,6 +943,27 @@ export const submitPublicCourseApplicationCallable = onCall(async (request) => {
     phone: clean.phone
   });
 
+  const trustedIp = extractTrustedClientIp(request.rawRequest);
+  const courseRateBuckets = buildCompositeRateLimitKeys({
+    prefix: 'capp',
+    institutionId: clean.institutionId,
+    actorUid: request.auth?.uid,
+    trustedIp,
+    contactIdentifier: clean.email || clean.phone || clean.documentNumber,
+    ipMax: 12,
+    contactMax: 6,
+    institutionMax: 200,
+    windowMs: 15 * 60 * 1000
+  });
+  const rateLimitRefs = courseRateBuckets.map((b) => db.collection('_rateLimits').doc(b.docId));
+  const privateInviteToken =
+    clean.isPrivateApplication === true && typeof clean.privateInviteToken === 'string'
+      ? clean.privateInviteToken.trim()
+      : '';
+  if (clean.isPrivateApplication === true && !isValidInviteTokenFormat(privateInviteToken)) {
+    throw new HttpsError('invalid-argument', 'Token de convite privado inválido ou ausente.');
+  }
+
   await db.runTransaction(async (tx) => {
     const pubRef = db.collection('publicInstitutions').doc(clean.slug);
     const privRef = db.collection('institutions').doc(clean.institutionId);
@@ -883,13 +971,58 @@ export const submitPublicCourseApplicationCallable = onCall(async (request) => {
     const dedupRefs = dedupKeys.map((k) =>
       db.collection('institutions').doc(clean.institutionId).collection('courseApplicationDedup').doc(k.id)
     );
+    const inviteRef = privateInviteToken ? db.collection('privateInvites').doc(privateInviteToken) : null;
 
-    const [pubSnap, privSnap, courseSnap, ...dedupSnaps] = await Promise.all([
+    const [pubSnap, privSnap, courseSnap, inviteSnap, ...restSnaps] = await Promise.all([
       tx.get(pubRef),
       tx.get(privRef),
       tx.get(courseRef),
+      inviteRef ? tx.get(inviteRef) : Promise.resolve(null),
+      ...rateLimitRefs.map((ref) => tx.get(ref)),
       ...dedupRefs.map((ref) => tx.get(ref))
     ]);
+
+    const rateSnaps = restSnaps.slice(0, rateLimitRefs.length);
+    const dedupSnaps = restSnaps.slice(rateLimitRefs.length);
+
+    const rateUpdates: Array<{ ref: FirebaseFirestore.DocumentReference; timestamps: number[] }> = [];
+    for (let i = 0; i < courseRateBuckets.length; i++) {
+      const bucket = courseRateBuckets[i];
+      const snap = rateSnaps[i];
+      const existingTimestamps = snap.exists && Array.isArray(snap.data()?.timestamps)
+        ? (snap.data()!.timestamps as number[])
+        : [];
+      const rateCheck = evaluateRateLimitWindow(existingTimestamps, nowMs, bucket.windowMs, bucket.maxAttempts);
+      if (!rateCheck.allowed) {
+        throw new HttpsError(
+          'resource-exhausted',
+          'Demasiadas candidaturas em pouco tempo. Aguarde alguns minutos antes de tentar novamente.'
+        );
+      }
+      rateUpdates.push({ ref: rateLimitRefs[i], timestamps: rateCheck.nextTimestamps });
+    }
+
+    let validPrivateInviteEval: {
+      usageMode: 'reusable' | 'single_use';
+      nextUseCount: number;
+      shouldMarkUsed: boolean;
+    } | null = null;
+
+    if (inviteRef) {
+      const inviteEval = evaluatePrivateInviteForApplication({
+        invite: inviteSnap && inviteSnap.exists ? (inviteSnap.data() as Record<string, any>) : null,
+        institutionId: clean.institutionId,
+        nowMs
+      });
+      if (!inviteEval.ok) {
+        throw new HttpsError(inviteEval.error.code, inviteEval.error.message);
+      }
+      validPrivateInviteEval = {
+        usageMode: inviteEval.usageMode,
+        nextUseCount: inviteEval.nextUseCount,
+        shouldMarkUsed: inviteEval.shouldMarkUsed
+      };
+    }
 
     if (!pubSnap.exists) {
       throw new HttpsError('not-found', 'Portal público não encontrado ou despublicado.');
@@ -906,7 +1039,8 @@ export const submitPublicCourseApplicationCallable = onCall(async (request) => {
     }
 
     const cfg = pub.onlineRegistrationConfig || {};
-    if (cfg.isOpen === false) {
+    // Convite privado válido autoriza candidatura mesmo quando o portal público geral está fechado (isOpen === false).
+    if (cfg.isOpen === false && !validPrivateInviteEval) {
       throw new HttpsError('failed-precondition', 'As inscrições online desta instituição estão encerradas.');
     }
 
@@ -953,6 +1087,7 @@ export const submitPublicCourseApplicationCallable = onCall(async (request) => {
       paymentStatus: 'Pendente',
       origin: 'online_portal',
       submittedAt: nowIso,
+      createdAt: nowIso,
       updatedAt: nowIso
     };
 
@@ -981,6 +1116,25 @@ export const submitPublicCourseApplicationCallable = onCall(async (request) => {
     );
     tx.set(db.collection('applicationTracking').doc(trackingToken), trackingRecord);
     tx.set(db.collection('applicationTracking').doc(appCode), trackingRecord);
+    for (const ru of rateUpdates) {
+      tx.set(ru.ref, { timestamps: ru.timestamps, updatedAt: nowIso }, { merge: true });
+    }
+
+    if (inviteRef && validPrivateInviteEval) {
+      const inviteUpdate: Record<string, any> = {
+        useCount: validPrivateInviteEval.nextUseCount,
+        lastUsedAt: nowIso,
+        lastApplicationId: appId
+      };
+      // Links partilhados de 30 dias permanecem activos; apenas uso único / maxUses atingido marca used=true.
+      if (validPrivateInviteEval.shouldMarkUsed) {
+        inviteUpdate.used = true;
+        inviteUpdate.usedAt = nowIso;
+        inviteUpdate.applicationId = appId;
+        inviteUpdate.status = 'used';
+      }
+      tx.update(inviteRef, inviteUpdate);
+    }
 
     dedupKeys.forEach((k, idx) => {
       tx.set(dedupRefs[idx], {
@@ -1136,8 +1290,9 @@ export const registerSelfServiceInstitutionCallable = onCall(async (request) => 
     throw new HttpsError('unauthenticated', 'Autenticação obrigatória para registar uma instituição.');
   }
   const uid = request.auth.uid;
-  const emailVerified = Boolean(request.auth.token?.email_verified);
-  const callerEmail = String(request.auth.token?.email || request.data?.email || '').trim().toLowerCase();
+  const authRecord = await adminAuth.getUser(uid);
+  const emailVerified = Boolean(authRecord.emailVerified && request.auth.token?.email_verified === true);
+  const callerEmail = String(authRecord.email || request.auth.token?.email || '').trim().toLowerCase();
   if (!emailVerified || !callerEmail) {
     throw new HttpsError('failed-precondition', 'É necessário um e-mail verificado para criar uma instituição.');
   }
@@ -1148,40 +1303,62 @@ export const registerSelfServiceInstitutionCallable = onCall(async (request) => 
     throw new HttpsError('invalid-argument', 'Informe o nome oficial da instituição (mínimo 3 caracteres).');
   }
 
-  const requestedId = isValidFirestoreId(rawInst.id) ? String(rawInst.id) : `inst-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  const rawSlug = normalizeSlugServer(rawInst.slug || rawInst.sigla || instName) || `inst-${Date.now().toString(36)}`;
-  const slug = isValidFirestoreId(rawSlug) && rawSlug !== '_index' ? rawSlug : `inst-${Date.now().toString(36)}`;
+  const generatedId = `inst-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
+  const requestedId = isValidFirestoreId(rawInst.id) ? String(rawInst.id).trim() : generatedId;
+  if (RESERVED_INSTITUTION_IDS.has(requestedId.toLowerCase())) {
+    throw new HttpsError('permission-denied', 'Identificador institucional reservado pelo sistema.');
+  }
+
+  const rawSlug = normalizeSlugServer(rawInst.slug || rawInst.sigla || instName) || generatedId;
+  const slug = isValidFirestoreId(rawSlug) && !RESERVED_INSTITUTION_IDS.has(rawSlug.toLowerCase())
+    ? rawSlug
+    : generatedId;
   const nowIso = new Date().toISOString();
 
+  const sanitizedInstFields = sanitizeSelfServiceInstitutionInput(rawInst);
   const initialCourse = request.data?.initialCourse && typeof request.data.initialCourse === 'object'
     ? request.data.initialCourse
+    : null;
+  const sanitizedCourse = initialCourse ? sanitizeSelfServiceInitialCourse(initialCourse, requestedId) : null;
+  const courseId = sanitizedCourse
+    ? (isValidFirestoreId(initialCourse?.id)
+        ? String(initialCourse.id).trim()
+        : `crs-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`)
     : null;
 
   const result = await db.runTransaction(async (tx) => {
     const userRef = db.collection('users').doc(uid);
-    const userSnap = await tx.get(userRef);
-    if (userSnap.exists && userSnap.data()?.institutionId) {
-      throw new HttpsError('already-exists', 'Esta conta já está vinculada a uma instituição.');
-    }
-
     const instRef = db.collection('institutions').doc(requestedId);
     const pubRef = db.collection('publicInstitutions').doc(slug);
     const indexRef = db.collection('publicInstitutions').doc('_index');
-    const [instSnap, pubSnap, indexSnap] = await Promise.all([
+    const courseRef = courseId ? db.collection('courses').doc(courseId) : null;
+
+    const [userSnap, instSnap, pubSnap, indexSnap, courseSnap] = await Promise.all([
+      tx.get(userRef),
       tx.get(instRef),
       tx.get(pubRef),
-      tx.get(indexRef)
+      tx.get(indexRef),
+      courseRef ? tx.get(courseRef) : Promise.resolve(null)
     ]);
 
+    if (userSnap.exists) {
+      throw new HttpsError(
+        'already-exists',
+        'Esta conta já possui um perfil registado no SIGAR PRO e não pode criar uma nova conta por auto-cadastro.'
+      );
+    }
     if (instSnap.exists) {
       throw new HttpsError('already-exists', 'Já existe uma instituição registada com este identificador.');
     }
-    if (pubSnap.exists && pubSnap.data()?.institutionId !== requestedId) {
+    if (pubSnap.exists) {
       throw new HttpsError('already-exists', `O endereço /i/${slug} já está em uso por outra instituição.`);
+    }
+    if (courseSnap && courseSnap.exists) {
+      throw new HttpsError('already-exists', 'O identificador do curso inicial já está em uso.');
     }
 
     const instPayload: Record<string, any> = {
-      ...rawInst,
+      ...sanitizedInstFields,
       id: requestedId,
       slug,
       name: instName.slice(0, 250),
@@ -1194,7 +1371,9 @@ export const registerSelfServiceInstitutionCallable = onCall(async (request) => 
       updatedAt: nowIso
     };
 
-    const ownerName = String(rawInst.representativeName || request.auth?.token?.name || callerEmail.split('@')[0] || 'Administrador').trim().slice(0, 180);
+    const ownerName = String(
+      sanitizedInstFields.representativeName || request.auth?.token?.name || callerEmail.split('@')[0] || 'Administrador'
+    ).trim().slice(0, 180);
     const userPayload: Record<string, any> = {
       id: uid,
       uid,
@@ -1225,14 +1404,13 @@ export const registerSelfServiceInstitutionCallable = onCall(async (request) => 
     const pubPayload = sanitizePublicInstitutionServerPayload(instPayload, slug, requestedId);
 
     tx.set(instRef, instPayload);
-    tx.set(userRef, userPayload, { merge: true });
+    tx.set(userRef, userPayload);
     tx.set(pubRef, pubPayload);
     tx.set(indexRef, { slugs: nextSlugs, updatedAt: nowIso });
 
-    if (initialCourse && String(initialCourse.name || '').trim()) {
-      const courseId = isValidFirestoreId(initialCourse.id) ? String(initialCourse.id) : `crs-${Date.now().toString(36)}`;
-      tx.set(db.collection('courses').doc(courseId), {
-        ...initialCourse,
+    if (courseRef && sanitizedCourse) {
+      tx.set(courseRef, {
+        ...sanitizedCourse,
         id: courseId,
         institutionId: requestedId,
         createdAt: nowIso,
@@ -1275,3 +1453,959 @@ export const registerSelfServiceInstitutionCallable = onCall(async (request) => 
   };
 });
 
+// =============================================================================
+// FASE 5A — Document Studio, Contratos, Assinaturas e Verificação Pública SIVEC
+// =============================================================================
+
+async function loadVerifiedPhase5AActor(
+  request: { auth?: { uid: string; token?: Record<string, any> } | null },
+  targetInstitutionId: string,
+  requiredPermission?: string
+) {
+  if (!request.auth?.uid) {
+    throw new HttpsError('unauthenticated', 'Sessão Firebase obrigatória.');
+  }
+  const uid = request.auth.uid;
+  const email = String(request.auth.token?.email || '').trim().toLowerCase();
+  const emailVerified = request.auth.token?.email_verified === true;
+
+  const userSnap = await db.collection('users').doc(uid).get();
+  const actorProfile = userSnap.exists ? (userSnap.data() as Record<string, any>) : null;
+
+  const check = validateActorInstitutionAccess({
+    actorProfile,
+    actorUid: uid,
+    actorEmail: email,
+    emailVerified,
+    targetInstitutionId,
+    requiredPermission
+  });
+
+  if (!check.ok) {
+    throw new HttpsError(check.error.code, check.error.message);
+  }
+
+  return {
+    uid,
+    email,
+    ...check
+  };
+}
+
+/**
+ * 8. Criação, edição, fork institucional, arquivamento lógico e versionamento imutável
+ * de modelos do Document Studio e de Contratos.
+ */
+export const createOrForkTemplateVersionCallable = onCall(async (request) => {
+  const institutionId = String(request.data?.institutionId || '').trim();
+  const kind = request.data?.kind === 'contract' ? 'contract' : 'studio';
+  const modeRaw = String(request.data?.mode || 'version').trim();
+  const mode = (['create', 'update', 'archive', 'fork', 'version'].includes(modeRaw)
+    ? modeRaw
+    : 'version') as 'create' | 'update' | 'archive' | 'fork' | 'version';
+  const templateId = String(request.data?.templateId || '').trim();
+  const incoming = (request.data?.payload && typeof request.data.payload === 'object')
+    ? (request.data.payload as Record<string, any>)
+    : {};
+
+  const requiredPerm =
+    kind === 'contract'
+      ? 'contratos.template_manage'
+      : mode === 'archive'
+        ? 'studio.template_archive'
+        : mode === 'create' || mode === 'fork'
+          ? 'studio.template_create'
+          : 'studio.template_edit';
+
+  const actor = await loadVerifiedPhase5AActor(request, institutionId, requiredPerm);
+  const collectionName = kind === 'contract' ? 'contractTemplates' : 'studioTemplates';
+  const versionsCollection =
+    kind === 'contract' ? 'contractTemplateVersions' : 'studioTemplateVersions';
+
+  const nowIso = new Date().toISOString();
+  const targetId =
+    mode === 'create' || mode === 'fork'
+      ? (isValidFirestoreId(request.data?.newTemplateId)
+          ? String(request.data.newTemplateId)
+          : `${kind === 'contract' ? 'ctpl' : 'stpl'}-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`)
+      : templateId;
+
+  if (!isValidFirestoreId(targetId)) {
+    throw new HttpsError('invalid-argument', 'Identificador do modelo inválido.');
+  }
+  if ((mode === 'update' || mode === 'archive' || mode === 'version' || mode === 'fork') && !isValidFirestoreId(templateId)) {
+    throw new HttpsError('invalid-argument', 'Identificador do modelo de origem inválido.');
+  }
+
+  const result = await db.runTransaction(async (tx) => {
+    const sourceRef =
+      mode !== 'create' && templateId ? db.collection(collectionName).doc(templateId) : null;
+    const targetRef = db.collection(collectionName).doc(targetId);
+
+    const [sourceSnap, targetSnap] = await Promise.all([
+      sourceRef ? tx.get(sourceRef) : Promise.resolve(null),
+      mode === 'create' || mode === 'fork' ? tx.get(targetRef) : Promise.resolve(null)
+    ]);
+
+    if ((mode === 'create' || mode === 'fork') && targetSnap && targetSnap.exists) {
+      throw new HttpsError(
+        'already-exists',
+        `Já existe um modelo registado com o identificador "${targetId}".`
+      );
+    }
+
+    const existing = sourceSnap && sourceSnap.exists
+      ? { id: sourceSnap.id, ...(sourceSnap.data() as Record<string, any>) }
+      : null;
+
+    const validation =
+      kind === 'contract'
+        ? validateContractTemplateMutation({
+            mode,
+            existing,
+            incoming,
+            actorInstitutionId: institutionId,
+            isSuperAdmin: actor.isSuperAdmin
+          })
+        : validateStudioTemplateMutation({
+            mode,
+            existing,
+            incoming,
+            actorInstitutionId: institutionId,
+            isSuperAdmin: actor.isSuperAdmin
+          });
+
+    if (!validation.ok) {
+      throw new HttpsError(validation.error.code, validation.error.message);
+    }
+
+    const savedDoc: Record<string, any> = {
+      ...validation.sanitized,
+      id: targetId,
+      updatedAt: nowIso,
+      updatedByUid: actor.uid,
+      ...(mode === 'create' || mode === 'fork'
+        ? { createdAt: nowIso, createdByUid: actor.uid }
+        : {
+            createdAt: existing?.createdAt || nowIso,
+            ...(existing?.createdByUid ? { createdByUid: existing.createdByUid } : {})
+          }),
+      ...(mode === 'archive'
+        ? { isActive: false, archivedAt: nowIso, archivedByUid: actor.uid }
+        : {})
+    };
+
+    tx.set(targetRef, savedDoc, { merge: mode !== 'create' && mode !== 'fork' });
+
+    const versionId = `${targetId}_v_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
+    const versionRef = db.collection(versionsCollection).doc(versionId);
+    const versionPayload = {
+      id: versionId,
+      templateId: targetId,
+      institutionId: savedDoc.institutionId,
+      version: savedDoc.version,
+      mode,
+      snapshot: savedDoc,
+      savedAt: nowIso,
+      savedByUid: actor.uid,
+      integrityHashSha256: computeIntegrityDigestSha256({
+        templateId: targetId,
+        institutionId: savedDoc.institutionId,
+        version: savedDoc.version,
+        mode,
+        name: savedDoc.name,
+        savedAt: nowIso
+      })
+    };
+    tx.set(versionRef, versionPayload);
+
+    const auditRef = db.collection('auditLogs').doc(`tplaud_${versionId}`);
+    tx.set(auditRef, {
+      id: auditRef.id,
+      institutionId: savedDoc.institutionId,
+      action: `${kind.toUpperCase()}_TEMPLATE_${mode.toUpperCase()}`,
+      severity: mode === 'archive' ? 'warning' : 'info',
+      actorUid: actor.uid,
+      actorRole: actor.role,
+      targetEntity: collectionName,
+      targetId,
+      versionId,
+      timestamp: nowIso
+    });
+
+    return {
+      templateId: targetId,
+      versionId,
+      version: savedDoc.version,
+      institutionId: savedDoc.institutionId,
+      isActive: savedDoc.isActive
+    };
+  });
+
+  return { ok: true, ...result };
+});
+
+/**
+ * 9. Emissão transaccional de documento oficial do Document Studio
+ * com snapshot histórico imutável, SHA-256 e projecção pública SIVEC sem PII.
+ */
+export const issueStudioDocumentCallable = onCall(async (request) => {
+  const institutionId = String(request.data?.institutionId || '').trim();
+  const templateId = String(request.data?.templateId || '').trim();
+  const studentId = String(request.data?.studentId || '').trim();
+  const docNumber = String(request.data?.docNumber || '').trim();
+  const resolvedVariables = (request.data?.resolvedVariables && typeof request.data.resolvedVariables === 'object')
+    ? (request.data.resolvedVariables as Record<string, string>)
+    : {};
+  const requiredVariables = Array.isArray(request.data?.requiredVariables)
+    ? request.data.requiredVariables.filter((k: unknown): k is string => typeof k === 'string').slice(0, 50)
+    : [];
+  const publishPublicVerification = request.data?.publishPublicVerification !== false;
+
+  if (!isValidFirestoreId(templateId) || !isValidFirestoreId(studentId)) {
+    throw new HttpsError('invalid-argument', 'Identificador de modelo ou aluno inválido.');
+  }
+
+  const actor = await loadVerifiedPhase5AActor(request, institutionId, 'studio.issue_document');
+  const nowIso = new Date().toISOString();
+  const docId = `idoc-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}`;
+  const rawCode = String(request.data?.verificationCode || `SIV-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`).trim();
+  const verificationCode = isValidFirestoreId(rawCode) ? rawCode : `SIV-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+
+  const result = await db.runTransaction(async (tx) => {
+    const templateRef = db.collection('studioTemplates').doc(templateId);
+    const studentRef = db.collection('students').doc(studentId);
+    const instRef = db.collection('institutions').doc(institutionId);
+    const pubVerRef = publishPublicVerification
+      ? db.collection('publicDocumentVerifications').doc(verificationCode)
+      : null;
+
+    const [templateSnap, studentSnap, instSnap, pubVerSnap] = await Promise.all([
+      tx.get(templateRef),
+      tx.get(studentRef),
+      tx.get(instRef),
+      pubVerRef ? tx.get(pubVerRef) : Promise.resolve(null)
+    ]);
+
+    if (pubVerSnap && pubVerSnap.exists) {
+      throw new HttpsError(
+        'already-exists',
+        'O código de verificação informado já está em uso por outro documento.'
+      );
+    }
+
+    const template = templateSnap.exists
+      ? { id: templateSnap.id, ...(templateSnap.data() as Record<string, any>) }
+      : null;
+    const student = studentSnap.exists
+      ? { id: studentSnap.id, ...(studentSnap.data() as Record<string, any>) }
+      : null;
+    const institutionName = instSnap.exists ? String(instSnap.data()?.name || '').trim() : '';
+
+    const check = validateStudioDocumentIssuance({
+      template,
+      student,
+      institutionId,
+      actorUid: actor.uid,
+      docNumber,
+      resolvedVariables,
+      requiredVariables,
+      nowIso
+    });
+
+    if (!check.ok) {
+      throw new HttpsError(check.error.code, check.error.message);
+    }
+
+    const issuedRef = db.collection('issuedDocuments').doc(docId);
+    const issuedPayload: Record<string, any> = {
+      id: docId,
+      institutionId,
+      templateId,
+      templateVersion: String(template!.version || '1.0'),
+      studentId,
+      ...(student!.userId ? { studentUserId: String(student!.userId) } : {}),
+      ...(student!.guardianUserId ? { guardianUserId: String(student!.guardianUserId) } : {}),
+      docNumber,
+      verificationCode,
+      integrityHashSha256: check.integrityHashSha256,
+      snapshot: check.snapshot,
+      status: 'emitido',
+      issuedAt: nowIso,
+      issuedByUid: actor.uid
+    };
+    tx.set(issuedRef, issuedPayload);
+
+    if (pubVerRef) {
+      const projection = buildPublicVerificationProjection(
+        {
+          code: verificationCode,
+          status: 'emitido',
+          documentType: String(template!.category || 'Documento'),
+          institutionName,
+          courseName: String(resolvedVariables.curso || resolvedVariables.courseName || student!.course || ''),
+          issuedDate: nowIso.slice(0, 10),
+          templateVersion: String(template!.version || '1.0'),
+          integrityHashSha256: check.integrityHashSha256
+        },
+        verificationCode
+      );
+      tx.set(pubVerRef, {
+        ...projection,
+        updatedAt: nowIso
+      });
+    }
+
+    const auditRef = db.collection('auditLogs').doc(`idoc_aud_${docId}`);
+    tx.set(auditRef, {
+      id: auditRef.id,
+      institutionId,
+      action: 'STUDIO_DOCUMENT_ISSUED',
+      severity: 'info',
+      actorUid: actor.uid,
+      actorRole: actor.role,
+      targetEntity: 'issuedDocuments',
+      targetId: docId,
+      verificationCode,
+      integrityHashSha256: check.integrityHashSha256,
+      timestamp: nowIso
+    });
+
+    return {
+      issuedDocumentId: docId,
+      verificationCode,
+      integrityHashSha256: check.integrityHashSha256,
+      issuedAt: nowIso
+    };
+  });
+
+  return { ok: true, ...result };
+});
+
+/**
+ * 10. Emissão transaccional de contrato institucional.
+ * Bloqueia estritamente auto-assinatura automática tanto do aluno como do director.
+ */
+export const issueContractCallable = onCall(async (request) => {
+  const institutionId = String(request.data?.institutionId || '').trim();
+  const templateId = String(request.data?.templateId || '').trim();
+  const studentId = String(request.data?.studentId || '').trim();
+
+  if (!isValidFirestoreId(templateId) || !isValidFirestoreId(studentId)) {
+    throw new HttpsError('invalid-argument', 'Identificador de modelo ou aluno inválido.');
+  }
+
+  const actor = await loadVerifiedPhase5AActor(request, institutionId, 'contratos.create');
+  const nowIso = new Date().toISOString();
+  const contractId = `ctr-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}`;
+  const referenceNumber = String(
+    request.data?.referenceNumber || `CTR-${new Date().getUTCFullYear()}-${crypto.randomInt(1000, 9999)}`
+  ).trim();
+
+  if (!referenceNumber || referenceNumber.length < 3 || referenceNumber.length > 100) {
+    throw new HttpsError('invalid-argument', 'Número de referência do contrato inválido.');
+  }
+
+  const refLockId = sha256Hex(referenceNumber.toUpperCase()).slice(0, 40);
+
+  const result = await db.runTransaction(async (tx) => {
+    const templateRef = db.collection('contractTemplates').doc(templateId);
+    const studentRef = db.collection('students').doc(studentId);
+    const refLockRef = db
+      .collection('institutions')
+      .doc(institutionId)
+      .collection('contractRefs')
+      .doc(refLockId);
+
+    const [templateSnap, studentSnap, refLockSnap] = await Promise.all([
+      tx.get(templateRef),
+      tx.get(studentRef),
+      tx.get(refLockRef)
+    ]);
+
+    if (refLockSnap.exists) {
+      throw new HttpsError(
+        'already-exists',
+        `Já existe um contrato emitido com a referência "${referenceNumber}" nesta instituição.`
+      );
+    }
+
+    const template = templateSnap.exists
+      ? { id: templateSnap.id, ...(templateSnap.data() as Record<string, any>) }
+      : null;
+    const student = studentSnap.exists
+      ? { id: studentSnap.id, ...(studentSnap.data() as Record<string, any>) }
+      : null;
+
+    const check = validateContractIssuancePayload({
+      template,
+      student,
+      institutionId,
+      customVariables: request.data?.customVariables,
+      inputFlags: request.data,
+      referenceNumber,
+      startDate: request.data?.startDate,
+      endDate: request.data?.endDate,
+      nowIso
+    });
+
+    if (!check.ok) {
+      throw new HttpsError(check.error.code, check.error.message);
+    }
+
+    const contractRef = db.collection('contracts').doc(contractId);
+    tx.set(refLockRef, {
+      contractId,
+      institutionId,
+      referenceNumber,
+      createdAt: nowIso
+    });
+    tx.set(contractRef, {
+      id: contractId,
+      ...check.contractData,
+      issuedByUid: actor.uid,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    });
+
+    const auditRef = db.collection('auditLogs').doc(`ctraud_${contractId}`);
+    tx.set(auditRef, {
+      id: auditRef.id,
+      institutionId,
+      action: 'CONTRACT_ISSUED',
+      severity: 'info',
+      actorUid: actor.uid,
+      actorRole: actor.role,
+      targetEntity: 'contracts',
+      targetId: contractId,
+      referenceNumber,
+      integrityHashSha256: check.integrityHashSha256,
+      timestamp: nowIso
+    });
+
+    return {
+      contractId,
+      referenceNumber,
+      integrityHashSha256: check.integrityHashSha256,
+      status: 'ativo'
+    };
+  });
+
+  return { ok: true, ...result };
+});
+
+/**
+ * 11. Assinatura autenticada e auditada de contrato (aluno/encarregado OU director).
+ * Impede assinatura dupla, alteração após estado terminal e acesso entre instituições.
+ */
+export const signContractCallable = onCall(async (request) => {
+  if (!request.auth?.uid) {
+    throw new HttpsError('unauthenticated', 'Sessão autenticada obrigatória para assinar contrato.');
+  }
+
+  const institutionId = String(request.data?.institutionId || '').trim();
+  const contractId = String(request.data?.contractId || '').trim();
+  const party = request.data?.party === 'director' ? 'director' : request.data?.party === 'student' ? 'student' : null;
+  const signatureDataUrl = typeof request.data?.signatureDataUrl === 'string' ? request.data.signatureDataUrl : undefined;
+  const documentNumber = typeof request.data?.documentNumber === 'string' ? request.data.documentNumber.trim() : undefined;
+
+  if (!isValidFirestoreId(contractId) || !party) {
+    throw new HttpsError('invalid-argument', 'Contrato ou parte de assinatura inválida.');
+  }
+
+  const actor = await loadVerifiedPhase5AActor(request, institutionId);
+  const hasDirectorSignPerm = actor.roles.some((r) =>
+    hasServerRolePermission(r, 'contratos.sign_director', actor.explicitPermissions)
+  );
+
+  const nowIso = new Date().toISOString();
+
+  const result = await db.runTransaction(async (tx) => {
+    const contractRef = db.collection('contracts').doc(contractId);
+    const contractSnap = await tx.get(contractRef);
+    const contract = contractSnap.exists
+      ? { id: contractSnap.id, ...(contractSnap.data() as Record<string, any>) }
+      : null;
+
+    const check = validateContractSignatureTransition({
+      contract,
+      party,
+      actorUid: actor.uid,
+      actorInstitutionId: institutionId,
+      actorRole: actor.role,
+      hasDirectorSignPerm,
+      isSuperAdmin: actor.isSuperAdmin,
+      signatureDataUrl,
+      documentNumber
+    });
+
+    if (!check.ok) {
+      throw new HttpsError(check.error.code, check.error.message);
+    }
+
+    const signatureHash = computeIntegrityDigestSha256({
+      contractId,
+      institutionId,
+      party,
+      signerUid: actor.uid,
+      signedAt: nowIso,
+      contractIntegrityHash: contract!.integrityHashSha256 || ''
+    });
+
+    const nextSignatures = {
+      ...(contract!.signatures || {}),
+      [party]: {
+        signed: true,
+        signedAt: nowIso,
+        signedByUid: actor.uid,
+        signedByRole: actor.role,
+        ...(documentNumber ? { documentNumber } : {}),
+        ...(signatureDataUrl ? { signatureDataUrl } : {}),
+        signatureHash
+      }
+    };
+
+    tx.update(contractRef, {
+      signatures: nextSignatures,
+      updatedAt: nowIso
+    });
+
+    const auditRef = db.collection('auditLogs').doc(`ctrsig_${contractId}_${party}`);
+    tx.set(auditRef, {
+      id: auditRef.id,
+      institutionId,
+      action: party === 'director' ? 'CONTRACT_SIGNED_DIRECTOR' : 'CONTRACT_SIGNED_STUDENT',
+      severity: 'info',
+      actorUid: actor.uid,
+      actorRole: actor.role,
+      targetEntity: 'contracts',
+      targetId: contractId,
+      signatureHash,
+      timestamp: nowIso
+    });
+
+    return { contractId, party, signedAt: nowIso, signatureHash };
+  });
+
+  return { ok: true, ...result };
+});
+
+/**
+ * 12. Transição controlada de estado de contrato (encerrar / cancelar).
+ * Estados terminais (cancelado / encerrado) são imutáveis e auditados.
+ */
+export const transitionContractStatusCallable = onCall(async (request) => {
+  const institutionId = String(request.data?.institutionId || '').trim();
+  const contractId = String(request.data?.contractId || '').trim();
+  const nextStatus = String(request.data?.nextStatus || '').trim().toLowerCase();
+  const reason = typeof request.data?.reason === 'string' ? request.data.reason.trim() : '';
+
+  if (!isValidFirestoreId(contractId)) {
+    throw new HttpsError('invalid-argument', 'Identificador do contrato inválido.');
+  }
+
+  const actor = await loadVerifiedPhase5AActor(request, institutionId);
+  const hasEditPerm = actor.isSuperAdmin || actor.roles.some((r) => hasServerRolePermission(r, 'contratos.edit', actor.explicitPermissions));
+  const hasRenewPerm = actor.isSuperAdmin || actor.roles.some((r) => hasServerRolePermission(r, 'contratos.renew', actor.explicitPermissions));
+  const hasCancelPerm = actor.isSuperAdmin || actor.roles.some((r) => hasServerRolePermission(r, 'contratos.cancel', actor.explicitPermissions));
+
+  const nowIso = new Date().toISOString();
+
+  const result = await db.runTransaction(async (tx) => {
+    const contractRef = db.collection('contracts').doc(contractId);
+    const contractSnap = await tx.get(contractRef);
+    if (!contractSnap.exists) {
+      throw new HttpsError('not-found', 'Contrato não encontrado.');
+    }
+    const contract = contractSnap.data() || {};
+    if (!actor.isSuperAdmin && contract.institutionId !== institutionId) {
+      throw new HttpsError('permission-denied', 'Contrato pertence a outra instituição.');
+    }
+
+    const check = validateContractStatusTransition({
+      currentStatus: String(contract.status || 'ativo'),
+      nextStatus,
+      hasEditPerm,
+      hasRenewPerm,
+      hasCancelPerm,
+      reason
+    });
+    if (!check.ok) {
+      throw new HttpsError(check.error.code, check.error.message);
+    }
+
+    // Todas as leituras (tx.get) devem ocorrer ANTES de qualquer escrita (tx.update / tx.set).
+    const verRef =
+      nextStatus === 'cancelado' &&
+      typeof contract.verificationCode === 'string' &&
+      isValidFirestoreId(contract.verificationCode)
+        ? db.collection('publicDocumentVerifications').doc(contract.verificationCode)
+        : null;
+    const verSnap = verRef ? await tx.get(verRef) : null;
+
+    tx.update(contractRef, {
+      status: nextStatus,
+      ...(nextStatus === 'cancelado'
+        ? { cancelledAt: nowIso, cancelledByUid: actor.uid, cancellationReason: reason }
+        : {}),
+      ...(nextStatus === 'encerrado'
+        ? { closedAt: nowIso, closedByUid: actor.uid, ...(reason ? { closeReason: reason } : {}) }
+        : {}),
+      updatedAt: nowIso
+    });
+
+    if (verRef && verSnap && verSnap.exists) {
+      tx.update(verRef, {
+        valid: false,
+        status: 'revoked',
+        revokedAt: nowIso,
+        updatedAt: nowIso
+      });
+    }
+
+    const auditRef = db.collection('auditLogs').doc(`ctrst_${contractId}_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`);
+    tx.set(auditRef, {
+      id: auditRef.id,
+      institutionId,
+      action: `CONTRACT_STATUS_${nextStatus.toUpperCase()}`,
+      severity: nextStatus === 'cancelado' ? 'warning' : 'info',
+      actorUid: actor.uid,
+      actorRole: actor.role,
+      targetEntity: 'contracts',
+      targetId: contractId,
+      previousStatus: String(contract.status || 'ativo'),
+      nextStatus,
+      ...(reason ? { reason } : {}),
+      timestamp: nowIso
+    });
+
+    return { contractId, status: nextStatus, updatedAt: nowIso };
+  });
+
+  return { ok: true, ...result };
+});
+
+/**
+ * 13. Renovação transaccional de contrato preservando o registo anterior
+ * e gerando novo contrato sem assinaturas pré-preenchidas.
+ */
+export const renewContractCallable = onCall(async (request) => {
+  const institutionId = String(request.data?.institutionId || '').trim();
+  const previousContractId = String(request.data?.contractId || '').trim();
+  const newEndDate = String(request.data?.newEndDate || '').trim();
+  const newStartDate = String(request.data?.newStartDate || '').trim();
+
+  if (!isValidFirestoreId(previousContractId)) {
+    throw new HttpsError('invalid-argument', 'Contrato de origem inválido.');
+  }
+
+  const datesCheck = validateContractRenewalDates({ startDate: newStartDate, endDate: newEndDate });
+  if (!datesCheck.ok) {
+    throw new HttpsError(datesCheck.error.code, datesCheck.error.message);
+  }
+
+  const actor = await loadVerifiedPhase5AActor(request, institutionId, 'contratos.renew');
+  const nowIso = new Date().toISOString();
+  const newContractId = `ctr-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}`;
+
+  const result = await db.runTransaction(async (tx) => {
+    const prevRef = db.collection('contracts').doc(previousContractId);
+    const prevSnap = await tx.get(prevRef);
+    if (!prevSnap.exists) {
+      throw new HttpsError('not-found', 'Contrato original não encontrado.');
+    }
+    const prev = prevSnap.data() || {};
+    if (!actor.isSuperAdmin && prev.institutionId !== institutionId) {
+      throw new HttpsError('permission-denied', 'Contrato original pertence a outra instituição.');
+    }
+
+    const statusCheck = validateContractStatusTransition({
+      currentStatus: String(prev.status || 'ativo'),
+      nextStatus: 'renovado',
+      hasEditPerm: true,
+      hasRenewPerm: true,
+      hasCancelPerm: false
+    });
+    if (!statusCheck.ok) {
+      throw new HttpsError(statusCheck.error.code, statusCheck.error.message);
+    }
+
+    const newReferenceNumber = `${String(prev.referenceNumber || previousContractId)}-R${Date.now().toString(36).slice(-4).toUpperCase()}`;
+    const newBasePayload = {
+      institutionId,
+      templateId: String(prev.templateId || ''),
+      templateVersion: String(prev.templateVersion || '1.0'),
+      templateTitle: String(prev.templateTitle || 'Contrato Renovado'),
+      studentId: String(prev.studentId || ''),
+      ...(prev.studentUserId ? { studentUserId: String(prev.studentUserId) } : {}),
+      ...(prev.guardianUserId ? { guardianUserId: String(prev.guardianUserId) } : {}),
+      referenceNumber: newReferenceNumber,
+      resolvedVariables: prev.resolvedVariables || {},
+      contentSnapshot: String(prev.contentSnapshot || ''),
+      startDate: newStartDate || nowIso.slice(0, 10),
+      endDate: newEndDate || '',
+      status: 'ativo',
+      renewedFromContractId: previousContractId,
+      signatures: {
+        student: { signed: false },
+        director: { signed: false }
+      },
+      issuedAt: nowIso
+    };
+    const integrityHashSha256 = computeIntegrityDigestSha256(newBasePayload);
+
+    tx.update(prevRef, {
+      status: 'renovado',
+      renewedToContractId: newContractId,
+      renewedAt: nowIso,
+      renewedByUid: actor.uid,
+      updatedAt: nowIso
+    });
+
+    tx.set(db.collection('contracts').doc(newContractId), {
+      id: newContractId,
+      ...newBasePayload,
+      integrityHashSha256,
+      issuedByUid: actor.uid,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    });
+
+    const auditRef = db.collection('auditLogs').doc(`ctrren_${newContractId}`);
+    tx.set(auditRef, {
+      id: auditRef.id,
+      institutionId,
+      action: 'CONTRACT_RENEWED',
+      severity: 'info',
+      actorUid: actor.uid,
+      actorRole: actor.role,
+      targetEntity: 'contracts',
+      targetId: newContractId,
+      previousContractId,
+      integrityHashSha256,
+      timestamp: nowIso
+    });
+
+    return {
+      previousContractId,
+      newContractId,
+      newReferenceNumber,
+      integrityHashSha256
+    };
+  });
+
+  return { ok: true, ...result };
+});
+
+/**
+ * 14. Verificação pública SIVEC / Document Studio estritamente SEM PII.
+ * Compatível com publicDocumentVerifications, sivecCertificates e certificates legados.
+ */
+export const verifyPublicDocumentCallable = onCall(async (request) => {
+  const code = String(request.data?.code || request.data?.sivecCode || '').trim();
+  const channel = String(request.data?.channel || 'web_qr').trim().slice(0, 40);
+
+  if (!isValidFirestoreId(code)) {
+    throw new HttpsError('invalid-argument', 'Código de verificação inválido.');
+  }
+
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  // Rate limiting composto em janela deslizante (60 consultas / 15 min por IP confiável ou UID)
+  const trustedIp = extractTrustedClientIp(request.rawRequest);
+  const verifyRateBuckets = buildCompositeRateLimitKeys({
+    prefix: 'ver',
+    actorUid: request.auth?.uid,
+    trustedIp,
+    ipMax: 60,
+    windowMs: 15 * 60 * 1000
+  });
+  const verifyRateRefs = verifyRateBuckets.map((b) => db.collection('_rateLimits').doc(b.docId));
+
+  await db.runTransaction(async (tx) => {
+    const rateSnaps = await Promise.all(verifyRateRefs.map((ref) => tx.get(ref)));
+    const rateUpdates: Array<{ ref: FirebaseFirestore.DocumentReference; timestamps: number[] }> = [];
+    for (let i = 0; i < verifyRateBuckets.length; i++) {
+      const bucket = verifyRateBuckets[i];
+      const rateSnap = rateSnaps[i];
+      const existingTimestamps = rateSnap.exists && Array.isArray(rateSnap.data()?.timestamps)
+        ? (rateSnap.data()!.timestamps as number[])
+        : [];
+      const rateCheck = evaluateRateLimitWindow(existingTimestamps, nowMs, bucket.windowMs, bucket.maxAttempts);
+      if (!rateCheck.allowed) {
+        throw new HttpsError(
+          'resource-exhausted',
+          'Demasiadas tentativas de verificação em pouco tempo. Aguarde alguns minutos.'
+        );
+      }
+      rateUpdates.push({ ref: verifyRateRefs[i], timestamps: rateCheck.nextTimestamps });
+    }
+    for (const ru of rateUpdates) {
+      tx.set(ru.ref, { timestamps: ru.timestamps, updatedAt: nowIso }, { merge: true });
+    }
+  });
+
+  const pubSnap = await db.collection('publicDocumentVerifications').doc(code).get();
+  let rawRecord: Record<string, any> | null = pubSnap.exists ? (pubSnap.data() as Record<string, any>) : null;
+
+  if (!rawRecord) {
+    const sivecSnap = await db.collection('sivecCertificates').doc(code).get();
+    if (sivecSnap.exists) {
+      rawRecord = sivecSnap.data() as Record<string, any>;
+    }
+  }
+
+  if (!rawRecord) {
+    const legacyCertSnap = await db.collection('certificates').doc(code).get();
+    if (legacyCertSnap.exists) {
+      rawRecord = legacyCertSnap.data() as Record<string, any>;
+    }
+  }
+
+  const projection = buildPublicVerificationProjection(rawRecord, code);
+
+  // Evita amplificação de escritas para códigos inexistentes (not_found).
+  if (rawRecord && projection.status !== 'not_found') {
+    const verId = `ver-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
+    await db.collection('sivecVerifications').doc(verId).set({
+      sivecCode: code,
+      ...(typeof rawRecord.institutionId === 'string'
+        ? { institutionId: rawRecord.institutionId.slice(0, 128) }
+        : {}),
+      result: projection.status,
+      channel,
+      verifiedAt: nowIso
+    });
+  }
+
+  // Não expõe `source` nem nomes internos de colecções Firestore.
+  return projection;
+});
+
+/**
+ * 15. Inventário e pré-visualização ESTRITAMENTE READ-ONLY de projecções públicas sem PII
+ * para certificados antigos. NUNCA escreve, migra, apaga ou revoga tokens nesta fase.
+ */
+export const prepareLegacySivecPublicProjectionsCallable = onCall(async (request) => {
+  const institutionId = String(request.data?.institutionId || '').trim();
+  if (!isValidFirestoreId(institutionId)) {
+    throw new HttpsError('invalid-argument', 'Identificador institucional inválido.');
+  }
+  const actor = await loadVerifiedPhase5AActor(request, institutionId);
+  const canInspect = actor.isSuperAdmin || actor.roles.includes('ADMIN_INSTITUICAO') || actor.roles.includes('DIRETOR');
+  if (!canInspect) {
+    throw new HttpsError(
+      'permission-denied',
+      'Apenas SUPER_ADMIN, ADMIN_INSTITUICAO ou DIRETOR podem consultar o inventário SIVEC.'
+    );
+  }
+
+  const limitCountRaw = Number(request.data?.limit);
+  const limitCount = Number.isFinite(limitCountRaw) && limitCountRaw > 0 ? Math.min(Math.floor(limitCountRaw), 100) : 25;
+  const nowIso = new Date().toISOString();
+
+  const [certsSnap, sivecSnap] = await Promise.all([
+    db.collection('certificates').where('institutionId', '==', institutionId).limit(limitCount).get(),
+    db.collection('sivecCertificates').where('institutionId', '==', institutionId).limit(limitCount).get()
+  ]);
+
+  const seenCodes = new Set<string>();
+  const preview: Array<Record<string, any>> = [];
+  let alreadyProjected = 0;
+  let missingProjection = 0;
+
+  for (const docSnap of [...sivecSnap.docs, ...certsSnap.docs]) {
+    const data = docSnap.data() || {};
+    const code = String(data.verificationCode || data.sivecCode || data.code || docSnap.id).trim();
+    if (!isValidFirestoreId(code) || seenCodes.has(code)) continue;
+    seenCodes.add(code);
+
+    const existingPub = await db.collection('publicDocumentVerifications').doc(code).get();
+    if (existingPub.exists) {
+      alreadyProjected += 1;
+      continue;
+    }
+    missingProjection += 1;
+    preview.push(buildLegacyPublicVerificationDoc(data, code, nowIso));
+  }
+
+  return {
+    ok: true,
+    readOnly: true,
+    writesPerformed: 0,
+    institutionId,
+    inspectedCertificates: seenCodes.size,
+    alreadyProjected,
+    missingProjection,
+    previewSample: preview.slice(0, 20),
+    note: 'Modo estritamente read-only. Nenhuma projecção foi gravada, nenhum token foi revogado e nenhuma migração foi executada.'
+  };
+});
+
+/**
+ * 16. Emissão de URL temporário assinado para download autorizado de PDFs de certificados no Storage.
+ * - Exige sessão autenticada, utilizador activo e pertença à instituição (staff ou titular).
+ * - Não revoga tokens antigos nem altera ou elimina ficheiros PDF.
+ */
+export const getAuthorizedCertificateDownloadUrlCallable = onCall(async (request) => {
+  if (!request.auth?.uid) {
+    throw new HttpsError('unauthenticated', 'Sessão autenticada obrigatória para descarregar o certificado.');
+  }
+
+  const institutionId = String(request.data?.institutionId || '').trim();
+  const certId = String(request.data?.certId || '').trim();
+  const fileName = String(request.data?.fileName || '').trim();
+
+  if (!isValidFirestoreId(institutionId) || !isValidFirestoreId(certId)) {
+    throw new HttpsError('invalid-argument', 'Identificador de instituição ou certificado inválido.');
+  }
+  if (!fileName || fileName.length > 180 || fileName.includes('..') || fileName.includes('/') || fileName.includes('\\')) {
+    throw new HttpsError('invalid-argument', 'Nome de ficheiro PDF inválido.');
+  }
+  if (!/\.pdf$/i.test(fileName)) {
+    throw new HttpsError('invalid-argument', 'Apenas ficheiros PDF são permitidos neste endpoint.');
+  }
+
+  const actor = await loadVerifiedPhase5AActor(request, institutionId);
+  const staffRoles = new Set(['SUPER_ADMIN', 'ADMIN_INSTITUICAO', 'DIRETOR', 'COORDENADOR', 'CEO', 'SECRETARIA', 'FINANCEIRO', 'PROFESSOR', 'FORMADOR', 'DOCENTE', 'PORTEIRO']);
+  const isStaffActor = actor.isSuperAdmin || actor.roles.some((r) => staffRoles.has(r));
+
+  let certSnap = await db.collection('certificates').doc(certId).get();
+  if (!certSnap.exists) {
+    certSnap = await db.collection('sivecCertificates').doc(certId).get();
+  }
+  if (!certSnap.exists) {
+    throw new HttpsError('not-found', 'Certificado não encontrado.');
+  }
+  const cert = certSnap.data() || {};
+  if (!actor.isSuperAdmin && cert.institutionId !== institutionId) {
+    throw new HttpsError('permission-denied', 'Certificado pertence a outra instituição.');
+  }
+  const isOwner =
+    cert.studentUserId === actor.uid ||
+    cert.guardianUserId === actor.uid;
+  if (!isStaffActor && !isOwner) {
+    throw new HttpsError('permission-denied', 'Sem permissão para aceder ao PDF deste certificado.');
+  }
+
+  const storagePath = `institutions/${institutionId}/certificates/${certId}/${fileName}`;
+  const fileRef = adminStorage.bucket().file(storagePath);
+  const [exists] = await fileRef.exists();
+  if (!exists) {
+    throw new HttpsError('not-found', 'Ficheiro PDF do certificado não localizado no Storage.');
+  }
+
+  const expiresAtMs = Date.now() + 5 * 60 * 1000;
+  const [signedUrl] = await fileRef.getSignedUrl({
+    action: 'read',
+    expires: expiresAtMs
+  });
+
+  return {
+    ok: true,
+    signedUrl,
+    expiresAt: new Date(expiresAtMs).toISOString(),
+    ttlSeconds: 300
+  };
+});

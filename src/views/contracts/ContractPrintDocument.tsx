@@ -2,6 +2,7 @@ import React from 'react';
 import { GeneratedContract, Institution } from '../../types';
 import { ShieldCheck, CheckCircle2, QrCode } from 'lucide-react';
 import { RealQRCode } from '../../components/common/RealQRCode';
+import { InstitutionLogoBadge } from '../../components/common/InstitutionLogoBadge';
 
 interface ContractPrintDocumentProps {
   contract: GeneratedContract;
@@ -103,6 +104,7 @@ export const ContractPrintDocument: React.FC<ContractPrintDocumentProps> = ({
       >
         {/* Cabeçalho Nacional Moçambicano */}
         <div className="text-center border-b-2 border-slate-900 pb-5 mb-8">
+          <InstitutionLogoBadge institution={institution} size="lg" rounded="xl" className="mx-auto mb-3 print:shadow-none" />
           <div className="text-[11px] font-sans font-black tracking-widest text-slate-700 uppercase">
             REPÚBLICA DE MOÇAMBIQUE
           </div>

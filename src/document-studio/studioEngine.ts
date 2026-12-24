@@ -1,25 +1,37 @@
 /**
  * Document Studio Engine
- * 
- * Provides template interpolation, cryptographic stamp generation,
- * student variable replacement, and compliance formatting.
+ *
+ * Canonical Portuguese template interpolation, real SHA-256 integrity hashing
+ * (Web Crypto API), and zero-fabrication variable binding.
  */
 
-import { StudioTemplate, StudioElement } from '../types/studio';
+import { StudioTemplate } from '../types/studio';
 import { DEFAULT_STUDIO_TEMPLATES } from '../data/defaultStudioTemplates';
+import { normalizeLegacyVariables } from '../utils/documentVariables';
 
 export interface DocumentInterpolationContext {
-  studentName: string;
-  studentCode: string;
-  courseName: string;
-  completionDate: string;
+  studentName?: string;
+  studentCode?: string;
+  courseName?: string;
+  completionDate?: string;
   finalGrade?: string;
-  durationHours?: number;
-  institutionName: string;
+  durationHours?: number | string;
+  institutionName?: string;
   institutionNuit?: string;
-  directorName: string;
-  branchName: string;
+  directorName?: string;
+  branchName?: string;
   documentHash?: string;
+}
+
+export async function computeDocumentSha256(payload: string): Promise<string> {
+  if (typeof globalThis !== 'undefined' && globalThis.crypto?.subtle) {
+    const encoder = new TextEncoder();
+    const data = encoder.encode(payload);
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', data);
+    const bytes = Array.from(new Uint8Array(digest));
+    return bytes.map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  throw new Error('Web Crypto SHA-256 indisponível neste ambiente. A selagem oficial requer servidor seguro.');
 }
 
 export class DocumentStudioEngine {
@@ -34,34 +46,58 @@ export class DocumentStudioEngine {
     return DocumentStudioEngine.instance;
   }
 
-  public getTemplates(): StudioTemplate[] {
-    return DEFAULT_STUDIO_TEMPLATES;
+  public getSystemTemplates(): StudioTemplate[] {
+    return DEFAULT_STUDIO_TEMPLATES.filter(t => t.isSystemDefault || t.institutionId === null);
+  }
+
+  public getTemplatesForInstitution(institutionId: string | null | undefined, allTemplates: StudioTemplate[]): StudioTemplate[] {
+    if (!institutionId) return [];
+    return allTemplates.filter(tpl => tpl.institutionId === null || tpl.isSystemDefault || tpl.institutionId === institutionId);
   }
 
   public interpolateVariables(text: string, ctx: DocumentInterpolationContext): string {
     if (!text) return '';
-    return text
-      .replace(/\{\{\s*student_name\s*\}\}/gi, ctx.studentName)
-      .replace(/\{\{\s*student_code\s*\}\}/gi, ctx.studentCode)
-      .replace(/\{\{\s*course_name\s*\}\}/gi, ctx.courseName)
-      .replace(/\{\{\s*completion_date\s*\}\}/gi, ctx.completionDate)
-      .replace(/\{\{\s*final_grade\s*\}\}/gi, ctx.finalGrade || '16 / 20')
-      .replace(/\{\{\s*duration_hours\s*\}\}/gi, String(ctx.durationHours || 120))
-      .replace(/\{\{\s*institution_name\s*\}\}/gi, ctx.institutionName)
-      .replace(/\{\{\s*institution_nuit\s*\}\}/gi, ctx.institutionNuit || '400123987')
-      .replace(/\{\{\s*director_name\s*\}\}/gi, ctx.directorName)
-      .replace(/\{\{\s*branch_name\s*\}\}/gi, ctx.branchName)
-      .replace(/\{\{\s*document_hash\s*\}\}/gi, ctx.documentHash || 'MZ-SIGAR-CERT-9021');
+    const normalized = normalizeLegacyVariables(text);
+    const replacements: Array<[RegExp, string | undefined]> = [
+      [/\{\{\s*nome_aluno\s*\}\}/gi, ctx.studentName],
+      [/\{\{\s*numero_aluno\s*\}\}/gi, ctx.studentCode],
+      [/\{\{\s*curso\s*\}\}/gi, ctx.courseName],
+      [/\{\{\s*data_fim\s*\}\}/gi, ctx.completionDate],
+      [/\{\{\s*nota_final\s*\}\}/gi, ctx.finalGrade],
+      [/\{\{\s*carga_horaria\s*\}\}/gi, ctx.durationHours !== undefined ? String(ctx.durationHours) : undefined],
+      [/\{\{\s*instituicao\s*\}\}/gi, ctx.institutionName],
+      [/\{\{\s*nuit\s*\}\}/gi, ctx.institutionNuit],
+      [/\{\{\s*diretor\s*\}\}/gi, ctx.directorName],
+      [/\{\{\s*nome_diretor\s*\}\}/gi, ctx.directorName],
+      [/\{\{\s*filial\s*\}\}/gi, ctx.branchName],
+      [/\{\{\s*codigo_sivec\s*\}\}/gi, ctx.documentHash]
+    ];
+
+    return replacements.reduce((acc, [pattern, value]) => {
+      if (value === undefined || value === null || String(value).trim() === '') {
+        return acc;
+      }
+      return acc.replace(pattern, String(value));
+    }, normalized);
   }
 
-  public generateCertificateHash(studentCode: string, courseCode: string, date: string): string {
-    const raw = `${studentCode}|${courseCode}|${date}|MOZ_SIGAR_SECURE`;
-    let hash = 0;
-    for (let i = 0; i < raw.length; i++) {
-      hash = ((hash << 5) - hash) + raw.charCodeAt(i);
-      hash |= 0;
-    }
-    return 'CERT-MZ-' + Math.abs(hash).toString(36).toUpperCase().padStart(8, '0');
+  public async generateIntegrityHash(params: {
+    institutionId: string;
+    studentId: string;
+    templateId: string;
+    templateVersion: string;
+    issuedAt: string;
+    payloadDigestInput: string;
+  }): Promise<string> {
+    const raw = [
+      params.institutionId,
+      params.studentId,
+      params.templateId,
+      params.templateVersion,
+      params.issuedAt,
+      params.payloadDigestInput
+    ].join('|');
+    return computeDocumentSha256(raw);
   }
 }
 

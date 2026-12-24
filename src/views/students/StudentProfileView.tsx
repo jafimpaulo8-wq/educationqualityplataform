@@ -49,6 +49,7 @@ import {
   KeyRound
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useToast } from '../../context/ToastContext';
 import { 
   StudentTermination, 
   TerminationReason, 
@@ -58,8 +59,16 @@ import {
   StudentReceiptRecord,
   StudentStatus,
   ALL_STUDENT_STATUSES,
-  getStudentStatusBadgeStyle
+  getStudentStatusBadgeStyle,
+  EnrollmentStatus,
+  ALL_ENROLLMENT_STATUSES,
+  getEnrollmentStatusBadgeStyle,
+  StudentEnrollment
 } from '../../types';
+import {
+  buildStudentEnrollmentTimeline,
+  deriveAcademicYearFromDate
+} from '../../utils/studentEnrollmentUtils';
 import { hasPermission } from '../../types/rbac';
 import { StudentInvitationModal } from '../../components/students/StudentInvitationModal';
 import { StudentOccurrencesTab } from './components/StudentOccurrencesTab';
@@ -68,10 +77,13 @@ import { CarnetA4PrintModal } from '../finance/CarnetA4PrintModal';
 export const StudentProfileView: React.FC = () => {
   const { 
     selectedStudent, 
+    studentEnrollments,
     navigate, 
     terminateStudent, 
     reactivateStudent,
     changeStudentStatus,
+    createStudentEnrollment,
+    updateStudentEnrollmentStatus,
     activeRole,
     generateContractForStudent, 
     contractTemplates,
@@ -84,9 +96,11 @@ export const StudentProfileView: React.FC = () => {
     lessons,
     contasReceber,
     courses,
+    classes,
     financialSettings,
     studentOccurrences
   } = useApp();
+  const { success: toastSuccess, error: toastError } = useToast();
 
   const [showInvitationModal, setShowInvitationModal] = useState(false);
   const [showCarnetModal, setShowCarnetModal] = useState(false);
@@ -160,6 +174,29 @@ export const StudentProfileView: React.FC = () => {
 
   // Recibo selecionado para visualização/impressão
   const [selectedReceipt, setSelectedReceipt] = useState<StudentReceiptRecord | null>(null);
+
+  // Gestão de Matrículas por Ano Letivo / Período (Cadastro Permanente)
+  const [inspectionYears, setInspectionYears] = useState<string[]>(['2026', '2027', '2028']);
+  const [customInspectionYear, setCustomInspectionYear] = useState<string>('');
+  const [showNewEnrollmentModal, setShowNewEnrollmentModal] = useState(false);
+  const [newEnrYear, setNewEnrYear] = useState<string>(String(new Date().getFullYear() + 1));
+  const [newEnrPeriod, setNewEnrPeriod] = useState<string>('Anual');
+  const [newEnrCourseId, setNewEnrCourseId] = useState<string>('');
+  const [newEnrClassLevel, setNewEnrClassLevel] = useState<string>('');
+  const [newEnrClassGroupId, setNewEnrClassGroupId] = useState<string>('');
+  const [newEnrRoom, setNewEnrRoom] = useState<string>('');
+  const [newEnrRegime, setNewEnrRegime] = useState<string>('Pós-Laboral');
+  const [newEnrDate, setNewEnrDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [newEnrStatus, setNewEnrStatus] = useState<EnrollmentStatus>('Ativa');
+  const [newEnrNotes, setNewEnrNotes] = useState<string>('');
+  const [newEnrError, setNewEnrError] = useState<string>('');
+  const [newEnrSubmitting, setNewEnrSubmitting] = useState(false);
+
+  const [inspectingEnrollment, setInspectingEnrollment] = useState<StudentEnrollment | null>(null);
+  const [statusTargetEnrollment, setStatusTargetEnrollment] = useState<StudentEnrollment | null>(null);
+  const [targetEnrStatus, setTargetEnrStatus] = useState<EnrollmentStatus>('Ativa');
+  const [targetEnrReason, setTargetEnrReason] = useState<string>('');
+  const [statusEnrSubmitting, setStatusEnrSubmitting] = useState(false);
 
   if (!selectedStudent) {
     return (
@@ -907,55 +944,259 @@ export const StudentProfileView: React.FC = () => {
         </div>
       )}
 
-      {/* 2. MATRÍCULAS */}
-      {activeTab === 'matriculas' && (
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-4 shadow-xl">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <FileCheck className="w-5 h-5 text-sky-400" />
-              Histórico &amp; Registro de Matrículas
-            </h3>
-            <button
-              onClick={() => window.print()}
-              className="text-xs font-bold text-sky-400 hover:underline cursor-pointer flex items-center gap-1"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Emitir Declaração de Matrícula</span>
-            </button>
-          </div>
+      {/* 2. MATRÍCULAS (HISTÓRICO POR ANO LETIVO / PERÍODO) */}
+      {activeTab === 'matriculas' && (() => {
+        const timelineEntries = buildStudentEnrollmentTimeline({
+          student: selectedStudent,
+          allEnrollments: studentEnrollments,
+          inspectionYears
+        });
 
-          <div className="p-5 rounded-2xl bg-slate-950 border border-slate-800 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-850 pb-3">
+        const openNewEnrollmentModalForYear = (yearValue?: string) => {
+          const suggestedYear =
+            yearValue ||
+            String(
+              Math.max(
+                Number(deriveAcademicYearFromDate(selectedStudent.enrollmentDate)) + 1,
+                new Date().getFullYear()
+              )
+            );
+          setNewEnrYear(suggestedYear);
+          setNewEnrPeriod('Anual');
+          setNewEnrCourseId(selectedStudent.courseId || courses[0]?.id || '');
+          setNewEnrClassLevel('');
+          setNewEnrClassGroupId(selectedStudent.classGroupId || classes[0]?.id || '');
+          const matchedClass = classes.find(c => c.id === selectedStudent.classGroupId);
+          setNewEnrRoom(matchedClass?.room || '');
+          setNewEnrRegime(selectedStudent.regime || 'Pós-Laboral');
+          setNewEnrDate(new Date().toISOString().split('T')[0]);
+          setNewEnrStatus('Ativa');
+          setNewEnrNotes('');
+          setNewEnrError('');
+          setShowNewEnrollmentModal(true);
+        };
+
+        return (
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-6 space-y-5 shadow-xl">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
               <div>
-                <span className="text-xs font-mono font-bold text-sky-400">{selectedStudent.code}</span>
-                <h4 className="text-sm font-bold text-white mt-0.5">Matrícula Anual 2026 - Regular</h4>
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <FileCheck className="w-5 h-5 text-sky-400" />
+                  Histórico &amp; Registro de Matrículas ({selectedStudent.code})
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Cadastro pessoal permanente preservado. Cada ano letivo ou período possui uma matrícula independente.
+                </p>
               </div>
-              <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                Matrícula Efetiva &amp; Regularizada
-              </span>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {canChangeStatus && (
+                  <button
+                    type="button"
+                    onClick={() => openNewEnrollmentModalForYear()}
+                    className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-md shadow-sky-900/30"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Nova Matrícula / Renovação</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-bold cursor-pointer flex items-center gap-1.5 border border-slate-700"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Emitir Declaração</span>
+                </button>
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
-              <div>
-                <span className="text-slate-400 block">Data de Ingresso:</span>
-                <strong className="text-white">{selectedStudent.enrollmentDate}</strong>
+            {/* Barra de Anos Inspecionados (mostra explicitamente "Sem matrícula" nos anos sem vínculo) */}
+            <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-slate-400 font-semibold">Anos no Comparativo:</span>
+                {inspectionYears.map(yr => (
+                  <span
+                    key={yr}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-mono text-[11px]"
+                  >
+                    <span>{yr}</span>
+                    {inspectionYears.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setInspectionYears(prev => prev.filter(y => y !== yr))}
+                        className="text-slate-500 hover:text-rose-400 cursor-pointer"
+                        title={`Remover ano ${yr} do comparativo`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </span>
+                ))}
               </div>
-              <div>
-                <span className="text-slate-400 block">Regime:</span>
-                <strong className="text-white">{selectedStudent.regime}</strong>
-              </div>
-              <div>
-                <span className="text-slate-400 block">Instituição:</span>
-                <strong className="text-white">{activeInstitution.name}</strong>
-              </div>
-              <div>
-                <span className="text-slate-400 block">Polo / Campus:</span>
-                <strong className="text-white">Campus Principal</strong>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  placeholder="Ex: 2029"
+                  value={customInspectionYear}
+                  onChange={(e) => setCustomInspectionYear(e.target.value)}
+                  className="w-24 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white font-mono focus:outline-none focus:border-sky-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const clean = customInspectionYear.trim();
+                    if (!clean) return;
+                    if (!inspectionYears.includes(clean)) {
+                      setInspectionYears(prev => [...prev, clean].sort());
+                    }
+                    setCustomInspectionYear('');
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold border border-slate-700 cursor-pointer"
+                >
+                  Verificar Ano
+                </button>
               </div>
             </div>
+
+            {/* Lista Cronológica de Matrículas */}
+            <div className="space-y-3">
+              {timelineEntries.map((entry) => {
+                const enr = entry.enrollment;
+                if (!entry.hasEnrollment || !enr) {
+                  return (
+                    <div
+                      key={entry.key}
+                      className="p-4 rounded-2xl bg-slate-950/60 border border-dashed border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-xs font-mono font-bold text-slate-400">
+                          {entry.academicYear}
+                        </span>
+                        <div>
+                          <h4 className="text-sm font-bold text-slate-300">{entry.label}</h4>
+                          <p className="text-[11px] text-slate-500">
+                            Nenhuma matrícula registada para este período. Cadastro permanente mantém-se disponível.
+                          </p>
+                        </div>
+                      </div>
+                      {canChangeStatus && (
+                        <button
+                          type="button"
+                          onClick={() => openNewEnrollmentModalForYear(entry.academicYear)}
+                          className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-sky-600/20 text-sky-400 border border-sky-500/30 text-xs font-bold cursor-pointer transition-colors shrink-0"
+                        >
+                          + Matricular em {entry.academicYear}
+                        </button>
+                      )}
+                    </div>
+                  );
+                }
+
+                const badge = getEnrollmentStatusBadgeStyle(enr.status);
+                return (
+                  <div
+                    key={entry.key}
+                    className="p-5 rounded-2xl bg-slate-950 border border-slate-800 space-y-4"
+                  >
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-850 pb-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                            {enr.academicYear} • {enr.period || 'Anual'}
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                              enr.isRenewal
+                                ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30'
+                                : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                            }`}
+                          >
+                            {enr.isRenewal ? 'Matrícula Renovada' : 'Matrícula Inicial'}
+                          </span>
+                          {enr.legacyDerived && (
+                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                              Compatibilidade Legado
+                            </span>
+                          )}
+                        </div>
+                        <h4 className="text-sm sm:text-base font-bold text-white">
+                          {entry.label}
+                        </h4>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${badge.bg} ${badge.text} ${badge.border}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${badge.dotColor}`} />
+                          <span>{enr.status}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setInspectingEnrollment(enr)}
+                          className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-sky-400" />
+                          <span>Detalhes</span>
+                        </button>
+                        {canChangeStatus && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStatusTargetEnrollment(enr);
+                              setTargetEnrStatus(enr.status);
+                              setTargetEnrReason('');
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-amber-600/20 text-amber-300 border border-amber-500/30 text-xs font-semibold cursor-pointer"
+                          >
+                            Alterar Estado
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
+                      <div>
+                        <span className="text-slate-400 block">Curso:</span>
+                        <strong className="text-white">{enr.courseName || selectedStudent.courseName}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Classe / Ano:</span>
+                        <strong className="text-white">{enr.classLevel || '—'}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Turma / Sala:</span>
+                        <strong className="text-white">
+                          {enr.classGroupName || '—'}{enr.room ? ` • ${enr.room}` : ''}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Regime:</span>
+                        <strong className="text-white">{enr.regime || selectedStudent.regime}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Data da Matrícula:</span>
+                        <strong className="text-white font-mono">{enr.enrollmentDate}</strong>
+                      </div>
+                    </div>
+
+                    {(enr.notes || enr.statusReason) && (
+                      <div className="p-2.5 rounded-xl bg-slate-900/70 border border-slate-800/80 text-[11px] text-slate-300 space-y-0.5">
+                        {enr.notes && <p><strong>Obs.:</strong> {enr.notes}</p>}
+                        {enr.statusReason && (
+                          <p className="text-amber-300">
+                            <strong>Nota de Estado ({enr.status}):</strong> {enr.statusReason}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* 3. CURSOS */}
       {activeTab === 'cursos' && (
@@ -2204,6 +2445,429 @@ export const StudentProfileView: React.FC = () => {
         receivables={contasReceber}
         courses={courses}
       />
+
+      {/* =====================================================================
+          MODAL: NOVA MATRÍCULA / RENOVAÇÃO (REUTILIZA CADASTRO PERMANENTE)
+          ===================================================================== */}
+      {showNewEnrollmentModal && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 max-w-lg w-full space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <FileCheck className="w-5 h-5 text-sky-400" />
+                  Nova Matrícula no Cadastro Permanente
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  {selectedStudent.fullName} ({selectedStudent.code}) • Sem duplicação da ficha pessoal
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNewEnrollmentModal(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {newEnrError && (
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
+                {newEnrError}
+              </div>
+            )}
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (newEnrSubmitting) return;
+                if (!newEnrYear.trim()) {
+                  setNewEnrError('Informe o ano letivo.');
+                  return;
+                }
+                setNewEnrSubmitting(true);
+                setNewEnrError('');
+                try {
+                  const chosenCourse = courses.find(c => c.id === newEnrCourseId);
+                  const chosenClass = classes.find(cl => cl.id === newEnrClassGroupId);
+                  const created = await createStudentEnrollment({
+                    studentId: selectedStudent.id,
+                    academicYear: newEnrYear.trim(),
+                    period: newEnrPeriod.trim() || 'Anual',
+                    courseId: chosenCourse?.id || newEnrCourseId || undefined,
+                    courseName: chosenCourse?.name || selectedStudent.courseName,
+                    classLevel: newEnrClassLevel.trim() || undefined,
+                    room: newEnrRoom.trim() || chosenClass?.room || undefined,
+                    classGroupId: chosenClass?.id || newEnrClassGroupId || undefined,
+                    classGroupName: chosenClass?.name || undefined,
+                    regime: newEnrRegime,
+                    enrollmentDate: newEnrDate,
+                    status: newEnrStatus,
+                    notes: newEnrNotes.trim() || undefined,
+                    actorName: activeInstitution.representativeName
+                  });
+                  if (!inspectionYears.includes(created.academicYear)) {
+                    setInspectionYears(prev => [...prev, created.academicYear].sort());
+                  }
+                  toastSuccess(
+                    'Matrícula Registada',
+                    `Matrícula ${created.academicYear} criada no cadastro ${selectedStudent.code}.`
+                  );
+                  setShowNewEnrollmentModal(false);
+                } catch (err: any) {
+                  const msg = err instanceof Error ? err.message : 'Não foi possível criar a matrícula.';
+                  setNewEnrError(msg);
+                  toastError('Matrícula não Permitida', msg);
+                } finally {
+                  setNewEnrSubmitting(false);
+                }
+              }}
+              className="space-y-3"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Ano Letivo *</label>
+                  <input
+                    type="text"
+                    required
+                    value={newEnrYear}
+                    onChange={(e) => setNewEnrYear(e.target.value)}
+                    placeholder="Ex: 2027"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono font-bold focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Período *</label>
+                  <select
+                    value={newEnrPeriod}
+                    onChange={(e) => setNewEnrPeriod(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-sky-500"
+                  >
+                    <option value="Anual">Anual / Regular</option>
+                    <option value="1.º Semestre">1.º Semestre</option>
+                    <option value="2.º Semestre">2.º Semestre</option>
+                    <option value="1.º Trimestre">1.º Trimestre</option>
+                    <option value="2.º Trimestre">2.º Trimestre</option>
+                    <option value="3.º Trimestre">3.º Trimestre</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Curso *</label>
+                  <select
+                    value={newEnrCourseId}
+                    onChange={(e) => setNewEnrCourseId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-sky-500"
+                  >
+                    {courses.map(c => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Classe / Ano (Opcional)</label>
+                  <input
+                    type="text"
+                    value={newEnrClassLevel}
+                    onChange={(e) => setNewEnrClassLevel(e.target.value)}
+                    placeholder="Ex: 2.ª Classe"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Turma</label>
+                  <select
+                    value={newEnrClassGroupId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setNewEnrClassGroupId(nextId);
+                      const cl = classes.find(c => c.id === nextId);
+                      if (cl?.room) setNewEnrRoom(cl.room);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-sky-500"
+                  >
+                    <option value="">Sem turma específica</option>
+                    {classes.map(cl => (
+                      <option key={cl.id} value={cl.id}>{cl.name} ({cl.shift})</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Sala (Opcional)</label>
+                  <input
+                    type="text"
+                    value={newEnrRoom}
+                    onChange={(e) => setNewEnrRoom(e.target.value)}
+                    placeholder="Ex: Sala 02"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Regime</label>
+                  <select
+                    value={newEnrRegime}
+                    onChange={(e) => setNewEnrRegime(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-sky-500"
+                  >
+                    <option value="Laboral">Laboral</option>
+                    <option value="Pós-Laboral">Pós-Laboral</option>
+                    <option value="Híbrido">Híbrido</option>
+                    <option value="Online EAD">Online EAD</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Data *</label>
+                  <input
+                    type="date"
+                    required
+                    value={newEnrDate}
+                    onChange={(e) => setNewEnrDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Estado Inicial *</label>
+                  <select
+                    value={newEnrStatus}
+                    onChange={(e) => setNewEnrStatus(e.target.value as EnrollmentStatus)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-sky-500"
+                  >
+                    {ALL_ENROLLMENT_STATUSES.map(st => (
+                      <option key={st} value={st}>{st}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Observações (Opcional)</label>
+                <textarea
+                  rows={2}
+                  value={newEnrNotes}
+                  onChange={(e) => setNewEnrNotes(e.target.value)}
+                  placeholder="Ex: Renovação anual ou retorno após período anterior..."
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-sky-500"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setShowNewEnrollmentModal(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={newEnrSubmitting}
+                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {newEnrSubmitting ? 'A registar...' : 'Confirmar Matrícula'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          MODAL: INSPECIONAR DETALHES DA MATRÍCULA
+          ===================================================================== */}
+      {inspectingEnrollment && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 max-w-lg w-full space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-white">Detalhes da Matrícula ({inspectingEnrollment.academicYear})</h3>
+                <span className="text-[11px] text-slate-400 font-mono">
+                  {inspectingEnrollment.id} • Aluno {selectedStudent.code}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectingEnrollment(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs bg-slate-950 p-4 rounded-2xl border border-slate-800">
+              <div>
+                <span className="text-slate-400 block">Ano Letivo:</span>
+                <strong className="text-white">{inspectingEnrollment.academicYear}</strong>
+              </div>
+              <div>
+                <span className="text-slate-400 block">Período:</span>
+                <strong className="text-white">{inspectingEnrollment.period || 'Anual'}</strong>
+              </div>
+              <div>
+                <span className="text-slate-400 block">Estado Atual:</span>
+                <strong className="text-sky-300">{inspectingEnrollment.status}</strong>
+              </div>
+              <div>
+                <span className="text-slate-400 block">Tipo:</span>
+                <strong className="text-white">{inspectingEnrollment.isRenewal ? 'Renovada' : 'Inicial'}</strong>
+              </div>
+              <div className="col-span-2">
+                <span className="text-slate-400 block">Curso:</span>
+                <strong className="text-white">{inspectingEnrollment.courseName || selectedStudent.courseName}</strong>
+              </div>
+              <div>
+                <span className="text-slate-400 block">Classe / Ano:</span>
+                <strong className="text-white">{inspectingEnrollment.classLevel || '—'}</strong>
+              </div>
+              <div>
+                <span className="text-slate-400 block">Turma / Sala:</span>
+                <strong className="text-white">
+                  {inspectingEnrollment.classGroupName || '—'}{inspectingEnrollment.room ? ` (${inspectingEnrollment.room})` : ''}
+                </strong>
+              </div>
+              <div>
+                <span className="text-slate-400 block">Data da Matrícula:</span>
+                <strong className="text-white font-mono">{inspectingEnrollment.enrollmentDate}</strong>
+              </div>
+              <div>
+                <span className="text-slate-400 block">Regime:</span>
+                <strong className="text-white">{inspectingEnrollment.regime || '—'}</strong>
+              </div>
+              {inspectingEnrollment.previousEnrollmentId && (
+                <div className="col-span-2">
+                  <span className="text-slate-400 block">Matrícula Anterior Vinculada:</span>
+                  <strong className="text-indigo-300 font-mono">{inspectingEnrollment.previousEnrollmentId}</strong>
+                </div>
+              )}
+              {inspectingEnrollment.statusReason && (
+                <div className="col-span-2">
+                  <span className="text-slate-400 block">Motivo / Alteração de Estado:</span>
+                  <strong className="text-amber-300">{inspectingEnrollment.statusReason}</strong>
+                </div>
+              )}
+              {inspectingEnrollment.notes && (
+                <div className="col-span-2">
+                  <span className="text-slate-400 block">Observações:</span>
+                  <p className="text-slate-200 mt-0.5">{inspectingEnrollment.notes}</p>
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => setInspectingEnrollment(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-semibold cursor-pointer"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          MODAL: ATUALIZAR ESTADO DA MATRÍCULA (PRESERVA TODO O HISTÓRICO)
+          ===================================================================== */}
+      {statusTargetEnrollment && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-white">
+                  Alterar Estado da Matrícula ({statusTargetEnrollment.academicYear})
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  O histórico de matrículas anteriores e o cadastro do aluno são preservados.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStatusTargetEnrollment(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (statusEnrSubmitting) return;
+                setStatusEnrSubmitting(true);
+                try {
+                  const res = await updateStudentEnrollmentStatus(
+                    statusTargetEnrollment.id,
+                    targetEnrStatus,
+                    targetEnrReason,
+                    activeInstitution.representativeName
+                  );
+                  if (res) {
+                    toastSuccess(
+                      'Estado Atualizado',
+                      `Matrícula ${res.academicYear} marcada como "${res.status}".`
+                    );
+                    setStatusTargetEnrollment(null);
+                  } else {
+                    toastError('Falha ao Atualizar', 'Não foi possível localizar ou gravar a matrícula.');
+                  }
+                } finally {
+                  setStatusEnrSubmitting(false);
+                }
+              }}
+              className="space-y-4"
+            >
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Novo Estado da Matrícula *</label>
+                <select
+                  value={targetEnrStatus}
+                  onChange={(e) => setTargetEnrStatus(e.target.value as EnrollmentStatus)}
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-500"
+                >
+                  {ALL_ENROLLMENT_STATUSES.map(st => (
+                    <option key={st} value={st}>{st}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Motivo / Justificação (Opcional)</label>
+                <textarea
+                  rows={2}
+                  value={targetEnrReason}
+                  onChange={(e) => setTargetEnrReason(e.target.value)}
+                  placeholder="Ex: Desistência comunicada pelo encarregado / Conclusão com aproveitamento..."
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setStatusTargetEnrollment(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={statusEnrSubmitting}
+                  className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {statusEnrSubmitting ? 'A guardar...' : 'Guardar Estado'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

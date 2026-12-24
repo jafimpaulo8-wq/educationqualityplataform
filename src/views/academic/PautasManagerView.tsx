@@ -25,6 +25,7 @@ import {
   Stamp
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { InstitutionLogoBadge } from '../../components/common/InstitutionLogoBadge';
 import { PautaScopeType, PautaSituacao, StudentCalculatedGrade } from '../../types';
 
 export const PautasManagerView: React.FC = () => {
@@ -41,7 +42,8 @@ export const PautasManagerView: React.FC = () => {
     homologatePauta,
     overrideStudentPautaSituation,
     calculateStudentFinalGrade,
-    addNotification
+    addNotification,
+    firebaseUser
   } = useApp();
 
   // 18. PAUTAS - Tipos de Pauta Requisitados
@@ -112,30 +114,35 @@ export const PautasManagerView: React.FC = () => {
     return Array.from(new Set(classEvals.map(e => e.period).filter(Boolean)));
   }, [classEvals]);
 
-  // Chave identificadora única da pauta
+  // Chave identificadora única da pauta (inclui instituição para isolamento multi-tenant)
   const pautaKey = useMemo(() => {
+    const instPart = activeInstitution?.id || 'no-inst';
     const scopePart = selectedScope;
     const classPart = selectedScope === 'por_curso' ? `curso-${selectedCourseId}` : `turma-${selectedClassId}`;
     const discPart = selectedDiscipline !== 'todas' ? selectedDiscipline : 'todas-disc';
     const periodPart = selectedPeriod !== 'todos' ? selectedPeriod : 'todos-periodos';
-    return `${classPart}_${discPart}_${periodPart}_${scopePart}`;
-  }, [selectedScope, selectedCourseId, selectedClassId, selectedDiscipline, selectedPeriod]);
+    return `${instPart}_${classPart}_${discPart}_${periodPart}_${scopePart}`;
+  }, [activeInstitution?.id, selectedScope, selectedCourseId, selectedClassId, selectedDiscipline, selectedPeriod]);
 
   // Registro de homologação da pauta atual
-  const homologationRecord = pautaHomologations.find(h => h.pautaKey === pautaKey);
+  const homologationRecord = pautaHomologations.find(
+    h => h.institutionId === activeInstitution.id && h.pautaKey === pautaKey
+  );
   const isHomologated = homologationRecord?.status === 'HOMOLOGADA';
 
-  // Alunos no escopo da pauta
+  // Alunos no escopo da pauta (isolamento estrito por instituição)
   const scopedStudents = useMemo(() => {
-    let list = students;
+    let list = students.filter(s => s.institutionId === activeInstitution.id);
     if (selectedScope === 'por_curso') {
-      const courseClassIds = classes.filter(c => c.courseId === selectedCourseId).map(c => c.id);
+      const courseClassIds = classes
+        .filter(c => c.institutionId === activeInstitution.id && c.courseId === selectedCourseId)
+        .map(c => c.id);
       list = list.filter(s => courseClassIds.includes(s.classGroupId || ''));
     } else {
       list = list.filter(s => s.classGroupId === selectedClassId);
     }
     return list;
-  }, [students, selectedScope, selectedClassId, selectedCourseId, classes]);
+  }, [students, activeInstitution.id, selectedScope, selectedClassId, selectedCourseId, classes]);
 
   // Lista de Avaliações específicas no caso de "pauta por avaliação"
   const selectedEvalObj = evaluations.find(e => e.id === selectedEvaluationId) || classEvals[0];
@@ -171,7 +178,7 @@ export const PautasManagerView: React.FC = () => {
             score: score ?? null,
             maxScore
           }],
-          average: normalized ?? (student.averageGrade || 0),
+          average: normalized,
           situacao,
           overridden
         };
@@ -185,25 +192,22 @@ export const PautasManagerView: React.FC = () => {
         selectedPeriod !== 'todos' ? selectedPeriod : undefined
       );
 
-      const average = calculated ? calculated.finalScore : (student.averageGrade || 0);
-
-      // Determinação da situação oficial conforme padrão nacional de Moçambique:
-      // APROVADO (>= 10.0), REPROVADO (< 10.0), EM CURSO (ano letivo em andamento com avaliações pendentes), PENDENTE (sem notas)
-      let situacao: PautaSituacao = 'EM CURSO';
       const assessmentsCount = calculated?.assessmentsList?.length || 0;
+      const average = calculated && calculated.finalScore !== null ? calculated.finalScore : null;
 
-      if (assessmentsCount === 0 && (!student.assessments || student.assessments.length === 0)) {
+      // Determinação da situação sem mascarar falta de avaliações como 0 ou APROVADO
+      let situacao: PautaSituacao = 'PENDENTE';
+
+      if (assessmentsCount === 0 || average === null) {
         situacao = 'PENDENTE';
       } else if (selectedScope === 'final') {
         situacao = average >= 10 ? 'APROVADO' : 'REPROVADO';
       } else {
-        // Trimestral, Semestral, Turma, Curso
+        // Trimestral, Semestral, Turma, Curso: só é APROVADO/REPROVADO oficial quando homologada
         if (average >= 10) {
-          situacao = isHomologated ? 'APROVADO' : 'APROVADO';
-        } else if (average > 0) {
-          situacao = isHomologated ? 'REPROVADO' : 'EM CURSO';
+          situacao = isHomologated ? 'APROVADO' : 'EM CURSO';
         } else {
-          situacao = 'PENDENTE';
+          situacao = isHomologated ? 'REPROVADO' : 'EM CURSO';
         }
       }
 
@@ -222,40 +226,44 @@ export const PautasManagerView: React.FC = () => {
       };
     });
   }, [
-    scopedStudents, 
-    selectedScope, 
-    selectedEvalObj, 
-    selectedDiscipline, 
-    selectedPeriod, 
-    selectedClassId, 
-    calculateStudentFinalGrade, 
-    homologationRecord, 
-    isHomologated, 
+    scopedStudents,
+    selectedScope,
+    selectedEvalObj,
+    selectedDiscipline,
+    selectedPeriod,
+    selectedClassId,
+    calculateStudentFinalGrade,
+    homologationRecord,
+    isHomologated,
     currentCourse
   ]);
 
-  // Filtragem local por pesquisa e situação
+  // Filtragem local por pesquisa e situação (null-safe em student.code)
   const filteredRows = useMemo(() => {
+    const q = searchTerm.toLowerCase();
     return pautaRows.filter(row => {
-      const matchSearch = 
-        row.student.fullName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        row.student.code.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (row.student.documentNumber && row.student.documentNumber.toLowerCase().includes(searchTerm.toLowerCase()));
-      
+      const matchSearch =
+        (row.student.fullName || '').toLowerCase().includes(q) ||
+        (row.student.code || '').toLowerCase().includes(q) ||
+        (row.student.documentNumber ? row.student.documentNumber.toLowerCase().includes(q) : false);
+
       const matchStatus = statusFilter === 'TODAS' || row.situacao === statusFilter;
       return matchSearch && matchStatus;
     });
   }, [pautaRows, searchTerm, statusFilter]);
 
-  // Estatísticas da Pauta
+  // Estatísticas da Pauta (média apenas sobre alunos com nota real)
   const stats = useMemo(() => {
     const total = pautaRows.length;
     const aprovados = pautaRows.filter(r => r.situacao === 'APROVADO').length;
     const reprovados = pautaRows.filter(r => r.situacao === 'REPROVADO').length;
     const emCurso = pautaRows.filter(r => r.situacao === 'EM CURSO').length;
     const pendentes = pautaRows.filter(r => r.situacao === 'PENDENTE').length;
-    const taxaAprovacao = total > 0 ? Math.round((aprovados / total) * 100) : 0;
-    const mediaGeral = total > 0 ? (pautaRows.reduce((acc, r) => acc + r.average, 0) / total).toFixed(1) : '0.0';
+    const gradedRows = pautaRows.filter(r => r.average !== null);
+    const taxaAprovacao = gradedRows.length > 0 ? Math.round((aprovados / gradedRows.length) * 100) : 0;
+    const mediaGeral = gradedRows.length > 0
+      ? (gradedRows.reduce((acc, r) => acc + (r.average as number), 0) / gradedRows.length).toFixed(1)
+      : '—';
 
     return { total, aprovados, reprovados, emCurso, pendentes, taxaAprovacao, mediaGeral };
   }, [pautaRows]);
@@ -271,6 +279,8 @@ export const PautasManagerView: React.FC = () => {
       return;
     }
 
+    const actorName = firebaseUser?.displayName || firebaseUser?.email || activeTeacher?.fullName || activeInstitution.name;
+
     homologatePauta({
       institutionId: activeInstitution.id,
       branchId: activeBranch?.id,
@@ -283,9 +293,9 @@ export const PautasManagerView: React.FC = () => {
       discipline: selectedDiscipline,
       period: selectedPeriod,
       status: 'HOMOLOGADA',
-      homologatedBy: `${activeInstitution.name} - Direção Pedagógica`,
+      homologatedBy: actorName,
       homologatedRole: activeRole.toUpperCase(),
-      approvalNotes: `Pauta ${selectedScope.replace('_', ' ').toUpperCase()} homologada formalmente com chancela institucional.`
+      approvalNotes: `Pauta ${selectedScope.replace('_', ' ').toUpperCase()} registada como homologada localmente (pendente de validação no servidor Firebase).`
     });
   };
 
@@ -305,7 +315,8 @@ export const PautasManagerView: React.FC = () => {
       pautaKey,
       overrideModal.studentId,
       overrideModal.targetSituation,
-      overrideModal.justification
+      overrideModal.justification,
+      overrideModal.currentSituation
     );
 
     setOverrideModal(null);
@@ -625,7 +636,7 @@ export const PautasManagerView: React.FC = () => {
               ) : (
                 filteredRows.map((row, idx) => {
                   const student = row.student;
-                  const isPassing = row.average >= 10;
+                  const canDeliberate = !(row.situacao === 'PENDENTE' && row.evaluationScores.length === 0);
 
                   return (
                     <tr 
@@ -702,15 +713,15 @@ export const PautasManagerView: React.FC = () => {
                       {/* Média */}
                       <td className="py-3 px-4 text-center">
                         <span className={`inline-block px-2.5 py-1 rounded-lg font-bold font-mono text-xs ${
-                          row.average >= 14
+                          row.average === null
+                            ? 'bg-slate-800 text-slate-400'
+                            : row.average >= 14
                             ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                             : row.average >= 10
                             ? 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
-                            : row.average > 0
-                            ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                            : 'bg-slate-800 text-slate-400'
+                            : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
                         }`}>
-                          {row.average.toFixed(1)}
+                          {row.average !== null ? row.average.toFixed(1) : '—'}
                         </span>
                       </td>
 
@@ -723,7 +734,11 @@ export const PautasManagerView: React.FC = () => {
                       {isDirectorOrAdmin && (
                         <td className="py-3 px-4 text-right">
                           <button
+                            type="button"
+                            disabled={!canDeliberate}
+                            title={!canDeliberate ? 'Não é possível deliberar sobre formando pendente sem avaliações lançadas.' : 'Deliberar situação'}
                             onClick={() => {
+                              if (!canDeliberate) return;
                               const nextSit: PautaSituacao = row.situacao === 'APROVADO' ? 'REPROVADO' : 'APROVADO';
                               setOverrideModal({
                                 isOpen: true,
@@ -734,9 +749,13 @@ export const PautasManagerView: React.FC = () => {
                                 justification: ''
                               });
                             }}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[11px] font-medium transition-colors"
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors ${
+                              canDeliberate
+                                ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700 cursor-pointer'
+                                : 'bg-slate-900 text-slate-600 border-slate-800 cursor-not-allowed'
+                            }`}
                           >
-                            <Edit3 className="w-3 h-3 text-violet-400" />
+                            <Edit3 className={`w-3 h-3 ${canDeliberate ? 'text-violet-400' : 'text-slate-600'}`} />
                             Deliberar
                           </button>
                         </td>
@@ -836,6 +855,7 @@ export const PautasManagerView: React.FC = () => {
           <div className="bg-white text-slate-900 rounded-2xl max-w-5xl w-full p-8 shadow-2xl space-y-6 my-8 print:m-0 print:p-0">
             {/* Cabeçalho Oficial Moçambicano */}
             <div className="text-center space-y-1 pb-4 border-b border-slate-200">
+              <InstitutionLogoBadge institution={activeInstitution} size="lg" rounded="xl" className="mx-auto mb-2 print:shadow-none" />
               <h4 className="text-xs font-bold uppercase tracking-widest text-slate-600">
                 República de Moçambique
               </h4>
@@ -892,7 +912,7 @@ export const PautasManagerView: React.FC = () => {
                       <td className="p-2 border border-slate-300 font-mono">{row.student.code}</td>
                       <td className="p-2 border border-slate-300 font-semibold">{row.student.fullName}</td>
                       <td className="p-2 border border-slate-300 text-center font-mono font-bold">
-                        {row.average.toFixed(1)}
+                        {row.average !== null ? row.average.toFixed(1) : '—'}
                       </td>
                       <td className="p-2 border border-slate-300 text-center font-bold">
                         <span className={

@@ -841,8 +841,8 @@ export interface StudentCalculatedGrade {
   studentId: string;
   studentName: string;
   studentCode: string;
-  finalScore: number; // nota final calculada automaticamente (0 a 20)
-  status: 'Aprovado' | 'Dispensado' | 'Recurso' | 'Reprovado';
+  finalScore: number | null; // nota final calculada automaticamente (0 a 20), ou null se sem avaliações
+  status: 'Aprovado' | 'Dispensado' | 'Recurso' | 'Reprovado' | 'Pendente';
   componentScores: Record<string, {
     type: AssessmentType;
     label: string;
@@ -919,10 +919,10 @@ export interface BoletimDisciplineItem {
     maxScore: number;
     weight: number;
   }[];
-  finalAverage: number; // 0 a 20
-  attendancePercentage: number;
+  finalAverage: number | null; // 0 a 20, ou null quando sem avaliações lançadas
+  attendancePercentage: number | null;
   totalClasses: number;
-  totalAbsences: number;
+  totalAbsences: number | null;
   situation: PautaSituacao | 'DISPENSADO';
   observations?: string;
 }
@@ -1201,6 +1201,132 @@ export interface Student {
   occurrences?: StudentOccurrence[];
 }
 
+export type EnrollmentStatus =
+  | 'Pendente'
+  | 'Ativa'
+  | 'Desistente'
+  | 'Transferida'
+  | 'Concluída'
+  | 'Cancelada';
+
+export const ALL_ENROLLMENT_STATUSES: EnrollmentStatus[] = [
+  'Pendente',
+  'Ativa',
+  'Desistente',
+  'Transferida',
+  'Concluída',
+  'Cancelada'
+];
+
+export function getEnrollmentStatusBadgeStyle(status: EnrollmentStatus | 'Sem Matrícula'): {
+  bg: string;
+  text: string;
+  border: string;
+  label: string;
+  dotColor: string;
+} {
+  switch (status) {
+    case 'Pendente':
+      return {
+        bg: 'bg-amber-500/15',
+        text: 'text-amber-300',
+        border: 'border-amber-500/30',
+        label: 'Pendente',
+        dotColor: 'bg-amber-400'
+      };
+    case 'Ativa':
+      return {
+        bg: 'bg-emerald-500/15',
+        text: 'text-emerald-300',
+        border: 'border-emerald-500/30',
+        label: 'Ativa',
+        dotColor: 'bg-emerald-400'
+      };
+    case 'Desistente':
+      return {
+        bg: 'bg-orange-500/15',
+        text: 'text-orange-300',
+        border: 'border-orange-500/30',
+        label: 'Desistente',
+        dotColor: 'bg-orange-400'
+      };
+    case 'Transferida':
+      return {
+        bg: 'bg-purple-500/15',
+        text: 'text-purple-300',
+        border: 'border-purple-500/30',
+        label: 'Transferida',
+        dotColor: 'bg-purple-400'
+      };
+    case 'Concluída':
+      return {
+        bg: 'bg-indigo-500/15',
+        text: 'text-indigo-300',
+        border: 'border-indigo-500/30',
+        label: 'Concluída',
+        dotColor: 'bg-indigo-400'
+      };
+    case 'Cancelada':
+      return {
+        bg: 'bg-rose-500/15',
+        text: 'text-rose-300',
+        border: 'border-rose-500/30',
+        label: 'Cancelada',
+        dotColor: 'bg-rose-400'
+      };
+    case 'Sem Matrícula':
+    default:
+      return {
+        bg: 'bg-slate-800/70',
+        text: 'text-slate-300',
+        border: 'border-slate-700',
+        label: 'Sem Matrícula',
+        dotColor: 'bg-slate-500'
+      };
+  }
+}
+
+export interface StudentEnrollment {
+  id: string;
+  studentId: string;
+  studentCode?: string;
+  userId?: string;
+  institutionId: string;
+  branchId?: string;
+  academicYear: string; // Ex: '2026', '2027', '2026/2027'
+  period?: string; // Ex: 'Anual', '1.º Semestre', 'Módulo I'
+  courseId?: string;
+  courseName?: string;
+  classLevel?: string; // Ex: '1.ª Classe', '2.ª Classe', 'Ano 1'
+  room?: string; // Ex: 'Sala 01'
+  classGroupId?: string;
+  classGroupName?: string;
+  regime?: string;
+  enrollmentDate: string; // YYYY-MM-DD
+  status: EnrollmentStatus;
+  isRenewal: boolean;
+  previousEnrollmentId?: string;
+  notes?: string;
+  statusReason?: string;
+  statusUpdatedAt?: string;
+  statusUpdatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+  legacyDerived?: boolean;
+}
+
+export type PeriodEnrollmentClassification =
+  | 'aluno_novo'
+  | 'matricula_renovada'
+  | 'sem_matricula';
+
+export interface DuplicateStudentMatch {
+  student: Student;
+  matchedBy: 'documentNumber' | 'name_and_birthDate';
+  confidence: 'exact' | 'possible';
+  reason: string;
+}
+
 export interface StudentOccurrence {
   id: string;
   studentId: string;
@@ -1428,8 +1554,15 @@ export interface PrivateInvite {
   institutionName?: string;
   slug: string;
   purpose: 'inscricao_privada' | string;
+  usageMode?: 'reusable' | 'single_use';
+  singleUse?: boolean;
+  maxUses?: number;
+  useCount?: number;
+  used?: boolean;
+  lastUsedAt?: any; // Timestamp | string
+  lastApplicationId?: string;
   expiresAt: any; // Timestamp | string
-  status: 'active' | 'revoked' | 'expired';
+  status: 'active' | 'revoked' | 'expired' | 'used';
   revoked: boolean;
   revokedAt?: any; // Timestamp | string
   revokedBy?: string;
@@ -1777,7 +1910,9 @@ export interface RegistrationApplication {
   regime: string;
   shift?: string;
   status: CandidateStatus;
+  origin?: 'online_portal' | 'secretaria_balcao' | string;
   photoUrl: string;
+  submittedAt?: any;
   createdAt: any;
   updatedAt?: any;
   paymentStatus: 'Pago' | 'Pendente';

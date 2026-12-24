@@ -13,24 +13,56 @@ import { StorageCategory, StorageFileMeta, StorageUploadOptions, StorageListFilt
 // Initialize Firebase Storage instance
 export const storage = getStorage(app);
 
-// In-memory/LocalStorage metadata registry to track files across sessions
+// In-memory/LocalStorage metadata registry strictly isolated per institutionId
 const LOCAL_STORAGE_REGISTRY_KEY = 'moztechwave_storage_registry_v1';
+const SCOPED_STORAGE_REGISTRY_PREFIX = 'sigar_storage_registry_';
+const LEGACY_REGISTRY_BACKUP_KEY = 'moztechwave_storage_registry_legacy_backup_v1';
 
-function getStoredRegistry(): StorageFileMeta[] {
+function getScopedStorageKey(institutionId: string): string {
+  const cleanInst = (institutionId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  return `${SCOPED_STORAGE_REGISTRY_PREFIX}${cleanInst}`;
+}
+
+function readLegacyRegistryForInstitution(institutionId: string): StorageFileMeta[] {
   try {
-    const data = localStorage.getItem(LOCAL_STORAGE_REGISTRY_KEY);
-    return data ? JSON.parse(data) : [];
-  } catch (e) {
-    console.warn('Could not read storage registry from localStorage:', e);
+    const raw = localStorage.getItem(LOCAL_STORAGE_REGISTRY_KEY);
+    if (!raw) return [];
+    if (!localStorage.getItem(LEGACY_REGISTRY_BACKUP_KEY)) {
+      localStorage.setItem(LEGACY_REGISTRY_BACKUP_KEY, raw);
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? (parsed as StorageFileMeta[]).filter(item => item && item.institutionId === institutionId)
+      : [];
+  } catch {
     return [];
   }
 }
 
-function saveStoredRegistry(items: StorageFileMeta[]): void {
+function getStoredRegistry(institutionId: string): StorageFileMeta[] {
+  if (!institutionId) return [];
   try {
-    localStorage.setItem(LOCAL_STORAGE_REGISTRY_KEY, JSON.stringify(items));
+    const key = getScopedStorageKey(institutionId);
+    const data = localStorage.getItem(key);
+    const scoped: StorageFileMeta[] = data
+      ? (JSON.parse(data) as StorageFileMeta[]).filter(i => i && i.institutionId === institutionId)
+      : [];
+    const legacy = readLegacyRegistryForInstitution(institutionId);
+    const existingIds = new Set(scoped.map(s => s.id));
+    return [...scoped, ...legacy.filter(l => !existingIds.has(l.id))];
   } catch (e) {
-    console.warn('Could not persist storage registry to localStorage:', e);
+    console.warn('Could not read scoped storage registry from localStorage:', e);
+    return [];
+  }
+}
+
+function saveStoredRegistry(institutionId: string, items: StorageFileMeta[]): void {
+  if (!institutionId) return;
+  try {
+    const scopedOnly = items.filter(item => item.institutionId === institutionId);
+    localStorage.setItem(getScopedStorageKey(institutionId), JSON.stringify(scopedOnly));
+  } catch (e) {
+    console.warn('Could not persist scoped storage registry to localStorage:', e);
   }
 }
 
@@ -122,11 +154,10 @@ export async function uploadInstitutionalFile(options: StorageUploadOptions): Pr
     downloadUrl = await getDownloadURL(snapshot.ref);
   } catch (error) {
     console.warn(`Firebase Storage upload direct error (${storagePath}), using resilient blob url fallback:`, error);
-    // Create an object URL or data URL as safe preview fallback for client environment
     try {
       downloadUrl = URL.createObjectURL(file);
     } catch {
-      downloadUrl = `https://images.unsplash.com/photo-1544717305-2782549b5136?w=600&auto=format&fit=crop&q=80`;
+      downloadUrl = '';
     }
   }
 
@@ -148,10 +179,10 @@ export async function uploadInstitutionalFile(options: StorageUploadOptions): Pr
     metadata: customMetadata
   };
 
-  // Register in institutional storage index
-  const registry = getStoredRegistry();
+  // Register in institution-isolated storage index
+  const registry = getStoredRegistry(institutionId);
   registry.unshift(meta);
-  saveStoredRegistry(registry);
+  saveStoredRegistry(institutionId, registry);
 
   return meta;
 }
@@ -163,13 +194,8 @@ export async function listInstitutionalFiles(
   institutionId: string,
   filters?: StorageListFilters
 ): Promise<StorageFileMeta[]> {
-  let registry = getStoredRegistry();
-
-  // If registry is empty, populate with sensible default institutional sample files
-  if (registry.length === 0) {
-    registry = getInitialSampleStorage(institutionId);
-    saveStoredRegistry(registry);
-  }
+  if (!institutionId) return [];
+  const registry = getStoredRegistry(institutionId);
 
   return registry.filter(item => {
     if (item.institutionId !== institutionId) return false;
@@ -191,9 +217,14 @@ export async function listInstitutionalFiles(
  * Soft-delete an institutional file:
  * Preserves historical trace ("Não apagar dados históricos por operações comuns")
  */
-export async function archiveInstitutionalFile(fileId: string, archivedBy: string): Promise<boolean> {
-  const registry = getStoredRegistry();
-  const index = registry.findIndex(f => f.id === fileId);
+export async function archiveInstitutionalFile(
+  fileId: string,
+  archivedBy: string,
+  institutionId?: string
+): Promise<boolean> {
+  if (!institutionId) return false;
+  const registry = getStoredRegistry(institutionId);
+  const index = registry.findIndex(f => f.id === fileId && f.institutionId === institutionId);
   if (index >= 0) {
     registry[index].isArchived = true;
     registry[index].archivedAt = new Date().toISOString();
@@ -201,7 +232,7 @@ export async function archiveInstitutionalFile(fileId: string, archivedBy: strin
       ...(registry[index].metadata || {}),
       archivedBy
     };
-    saveStoredRegistry(registry);
+    saveStoredRegistry(institutionId, registry);
     return true;
   }
   return false;
@@ -210,13 +241,17 @@ export async function archiveInstitutionalFile(fileId: string, archivedBy: strin
 /**
  * Restore an archived file
  */
-export async function restoreArchivedFile(fileId: string): Promise<boolean> {
-  const registry = getStoredRegistry();
-  const index = registry.findIndex(f => f.id === fileId);
+export async function restoreArchivedFile(
+  fileId: string,
+  institutionId?: string
+): Promise<boolean> {
+  if (!institutionId) return false;
+  const registry = getStoredRegistry(institutionId);
+  const index = registry.findIndex(f => f.id === fileId && f.institutionId === institutionId);
   if (index >= 0) {
     registry[index].isArchived = false;
     delete registry[index].archivedAt;
-    saveStoredRegistry(registry);
+    saveStoredRegistry(institutionId, registry);
     return true;
   }
   return false;
@@ -225,9 +260,13 @@ export async function restoreArchivedFile(fileId: string): Promise<boolean> {
 /**
  * Permanent deletion (Only allowed for SuperAdmin / specific compliance procedures)
  */
-export async function permanentlyDeleteInstitutionalFile(fileId: string): Promise<boolean> {
-  const registry = getStoredRegistry();
-  const fileMeta = registry.find(f => f.id === fileId);
+export async function permanentlyDeleteInstitutionalFile(
+  fileId: string,
+  institutionId?: string
+): Promise<boolean> {
+  if (!institutionId) return false;
+  const registry = getStoredRegistry(institutionId);
+  const fileMeta = registry.find(f => f.id === fileId && f.institutionId === institutionId);
   if (fileMeta) {
     try {
       const storageRef = ref(storage, fileMeta.storagePath);
@@ -236,7 +275,7 @@ export async function permanentlyDeleteInstitutionalFile(fileId: string): Promis
       console.warn('Storage physical delete note:', e);
     }
     const updated = registry.filter(f => f.id !== fileId);
-    saveStoredRegistry(updated);
+    saveStoredRegistry(institutionId, updated);
     return true;
   }
   return false;

@@ -1,27 +1,26 @@
 import { SivecRegistryEntry } from './types';
-import { INITIAL_SIVEC_REGISTRY } from './mockSivecData';
 
 const STORAGE_KEY = 'sivec_registry_v5';
 
 /**
- * Obtém o repositório atual de certificados SIVEC do localStorage ou valores iniciais
+ * Obtém o repositório local em cache de certificados SIVEC do localStorage.
+ * Não semeia automaticamente certificados demonstrativos como registos oficiais.
  */
 export function getSivecRegistry(): SivecRegistryEntry[] {
-  if (typeof window === 'undefined') return INITIAL_SIVEC_REGISTRY;
+  if (typeof window === 'undefined') return [];
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_SIVEC_REGISTRY));
-      return INITIAL_SIVEC_REGISTRY;
+      return [];
     }
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
+    if (Array.isArray(parsed)) {
       return parsed;
     }
   } catch (e) {
-    console.error('Erro ao ler registo SIVEC do localStorage:', e);
+    console.error('Erro ao ler cache local do registo SIVEC:', e);
   }
-  return INITIAL_SIVEC_REGISTRY;
+  return [];
 }
 
 /**

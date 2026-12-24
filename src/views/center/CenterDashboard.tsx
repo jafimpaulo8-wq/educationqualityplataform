@@ -593,31 +593,27 @@ export const CenterDashboard: React.FC = () => {
       {/* =====================================================================
           HEADER PRINCIPAL DO DASHBOARD
           ===================================================================== */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-5 p-4 sm:p-6 xl:p-8 rounded-3xl bg-[#0b1120] border border-slate-800 shadow-xl min-w-0 overflow-hidden">
-        <div className="space-y-2.5 min-w-0 flex-1">
-          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+      <div className="flex flex-col gap-5 p-4 sm:p-6 xl:p-7 rounded-3xl bg-[#0b1120] border border-slate-800 shadow-xl min-w-0 overflow-hidden">
+        <div className="space-y-3 min-w-0 w-full">
+          <div className="flex items-start sm:items-center gap-3.5 sm:gap-4 min-w-0 w-full">
             <InstitutionLogoBadge institution={activeInstitution} size="lg" rounded="2xl" className="shrink-0" />
             <div className="space-y-1.5 min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
                 {identity.code && (
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-blue-600/10 text-blue-400 border border-blue-500/30">
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-blue-600/10 text-blue-400 border border-blue-500/30 shrink-0">
                     {identity.code}
                   </span>
                 )}
-                <span className="px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-amber-400/10 text-amber-400 border border-amber-400/20 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-amber-400" />
-                  SIVERC 2.0 Homologado
-                </span>
                 <span className="px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-[#090d16] text-slate-300 border border-slate-800 truncate max-w-full">
                   {activeBranch ? activeBranch.name : 'Campus Central (Todos os Polos)'}
                 </span>
               </div>
-              <h1 className="text-xl sm:text-2xl xl:text-3xl font-black text-white tracking-tight break-words">
+              <h1 className="text-lg sm:text-2xl xl:text-3xl font-black text-white tracking-tight leading-snug break-words">
                 {identity.hasInstitution ? identity.officialName : 'Dashboard de Gestão Escolar & Acadêmica'}
               </h1>
             </div>
           </div>
-          <p className="text-xs sm:text-sm text-slate-300 max-w-3xl">
+          <p className="text-xs sm:text-sm text-slate-300 max-w-4xl leading-relaxed">
             {identity.officialName}
             {identity.representativeName ? ` • Direção: ${identity.representativeName}` : ''}. 
             Indicadores gerenciais atualizados em tempo real para tomada de decisão estratégica.
@@ -625,7 +621,7 @@ export const CenterDashboard: React.FC = () => {
         </div>
 
         {/* Filtro de Período e Ações Rápidas */}
-        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full xl:w-auto xl:justify-end min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-slate-800/80 w-full min-w-0">
           <div className="flex flex-wrap items-center p-1 rounded-2xl bg-[#090d16] border border-slate-800 text-xs font-semibold">
             <button
               onClick={() => setTimePeriod('hoje')}
@@ -653,29 +649,31 @@ export const CenterDashboard: React.FC = () => {
             </button>
           </div>
 
-          <button
-            onClick={() => navigate('experiencia_diretor')}
-            className="flex items-center gap-2 px-3.5 sm:px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs sm:text-sm shadow-md shadow-indigo-900/30 cursor-pointer transition-all active:scale-95"
-          >
-            <School className="w-4 h-4 text-indigo-200 shrink-0" />
-            <span>75. Painel do Diretor (15 Pilares)</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 min-w-0">
+            <button
+              onClick={() => navigate('experiencia_diretor')}
+              className="flex items-center gap-2 px-3.5 sm:px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs sm:text-sm shadow-md shadow-indigo-900/30 cursor-pointer transition-all active:scale-95"
+            >
+              <School className="w-4 h-4 text-indigo-200 shrink-0" />
+              <span>75. Painel do Diretor (15 Pilares)</span>
+            </button>
 
-          <button
-            onClick={() => navigate('cursos_gestao')}
-            className="flex items-center gap-2 px-3.5 sm:px-4 py-2.5 rounded-xl bg-[#0d1527] hover:bg-[#111c35] text-slate-200 font-semibold text-xs sm:text-sm border border-slate-700/80 shadow-sm cursor-pointer transition-all active:scale-95"
-          >
-            <BookOpen className="w-4 h-4 text-amber-400 shrink-0" />
-            <span>Gestão de Cursos</span>
-          </button>
+            <button
+              onClick={() => navigate('cursos_gestao')}
+              className="flex items-center gap-2 px-3.5 sm:px-4 py-2.5 rounded-xl bg-[#0d1527] hover:bg-[#111c35] text-slate-200 font-semibold text-xs sm:text-sm border border-slate-700/80 shadow-sm cursor-pointer transition-all active:scale-95"
+            >
+              <BookOpen className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>Gestão de Cursos</span>
+            </button>
 
-          <button
-            onClick={() => navigate('alunos_cadastrar')}
-            className="flex items-center gap-2 px-3.5 sm:px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs sm:text-sm shadow-md shadow-blue-900/30 cursor-pointer transition-all active:scale-95"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>Matricular Aluno</span>
-          </button>
+            <button
+              onClick={() => navigate('alunos_cadastrar')}
+              className="flex items-center gap-2 px-3.5 sm:px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs sm:text-sm shadow-md shadow-blue-900/30 cursor-pointer transition-all active:scale-95"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Matricular Aluno</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1107,7 +1105,7 @@ export const CenterDashboard: React.FC = () => {
             =================================================================== */}
         {selectedChartTab === 'matriculas' && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h4 className="text-sm font-bold text-white">Evolução Mensal de Matrículas (Jan a Dez 2026)</h4>
                 <p className="text-xs text-slate-400">Comparativo entre Matrículas Efetivas vs Metas Planejadas</p>
@@ -1263,7 +1261,7 @@ export const CenterDashboard: React.FC = () => {
             =================================================================== */}
         {selectedChartTab === 'inadimplencia' && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h4 className="text-sm font-bold text-white">Evolução da Taxa de Inadimplência &amp; Valores em Atraso</h4>
                 <p className="text-xs text-slate-400">Ações de cobrança preventiva reduziram a inadimplência para 7.6%</p>
@@ -1430,7 +1428,7 @@ export const CenterDashboard: React.FC = () => {
             =================================================================== */}
         {selectedChartTab === 'certificados' && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h4 className="text-sm font-bold text-white">Evolução de Certificados Emitidos &amp; Homologados no SIVERC</h4>
                 <p className="text-xs text-slate-400">Documentos chancelados com selo digital e QR Code oficial</p>
@@ -1578,7 +1576,7 @@ export const CenterDashboard: React.FC = () => {
 
         {/* Tarefas Administrativas & Checklist */}
         <div className="lg:col-span-6 bg-slate-900/95 border border-slate-800 rounded-3xl p-4 sm:p-6 space-y-4 shadow-xl min-w-0">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
             <h3 className="text-base font-bold text-white flex items-center gap-2">
               <CheckSquare className="w-4 h-4 text-teal-400" />
               Tarefas &amp; Pendências da Equipe
@@ -1632,13 +1630,13 @@ export const CenterDashboard: React.FC = () => {
         </div>
 
         {/* Avisos Oficiais & Comunicados */}
-        <div className="lg:col-span-12 bg-slate-900/95 border border-slate-800 rounded-3xl p-6 space-y-4 shadow-xl">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div className="lg:col-span-12 bg-slate-900/95 border border-slate-800 rounded-3xl p-4 sm:p-6 space-y-4 shadow-xl min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
             <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <FileText className="w-4 h-4 text-yellow-400" />
+              <FileText className="w-4 h-4 text-yellow-400 shrink-0" />
               Avisos &amp; Comunicados Internos
             </h3>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={() => navigate('comunicados')}
                 className="flex items-center gap-1 text-xs font-bold text-rose-400 hover:text-rose-300 cursor-pointer bg-rose-500/10 px-2.5 py-1 rounded-lg border border-rose-500/20"

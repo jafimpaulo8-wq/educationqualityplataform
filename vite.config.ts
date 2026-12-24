@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig, Plugin} from 'vite';
 import { moztechwaveAiPlugin } from './src/server/aiApiPlugin';
+import { sigarOgMetaPlugin } from './src/server/ogMetaPlugin';
 
 // LINT.IfChange(aistudio_media_plugin)
 function aistudioMediaPlugin(): Plugin {
@@ -67,7 +68,7 @@ function aistudioMediaPlugin(): Plugin {
 
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss(), aistudioMediaPlugin(), moztechwaveAiPlugin()],
+    plugins: [react(), tailwindcss(), aistudioMediaPlugin(), moztechwaveAiPlugin(), sigarOgMetaPlugin()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

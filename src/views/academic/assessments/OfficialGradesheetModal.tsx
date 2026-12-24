@@ -33,11 +33,14 @@ export const OfficialGradesheetModal: React.FC<OfficialGradesheetModalProps> = (
   };
 
   const total = grades.length;
-  const dispensados = grades.filter(g => g.status === 'Dispensado').length;
-  const aprovados = grades.filter(g => g.status === 'Aprovado').length;
-  const recursos = grades.filter(g => g.status === 'Recurso').length;
-  const reprovados = grades.filter(g => g.status === 'Reprovado').length;
-  const avg = total > 0 ? (grades.reduce((a, b) => a + b.finalScore, 0) / total).toFixed(1) : '0.0';
+  const gradedGrades = grades.filter(g => g.finalScore !== null);
+  const dispensados = gradedGrades.filter(g => g.status === 'Dispensado').length;
+  const aprovados = gradedGrades.filter(g => g.status === 'Aprovado').length;
+  const recursos = gradedGrades.filter(g => g.status === 'Recurso').length;
+  const reprovados = gradedGrades.filter(g => g.status === 'Reprovado').length;
+  const avg = gradedGrades.length > 0
+    ? (gradedGrades.reduce((a, b) => a + (b.finalScore as number), 0) / gradedGrades.length).toFixed(1)
+    : '—';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-xs overflow-y-auto">
@@ -162,20 +165,22 @@ export const OfficialGradesheetModal: React.FC<OfficialGradesheetModalProps> = (
                       </td>
                       {formula.components.map(comp => {
                         const compData = item.componentScores[comp.type];
-                        const val = compData ? compData.averageScore : 0;
+                        const hasCount = (compData?.count || 0) > 0;
                         return (
                           <td key={comp.id} className="p-2 text-center font-mono font-semibold text-slate-800 border-r border-slate-200">
-                            {val.toFixed(1)}
+                            {hasCount ? compData.averageScore.toFixed(1) : '—'}
                           </td>
                         );
                       })}
                       <td className="p-2 text-center font-mono font-black text-slate-950 border-r border-slate-200 bg-slate-100/60">
-                        {item.finalScore.toFixed(1)}
+                        {item.finalScore !== null ? item.finalScore.toFixed(1) : '—'}
                       </td>
                       <td className="p-2 text-center">
                         <span className={`inline-block px-2 py-0.5 rounded-sm text-[10px] font-bold uppercase tracking-wider ${
-                          item.status === 'Dispensado' 
-                            ? 'bg-emerald-100 text-emerald-800' 
+                          item.status === 'Pendente'
+                            ? 'bg-slate-100 text-slate-600'
+                            : item.status === 'Dispensado'
+                            ? 'bg-emerald-100 text-emerald-800'
                             : item.status === 'Aprovado'
                             ? 'bg-blue-100 text-blue-800'
                             : item.status === 'Recurso'
@@ -216,7 +221,7 @@ export const OfficialGradesheetModal: React.FC<OfficialGradesheetModalProps> = (
             </div>
             <div>
               <span className="text-[10px] text-slate-600 uppercase block font-bold">Média da Pauta</span>
-              <strong className="text-slate-900 text-sm">{avg}v</strong>
+              <strong className="text-slate-900 text-sm">{avg !== '—' ? `${avg}v` : '—'}</strong>
             </div>
           </div>
 

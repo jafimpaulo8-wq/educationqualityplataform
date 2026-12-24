@@ -27,123 +27,18 @@ const DAYS_OF_WEEK = [
 ];
 
 export const StudentScheduleTab: React.FC<StudentScheduleTabProps> = ({ currentStudent }) => {
-  const { allSchedules } = useApp();
+  const { schedules, activeInstitution } = useApp();
   const [selectedDay, setSelectedDay] = useState<number>(1); // Segunda por padrão
+  const instId = currentStudent.institutionId || activeInstitution?.id || '';
 
-  // Filtrar horários da turma do aluno
-  const classSchedules = allSchedules.filter(s => 
-    s.classGroupId === currentStudent.classGroupId || 
-    s.classGroupName === currentStudent.classGroupName
+  // Apenas horários reais da instituição e turma do aluno (sem fallbacks fictícios)
+  const effectiveSchedules = schedules.filter(
+    s =>
+      Boolean(instId) &&
+      s.institutionId === instId &&
+      Boolean(currentStudent.classGroupId) &&
+      s.classGroupId === currentStudent.classGroupId
   );
-
-  // Fallback caso a turma ainda não tenha horários cadastrados
-  const effectiveSchedules = classSchedules.length > 0 ? classSchedules : [
-    {
-      id: 'sch-fb-1',
-      institutionId: 'inst-1',
-      classGroupId: currentStudent.classGroupId,
-      classGroupName: currentStudent.classGroupName,
-      courseId: currentStudent.courseId,
-      courseName: currentStudent.courseName,
-      disciplineId: 'mod-1',
-      disciplineName: 'Algoritmos & Estruturas de Dados Avançadas',
-      teacherName: 'Eng. Arone Malendza',
-      room: 'Laboratório Tech 1',
-      dayOfWeek: 1,
-      startTime: '08:00',
-      endTime: '10:00',
-      durationMinutes: 120,
-      status: 'Agendada',
-      recurrence: 'semanal',
-      color: '#059669',
-      notes: 'Aulas teóricas e práticas com exercícios no terminal Linux e VS Code.',
-      createdAt: '2026-02-15 08:00'
-    },
-    {
-      id: 'sch-fb-2',
-      institutionId: 'inst-1',
-      classGroupId: currentStudent.classGroupId,
-      classGroupName: currentStudent.classGroupName,
-      courseId: currentStudent.courseId,
-      courseName: currentStudent.courseName,
-      disciplineId: 'mod-2',
-      disciplineName: 'Arquitetura de Software & Microsserviços',
-      teacherName: 'Eng. Carlos Manuel',
-      room: 'Laboratório Tech 2',
-      dayOfWeek: 2,
-      startTime: '10:15',
-      endTime: '12:15',
-      durationMinutes: 120,
-      status: 'Agendada',
-      recurrence: 'semanal',
-      color: '#3b82f6',
-      notes: 'Projetos modulares em Docker e Node.js.',
-      createdAt: '2026-02-15 08:00'
-    },
-    {
-      id: 'sch-fb-3',
-      institutionId: 'inst-1',
-      classGroupId: currentStudent.classGroupId,
-      classGroupName: currentStudent.classGroupName,
-      courseId: currentStudent.courseId,
-      courseName: currentStudent.courseName,
-      disciplineId: 'mod-3',
-      disciplineName: 'Engenharia de Dados & Modelagem SQL / NoSQL',
-      teacherName: 'Dra. Amina Abdul',
-      room: 'Sala de Teoria 04',
-      dayOfWeek: 3,
-      startTime: '08:00',
-      endTime: '10:00',
-      durationMinutes: 120,
-      status: 'Agendada',
-      recurrence: 'semanal',
-      color: '#8b5cf6',
-      notes: 'Consultas complexas e otimização de índices no PostgreSQL.',
-      createdAt: '2026-02-15 08:00'
-    },
-    {
-      id: 'sch-fb-4',
-      institutionId: 'inst-1',
-      classGroupId: currentStudent.classGroupId,
-      classGroupName: currentStudent.classGroupName,
-      courseId: currentStudent.courseId,
-      courseName: currentStudent.courseName,
-      disciplineId: 'mod-4',
-      disciplineName: 'Desenvolvimento Frontend React & TypeScript',
-      teacherName: 'Eng. Carlos Manuel',
-      room: 'Laboratório Tech 1',
-      dayOfWeek: 4,
-      startTime: '10:15',
-      endTime: '12:15',
-      durationMinutes: 120,
-      status: 'Agendada',
-      recurrence: 'semanal',
-      color: '#0284c7',
-      notes: 'Construção de SPAs dinâmicas com Tailwind e gerenciamento de estado.',
-      createdAt: '2026-02-15 08:00'
-    },
-    {
-      id: 'sch-fb-5',
-      institutionId: 'inst-1',
-      classGroupId: currentStudent.classGroupId,
-      classGroupName: currentStudent.classGroupName,
-      courseId: currentStudent.courseId,
-      courseName: currentStudent.courseName,
-      disciplineId: 'mod-5',
-      disciplineName: 'Oficina de Projetos Integradores & Avaliação',
-      teacherName: 'Eng. Arone Malendza',
-      room: 'Laboratório Tech 1',
-      dayOfWeek: 5,
-      startTime: '08:00',
-      endTime: '11:00',
-      durationMinutes: 180,
-      status: 'Agendada',
-      recurrence: 'semanal',
-      color: '#d97706',
-      notes: 'Acompanhamento do projeto prático de fim de semestre.',
-      createdAt: '2026-02-15 08:00'
-    }
-  ];
 
   const daySchedules = effectiveSchedules.filter(s => s.dayOfWeek === selectedDay);
 

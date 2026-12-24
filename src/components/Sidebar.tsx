@@ -35,10 +35,13 @@ import {
   Home,
   HelpCircle,
   MessageSquare,
-  Briefcase
+  Briefcase,
+  PanelLeftClose,
+  PanelLeftOpen
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { AppRoute, UserRole } from '../types';
+import { resolveAvailableWorkspaces } from '../modules/workspaceManifest';
 import { 
   toCanonicalRole, 
   CanonicalRole, 
@@ -52,6 +55,8 @@ import { resolveInstitutionIdentity } from '../utils/institutionIdentity';
 interface SidebarProps {
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
 interface NavItem {
@@ -62,7 +67,13 @@ interface NavItem {
   badge?: string;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) => {
+export const Sidebar: React.FC<SidebarProps> = ({
+  mobileOpen,
+  onCloseMobile,
+  collapsed = false,
+  onToggleCollapse
+}) => {
+  const isCollapsed = Boolean(collapsed);
   const { 
     currentRoute, 
     navigate, 
@@ -132,9 +143,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           { label: 'Turmas', route: 'turmas_gestao', icon: <Layers className="w-4 h-4 text-blue-200" /> },
           { label: 'Alunos', route: 'alunos_list', icon: <Users className="w-4 h-4 text-blue-200" /> },
           { label: 'Avaliações', route: 'avaliacoes', icon: <FileText className="w-4 h-4 text-blue-200" /> },
-          { label: 'Pagamentos', route: 'pagamentos', icon: <CreditCard className="w-4 h-4 text-blue-200" /> },
-          { label: 'Certificados', route: 'studio', icon: <Award className="w-4 h-4 text-blue-200" /> },
-          { label: 'Document Studio', route: 'studio_editor', icon: <BookOpen className="w-4 h-4 text-blue-200" /> },
+          { label: 'Pautas', route: 'pautas', icon: <FileSpreadsheet className="w-4 h-4 text-blue-200" /> },
           { label: 'Comunicações', route: 'comunicados', icon: <Calendar className="w-4 h-4 text-blue-200" /> },
           { label: 'Definições', route: 'configuracoes_instituicao', icon: <Settings className="w-4 h-4 text-blue-200" /> }
         ];
@@ -153,6 +162,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           { label: 'Pautas', route: 'pautas', icon: <FileSpreadsheet className="w-4 h-4" /> },
           { label: 'Certificados', route: 'studio', icon: <Award className="w-4 h-4" />, badge: 'SIVEC' },
           { label: 'SIVEC', route: 'sivec_verify', icon: <ShieldCheck className="w-4 h-4" /> },
+          { label: 'Contratos', route: 'contratos', icon: <FileText className="w-4 h-4" /> },
           { label: 'Document Studio', route: 'studio_editor', icon: <BookOpen className="w-4 h-4" /> },
           { label: 'Relatórios', route: 'relatorios_academicos', icon: <FileText className="w-4 h-4" /> },
           { label: 'Definições & Portal', route: 'configuracoes_instituicao', icon: <Settings className="w-4 h-4" /> }
@@ -198,6 +208,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           { label: 'Turmas', route: 'turmas_gestao', icon: <Layers className="w-4 h-4 text-purple-400" /> },
           { label: 'Homologação de Pautas', route: 'pautas', icon: <FileSpreadsheet className="w-4 h-4 text-amber-400" /> },
           { label: 'Aprovação de Certificados', route: 'studio', icon: <Award className="w-4 h-4 text-rose-400" />, badge: 'SIVEC' },
+          { label: 'Contratos', route: 'contratos', icon: <FileText className="w-4 h-4 text-emerald-400" /> },
+          { label: 'Document Studio', route: 'studio_editor', icon: <BookOpen className="w-4 h-4 text-sky-400" /> },
           { label: 'Relatórios Executivos', route: 'relatorios_administrativos', icon: <FileText className="w-4 h-4 text-blue-400" /> },
           { label: 'Configurações da Instituição', route: 'configuracoes_instituicao', icon: <Settings className="w-4 h-4 text-slate-300" /> }
         ];
@@ -228,7 +240,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     }
   };
 
-  const navItems = getRoleMenuItems();
+  const navItems = resolveAvailableWorkspaces(getRoleMenuItems(), activeInstitution, canonicalActive);
 
   // Multi-role handling (Section 7)
   const userAuthorizedRolesList = isSuper
@@ -291,15 +303,21 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
       {/* Main Sidebar Element */}
       <aside
         aria-label="Menu Lateral de Módulos"
-        className={`fixed top-0 bottom-0 left-0 w-72 max-w-[85vw] flex flex-col z-50 transition-transform duration-300 ease-in-out xl:translate-x-0 ${sidebarBg} ${
+        className={`fixed top-0 bottom-0 left-0 w-72 ${
+          isCollapsed ? 'xl:w-20' : 'xl:w-72'
+        } max-w-[85vw] flex flex-col z-50 transition-all duration-300 ease-in-out xl:translate-x-0 ${sidebarBg} ${
           mobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
         }`}
       >
         {/* Brand & Institution Header */}
-        <div className={`p-4 border-b flex items-center justify-between gap-2 transition-colors ${headerBg}`}>
-          <div className="flex items-center gap-3 min-w-0">
+        <div
+          className={`p-4 ${
+            isCollapsed ? 'xl:px-2 xl:flex-col xl:gap-2' : 'justify-between gap-2'
+          } border-b flex items-center transition-colors ${headerBg}`}
+        >
+          <div className={`flex items-center gap-3 min-w-0 ${isCollapsed ? 'xl:justify-center' : ''}`}>
             <InstitutionLogoBadge institution={activeInstitution} size="sm" rounded="xl" />
-            <div className="min-w-0">
+            <div className={`min-w-0 ${isCollapsed ? 'xl:hidden' : ''}`}>
               <div
                 title={identity.hasInstitution ? identity.officialName : 'SIGAR PRO'}
                 className={`font-black text-xs sm:text-[13px] leading-snug line-clamp-2 ${isLight ? 'text-slate-900' : 'text-white'}`}
@@ -312,21 +330,37 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onCloseMobile}
-            className={`p-1.5 rounded-lg xl:hidden transition-colors cursor-pointer ${
-              isLight ? 'text-slate-600 hover:bg-slate-200 hover:text-slate-900' : 'text-slate-300 hover:bg-white/10 hover:text-white'
-            }`}
-            aria-label="Fechar Menu Lateral"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {onToggleCollapse && (
+              <button
+                type="button"
+                onClick={onToggleCollapse}
+                title={isCollapsed ? 'Expandir barra lateral' : 'Recolher barra lateral'}
+                aria-label={isCollapsed ? 'Expandir barra lateral' : 'Recolher barra lateral'}
+                className={`hidden xl:inline-flex p-1.5 rounded-lg transition-colors cursor-pointer ${
+                  isLight ? 'text-slate-600 hover:bg-slate-200 hover:text-slate-900' : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                {isCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              className={`p-1.5 rounded-lg xl:hidden transition-colors cursor-pointer ${
+                isLight ? 'text-slate-600 hover:bg-slate-200 hover:text-slate-900' : 'text-slate-300 hover:bg-white/10 hover:text-white'
+              }`}
+              aria-label="Fechar Menu Lateral"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Super Admin Institution Selector & 4-Portals Quick Jump */}
         {isSuper && (
-          <div className="px-3 py-2 border-b border-amber-500/30 bg-amber-500/10 space-y-2">
+          <div className={`px-3 py-2 border-b border-amber-500/30 bg-amber-500/10 space-y-2 ${isCollapsed ? 'xl:hidden' : ''}`}>
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[10px] font-bold text-amber-300">
                 <span>Instituição Ativa:</span>
@@ -414,7 +448,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         {/* Institution / Filial Context Banner */}
         <div className={`px-4 py-2 border-b flex items-center justify-between text-xs transition-colors ${
           isLight ? 'bg-slate-100/80 border-slate-200' : 'bg-black/20 border-white/10'
-        }`}>
+        } ${isCollapsed ? 'xl:hidden' : ''}`}>
           <div className="flex items-center gap-2 truncate">
             <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             <span className={`text-[11px] font-semibold truncate ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
@@ -436,7 +470,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         {/* Role Identity Tag */}
         <div className={`px-4 py-2 border-b flex items-center justify-between transition-colors ${
           isLight ? 'bg-slate-50 border-slate-200' : 'bg-black/30 border-white/10'
-        }`}>
+        } ${isCollapsed ? 'xl:hidden' : ''}`}>
           <span className={`text-[10px] font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 ${
             isLight ? 'text-slate-600' : 'text-slate-300'
           }`}>
@@ -451,7 +485,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         </div>
 
         {/* Navigation Menu strictly scoped to this profile */}
-        <div className="flex-1 overflow-y-auto px-3 py-3 space-y-1 custom-scrollbar">
+        <div className={`flex-1 overflow-y-auto ${isCollapsed ? 'px-3 xl:px-2' : 'px-3'} py-3 space-y-1 custom-scrollbar`}>
           {navItems.map((item) => {
             const isTabScoped = Boolean(item.params?.tab);
             const isActive =
@@ -462,18 +496,24 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
               <button
                 key={itemKey}
                 type="button"
+                title={item.badge ? `${item.label} (${item.badge})` : item.label}
+                aria-label={item.label}
                 onClick={() => handleNav(item.route, item.params)}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer text-left ${
+                className={`w-full flex items-center ${
+                  isCollapsed ? 'justify-between px-3 xl:justify-center xl:px-2' : 'justify-between px-3'
+                } py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer text-left ${
                   isActive ? activeItemStyle : inactiveItemStyle
                 }`}
               >
-                <div className="flex items-center gap-2.5 truncate">
-                  {item.icon}
-                  <span className="truncate">{item.label}</span>
+                <div className={`flex items-center gap-2.5 min-w-0 ${isCollapsed ? 'xl:justify-center' : ''}`}>
+                  <span className="shrink-0">{item.icon}</span>
+                  <span className={`truncate ${isCollapsed ? 'xl:hidden' : ''}`}>{item.label}</span>
                 </div>
 
                 {item.badge && (
                   <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold uppercase shrink-0 ${
+                    isCollapsed ? 'xl:hidden' : ''
+                  } ${
                     isActive
                       ? 'bg-white/20 text-white'
                       : isLight
@@ -491,7 +531,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         {/* Bottom Section: Multi-Role Switcher or Fixed Identity Badge (Section 7) */}
         <div className={`p-3.5 border-t space-y-2 transition-colors ${
           isLight ? 'border-slate-200 bg-slate-50' : 'border-slate-800 bg-[#0d1527]/90'
-        }`}>
+        } ${isCollapsed ? 'xl:hidden' : ''}`}>
           {hasMultipleRoles ? (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[11px]">

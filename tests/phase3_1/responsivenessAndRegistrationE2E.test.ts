@@ -60,7 +60,8 @@ async function main() {
   await check('3. CenterDashboard & Management views apply max-w-[1600px], min-w-0, mobile cards, and horizontal scroll containment', () => {
     const dashSrc = readWorkspaceFile('src/views/center/CenterDashboard.tsx');
     assert.ok(dashSrc.includes('max-w-[1600px]'), 'CenterDashboard deve usar max-w-[1600px] sem espaço vazio excessivo');
-    assert.ok(dashSrc.includes('flex-col xl:flex-row'), 'Hero do dashboard deve quebrar corretamente abaixo de 1280px');
+    assert.ok(dashSrc.includes('flex flex-col gap-5'), 'Hero do dashboard deve empilhar identidade e ações para nunca comprimir o título');
+    assert.ok(!dashSrc.includes('SIVERC 2.0 Homologado'), 'Selo SIVERC 2.0 Homologado removido do dashboard');
     assert.ok(dashSrc.includes('min-w-0 flex-1'), 'Título da instituição no dashboard deve ter min-w-0 flex-1 para não comprimir letras');
 
     const candSrc = readWorkspaceFile('src/views/secretariat/CandidatesManagementView.tsx');
@@ -301,6 +302,49 @@ async function main() {
     assert.ok(rulesSrc.includes('function belongsToInstitution(instId)'), 'firestore.rules define belongsToInstitution');
     assert.ok(rulesSrc.includes('allow get, list: if isSuperAdmin() || isSecretaria(institutionId);'), 'firestore.rules restringe leitura de candidaturas da subcoleção à própria secretaria');
     assert.ok(rulesSrc.includes('allow list: if isSuperAdmin() || (\n        resource != null && isSecretaria(resource.data.institutionId)\n      );'), 'applicationTracking bloqueia listagem aberta');
+  });
+
+  await check('11. Desktop Sidebar supports collapse/expand (xl:w-20 vs xl:w-72) while preserving mobile drawer', () => {
+    const appSrc = readWorkspaceFile('src/App.tsx');
+    assert.ok(appSrc.includes('desktopSidebarCollapsed'), 'App.tsx deve manter estado desktopSidebarCollapsed');
+    assert.ok(appSrc.includes('xl:pl-20') && appSrc.includes('xl:pl-72'), 'App.tsx deve ajustar padding principal entre xl:pl-20 e xl:pl-72');
+    assert.ok(appSrc.includes('onToggleDesktopSidebar'), 'App.tsx deve passar onToggleDesktopSidebar para Sidebar e AppHeader');
+
+    const sidebarSrc = readWorkspaceFile('src/components/Sidebar.tsx');
+    assert.ok(sidebarSrc.includes('xl:w-20') && sidebarSrc.includes('xl:w-72'), 'Sidebar deve alternar largura desktop entre xl:w-20 e xl:w-72');
+    assert.ok(sidebarSrc.includes('PanelLeftClose') && sidebarSrc.includes('PanelLeftOpen'), 'Sidebar deve expor ícones de recolher/expandir');
+
+    const headerSrc = readWorkspaceFile('src/components/AppHeader.tsx');
+    assert.ok(headerSrc.includes('onToggleDesktopSidebar'), 'AppHeader deve expor alternador desktop de Sidebar');
+  });
+
+  await check('12. Secretariat registration enforces rule-compliant atomic Firestore create, deduplication, and post-save confirmation', () => {
+    const fsServiceSrc = readWorkspaceFile('src/services/firestoreService.ts');
+    assert.ok(fsServiceSrc.includes('export async function createApplicationInFirestore'), 'firestoreService deve exportar createApplicationInFirestore');
+    assert.ok(fsServiceSrc.includes('buildRuleCompliantApplicationCreatePayload'), 'createApplicationInFirestore deve normalizar payload inicial com submetida/Pendente sem chaves proibidas');
+    assert.ok(fsServiceSrc.includes("status: 'submetida'"), 'Payload create deve usar status submetida');
+    assert.ok(fsServiceSrc.includes("paymentStatus: 'Pendente'"), 'Payload create deve usar paymentStatus Pendente');
+    assert.ok(fsServiceSrc.includes('APPLICATION_CREATE_FORBIDDEN_KEYS'), 'create deve remover chaves proibidas antes de allow create');
+
+    const appCtxSrc = readWorkspaceFile('src/context/AppContext.tsx');
+    assert.ok(appCtxSrc.includes('addApplicationAsync') && appCtxSrc.includes('addStudentAsync'), 'AppContext deve expor addApplicationAsync e addStudentAsync');
+    assert.ok(appCtxSrc.includes('assertNoDuplicateApplication') && appCtxSrc.includes('assertNoDuplicateStudentEnrollment'), 'AppContext deve bloquear duplicados por documento/curso');
+    assert.ok(appCtxSrc.includes('await createApplicationInFirestore(application)'), 'addApplicationAsync deve aguardar createApplicationInFirestore antes de resolver');
+
+    const privSrc = readWorkspaceFile('src/views/secretariat/PrivateRegistrationView.tsx');
+    assert.ok(privSrc.includes('await addApplicationAsync('), 'PrivateRegistrationView deve aguardar addApplicationAsync antes de confirmar');
+    assert.ok(privSrc.includes('await addStudentAsync('), 'PrivateRegistrationView deve aguardar addStudentAsync antes de confirmar');
+    assert.ok(privSrc.includes('submittingRef.current || isSubmitting'), 'PrivateRegistrationView deve bloquear duplo clique');
+    const awaitCandIdx = privSrc.indexOf('const newCand = await addApplicationAsync(');
+    const setResIdx = privSrc.indexOf('code: newCand.code');
+    assert.ok(awaitCandIdx > 0 && setResIdx > awaitCandIdx, 'Recibo da candidatura de balcão só pode ser emitido após persistência confirmada');
+
+    const candViewSrc = readWorkspaceFile('src/views/secretariat/CandidatesManagementView.tsx');
+    assert.ok(candViewSrc.includes('await addApplicationAsync('), 'CandidatesManagementView deve aguardar addApplicationAsync antes de fechar modal');
+    assert.ok(candViewSrc.includes('isSavingNewCandidate'), 'CandidatesManagementView deve impedir submissão duplicada');
+
+    const studFormSrc = readWorkspaceFile('src/views/students/StudentRegistrationForm.tsx');
+    assert.ok(studFormSrc.includes('await addStudentAsync('), 'StudentRegistrationForm deve aguardar addStudentAsync antes de navegar para o perfil');
   });
 
   console.log('\nAll SIGAR PRO responsiveness & registration E2E checks passed.');

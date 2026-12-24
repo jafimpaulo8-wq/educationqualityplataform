@@ -54,9 +54,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             }}
             className="flex items-center gap-2.5 whitespace-nowrap shrink-0 select-none"
           >
-            <span className="flex items-center justify-center w-9 h-9 rounded-lg bg-blue-800 text-white">
-              <GraduationCap className="w-5 h-5" />
-            </span>
+            <img
+              src="/sigar-logo.svg"
+              alt="SIGAR PRO"
+              className="w-9 h-9 rounded-xl shadow-xs shrink-0"
+            />
             <span className={`text-lg font-bold tracking-tight ${isLight ? 'text-slate-900' : 'text-white'}`}>
               SIGAR PRO
             </span>

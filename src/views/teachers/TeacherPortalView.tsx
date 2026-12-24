@@ -777,19 +777,9 @@ export const TeacherPortalView: React.FC = () => {
                     </span>
                   </button>
 
-                  <a
-                    href={`/emitir-certificado?inst=${encodeURIComponent(activeInstitution?.id || '')}${currentClass?.studentIds?.[0] ? `&studentId=${encodeURIComponent(currentClass.studentIds[0])}` : ''}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full p-2.5 rounded-xl border border-purple-200 dark:border-purple-900/60 bg-purple-50/60 dark:bg-purple-950/30 hover:bg-purple-100 flex items-center gap-3 text-left transition cursor-pointer"
-                  >
-                    <div className="w-8 h-8 rounded-lg bg-purple-600 text-white flex items-center justify-center shrink-0">
-                      <Sparkles className="w-4 h-4" />
-                    </div>
-                    <span className="text-xs font-bold text-purple-950 dark:text-purple-200">
-                      Emitir Certificado (Novo Separador)
-                    </span>
-                  </a>
+                  <div className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 text-[11px] text-slate-500">
+                    A emissão oficial de certificados é realizada exclusivamente pela Secretaria Académica ou Direção após homologação da pauta.
+                  </div>
 
                   <button
                     onClick={() => setActiveTab('comunicacao')}
@@ -1059,23 +1049,31 @@ export const TeacherPortalView: React.FC = () => {
                         </td>
 
                         <td className="py-3 px-4 text-center">
-                          <span className={`inline-block px-2 py-0.5 rounded font-bold text-xs ${
-                            (student.attendancePercentage || 95) >= 75
-                              ? 'bg-emerald-500/15 text-emerald-400'
-                              : 'bg-rose-500/15 text-rose-400'
-                          }`}>
-                            {student.attendancePercentage || 95}%
-                          </span>
+                          {student.attendancePercentage !== undefined && student.attendancePercentage !== null ? (
+                            <span className={`inline-block px-2 py-0.5 rounded font-bold text-xs ${
+                              student.attendancePercentage >= 75
+                                ? 'bg-emerald-500/15 text-emerald-400'
+                                : 'bg-rose-500/15 text-rose-400'
+                            }`}>
+                              {student.attendancePercentage}%
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">Sem registo</span>
+                          )}
                         </td>
 
                         <td className="py-3 px-4 text-center">
-                          <span className={`inline-block px-2.5 py-0.5 rounded font-bold text-xs ${
-                            (student.averageGrade || 14) >= 10
-                              ? 'bg-sky-500/15 text-sky-300'
-                              : 'bg-rose-500/15 text-rose-300'
-                          }`}>
-                            {(student.averageGrade || 14).toFixed(1)} / 20
-                          </span>
+                          {student.averageGrade !== undefined && student.averageGrade !== null && (student.assessments?.length || 0) > 0 ? (
+                            <span className={`inline-block px-2.5 py-0.5 rounded font-bold text-xs ${
+                              student.averageGrade >= 10
+                                ? 'bg-sky-500/15 text-sky-300'
+                                : 'bg-rose-500/15 text-rose-300'
+                            }`}>
+                              {student.averageGrade.toFixed(1)} / 20
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">Sem avaliações</span>
+                          )}
                         </td>
 
                         <td className="py-3 px-4">
@@ -1493,8 +1491,9 @@ export const TeacherPortalView: React.FC = () => {
                   {teacherAssignedStudents
                     .filter(s => !selectedClassId || s.classGroupId === selectedClassId)
                     .map(student => {
-                      const avg = student.averageGrade || 14;
-                      const isApproved = avg >= 10;
+                      const hasAssessments = (student.assessments?.length || 0) > 0 && student.averageGrade !== undefined && student.averageGrade !== null;
+                      const avg = hasAssessments ? student.averageGrade! : null;
+                      const isApproved = avg !== null && avg >= 10;
 
                       return (
                         <tr key={student.id} className="hover:bg-slate-800/40 transition-colors">
@@ -1505,28 +1504,40 @@ export const TeacherPortalView: React.FC = () => {
                             {student.fullName}
                           </td>
                           <td className="py-3 px-4 text-center font-mono">
-                            {student.assessments?.[0]?.score !== undefined ? `${student.assessments[0].score}` : '14.0'}
+                            {student.assessments?.[0]?.score !== undefined ? `${student.assessments[0].score}` : '—'}
                           </td>
                           <td className="py-3 px-4 text-center font-mono">
-                            {student.assessments?.[1]?.score !== undefined ? `${student.assessments[1].score}` : '15.0'}
+                            {student.assessments?.[1]?.score !== undefined ? `${student.assessments[1].score}` : '—'}
                           </td>
                           <td className="py-3 px-4 text-center font-mono">
-                            {student.assessments?.[2]?.score !== undefined ? `${student.assessments[2].score}` : '13.5'}
+                            {student.assessments?.[2]?.score !== undefined ? `${student.assessments[2].score}` : '—'}
                           </td>
                           <td className="py-3 px-4 text-center">
-                            <span className="font-bold text-white text-sm">
-                              {avg.toFixed(1)}
-                            </span>
-                            <span className="text-[10px] text-slate-400 block">/ 20</span>
+                            {avg !== null ? (
+                              <>
+                                <span className="font-bold text-white text-sm">
+                                  {avg.toFixed(1)}
+                                </span>
+                                <span className="text-[10px] text-slate-400 block">/ 20</span>
+                              </>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">—</span>
+                            )}
                           </td>
                           <td className="py-3 px-4 text-center">
-                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                              isApproved
-                                ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                                : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
-                            }`}>
-                              {isApproved ? 'Aprovado' : 'Reprovado'}
-                            </span>
+                            {avg === null ? (
+                              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-700/40 text-slate-300 border border-slate-600/40">
+                                Sem avaliações
+                              </span>
+                            ) : (
+                              <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                isApproved
+                                  ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                                  : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                              }`}>
+                                {isApproved ? 'Aprovado' : 'Reprovado'}
+                              </span>
+                            )}
                           </td>
                         </tr>
                       );

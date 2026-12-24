@@ -153,6 +153,13 @@ export interface DocumentBackground {
   borderColor: string;
   borderWidth: number;
   cornerOrnaments?: boolean;
+  imageUrl?: string;
+  imageOpacity?: number;
+  imageFit?: 'contain' | 'cover' | 'fill';
+  marginTopMm?: number;
+  marginRightMm?: number;
+  marginBottomMm?: number;
+  marginLeftMm?: number;
 }
 
 export interface StudioDocumentSnapshot {
@@ -181,9 +188,19 @@ export interface StudioTemplateVersion {
   documentoAtual?: StudioDocumentSnapshot;
 }
 
+export interface StudioLetterheadMetadata {
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+  uploadedBy: string;
+  side: DocumentSide;
+  storagePath?: string;
+}
+
 export interface StudioTemplate {
   id: string;
-  institutionId: string;
+  institutionId: string | null;
   name: string;
   description: string;
   category: DocumentCategory;
@@ -200,4 +217,9 @@ export interface StudioTemplate {
   updatedAt: string;
   author: string;
   isSystemDefault?: boolean;
+  origin?: 'system' | 'institution' | 'imported';
+  sourceTemplateId?: string;
+  letterheadMetadata?: StudioLetterheadMetadata[];
+  archivedAt?: string;
+  archivedBy?: string;
 }

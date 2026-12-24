@@ -153,7 +153,7 @@ export const StorageExplorerView: React.FC = () => {
     if (!confirm(`Deseja arquivar o ficheiro "${file.fileName}"?\nO ficheiro será mantido no histórico conforme a política de retenção.`)) {
       return;
     }
-    await archiveInstitutionalFile(file.id, currentUser?.email || 'admin');
+    await archiveInstitutionalFile(file.id, currentUser?.email || 'admin', currentInstitution?.id);
     addNotification({
       title: 'Ficheiro Arquivado',
       message: 'O ficheiro foi arquivado mantendo o histórico de auditoria intacto.',
@@ -163,7 +163,7 @@ export const StorageExplorerView: React.FC = () => {
   };
 
   const handleRestore = async (file: StorageFileMeta) => {
-    await restoreArchivedFile(file.id);
+    await restoreArchivedFile(file.id, currentInstitution?.id);
     addNotification({
       title: 'Ficheiro Restaurado',
       message: 'O ficheiro voltou ao estado ativo.',

@@ -111,6 +111,8 @@ export async function getOrCreateActivePrivateInvite(
     institutionId,
     slug: slug || institutionId,
     purpose: 'inscricao_privada',
+    usageMode: 'reusable',
+    useCount: 0,
     expiresAt,
     status: 'active',
     revoked: false,
@@ -203,6 +205,8 @@ export async function revokeAndRegeneratePrivateInvite(
     institutionId,
     slug: slug || institutionId,
     purpose: 'inscricao_privada',
+    usageMode: 'reusable',
+    useCount: 0,
     expiresAt,
     status: 'active',
     revoked: false,
@@ -266,6 +270,17 @@ export async function validatePrivateInvite(token: string): Promise<{
         return {
           valid: false,
           reason: 'Este link de inscrição privada expirou. Solicite um novo link à instituição.',
+          invite
+        };
+      }
+
+      const isSingleUse = invite.usageMode === 'single_use' || invite.singleUse === true || invite.maxUses === 1;
+      const useCount = typeof invite.useCount === 'number' && Number.isFinite(invite.useCount) ? invite.useCount : 0;
+      const maxUses = typeof invite.maxUses === 'number' && Number.isFinite(invite.maxUses) && invite.maxUses > 0 ? invite.maxUses : undefined;
+      if ((isSingleUse && (invite.used === true || invite.status === 'used' || useCount >= 1)) || (maxUses !== undefined && useCount >= maxUses)) {
+        return {
+          valid: false,
+          reason: 'Este convite privado já atingiu o limite de utilizações permitido.',
           invite
         };
       }

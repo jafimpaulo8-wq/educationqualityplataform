@@ -41,7 +41,7 @@ import { soundManager } from '../../utils/audio';
 import { PROVINCES_MOZAMBIQUE } from '../../data/mockData';
 import { doc, getDoc, onSnapshot, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { db, functions } from '../../services/firebase';
+import { db, functions, handleFirestoreError, OperationType } from '../../services/firebase';
 import {
   Institution,
   RegistrationApplication,
@@ -195,6 +195,7 @@ export const PublicRegistrationView: React.FC = () => {
 
   // Resolução Assíncrona e Isolada da Instituição Pública
   const [resolvedPublicInst, setResolvedPublicInst] = useState<PublicInstitution | null>(null);
+  const [isPortalPublishedRemotely, setIsPortalPublishedRemotely] = useState<boolean>(true);
   const [isLoadingInst, setIsLoadingInst] = useState<boolean>(true);
   const [slugNotFound, setSlugNotFound] = useState<boolean>(false);
   const [instLoadError, setInstLoadError] = useState<string | null>(null);
@@ -330,14 +331,17 @@ export const PublicRegistrationView: React.FC = () => {
         if (isCancelled) return;
         if (result.error) {
           setResolvedPublicInst(null);
+          setIsPortalPublishedRemotely(false);
           setSlugNotFound(false);
           setInstLoadError(result.error);
         } else if (result.institution) {
           setResolvedPublicInst(result.institution);
+          setIsPortalPublishedRemotely(result.isRemote === true);
           setSlugNotFound(false);
           setInstLoadError(null);
         } else {
           setResolvedPublicInst(null);
+          setIsPortalPublishedRemotely(false);
           setSlugNotFound(true);
           setInstLoadError(null);
         }
@@ -505,11 +509,15 @@ export const PublicRegistrationView: React.FC = () => {
         const resolved = await resolvePublicInstitutionStrictWithAliases(targetSlug);
         if (resolved.institution) {
           setResolvedPublicInst(resolved.institution);
+          setIsPortalPublishedRemotely(resolved.isRemote === true);
           setSlugNotFound(false);
           setInstLoadError(null);
-          const refreshedCourses = extractPublishedPublicCourses([resolved.institution]);
-          if (refreshedCourses.length > 0 || !errMsg) {
-            publishedOk = true;
+          if (resolved.isRemote === true) {
+            const refreshedCourses = extractPublishedPublicCourses([resolved.institution]);
+            if (refreshedCourses.length > 0 || !errMsg) {
+              publishedOk = true;
+              localOnly = false;
+            }
           }
         }
       }
@@ -577,9 +585,13 @@ export const PublicRegistrationView: React.FC = () => {
         const resolved = await resolvePublicInstitutionStrictWithAliases(targetSlug);
         if (resolved.institution) {
           setResolvedPublicInst(resolved.institution);
+          setIsPortalPublishedRemotely(resolved.isRemote === true);
           setSlugNotFound(false);
           setInstLoadError(null);
-          publishedOk = true;
+          if (resolved.isRemote === true) {
+            publishedOk = true;
+            localOnly = false;
+          }
         }
       }
 
@@ -631,6 +643,7 @@ export const PublicRegistrationView: React.FC = () => {
             if (!snap.exists()) return;
             const liveData = snap.data() as PublicInstitution;
             if ((liveData as any)?.published !== false && liveData?.institutionId === resolvedPublicInst.institutionId) {
+              setIsPortalPublishedRemotely(true);
               setResolvedPublicInst((prev) => (prev ? { ...prev, ...liveData, slug: prev.slug } : liveData));
             }
           },
@@ -1092,34 +1105,54 @@ export const PublicRegistrationView: React.FC = () => {
       if (freshRes.error) {
         throw new Error(`Não foi possível validar o portal público no servidor: ${freshRes.error}`);
       }
-      const freshInst = freshRes.institution;
-      if (!freshInst) {
-        throw new Error(
-          `O portal "/i/${resolvedPublicInst.slug}" ainda não está sincronizado em publicInstitutions/${resolvedPublicInst.slug}. A Secretaria deve clicar em "Publicar Cursos no Portal" antes de aceitar inscrições públicas.`
-        );
-      }
-      if (freshInst.onlineRegistrationConfig?.isOpen === false) {
-        throw new Error('As inscrições online desta instituição estão encerradas.');
-      }
-      const freshCourse = (freshInst.onlineRegistrationConfig?.coursesConfig || []).find(
-        c => c.courseId === selectedCourse!.courseId && c.active !== false
-      );
-      if (!freshCourse) {
-        throw new Error('O curso seleccionado já não está disponível para candidatura pública.');
-      }
-      if (isCourseSoldOut(freshCourse)) {
-        throw new Error(`As vagas para "${freshCourse.courseName}" esgotaram. Seleccione outro curso.`);
+      const remoteInst = freshRes.institution;
+      if (remoteInst) {
+        setResolvedPublicInst(remoteInst);
+        setIsPortalPublishedRemotely(true);
+      } else {
+        setIsPortalPublishedRemotely(false);
       }
 
-      const rawPrefix = (resolvedPublicInst.code || 'CAND').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+      const targetInst = remoteInst || resolvedPublicInst;
+      const targetConfig = targetInst.onlineRegistrationConfig || effectiveConfig;
+      const targetCourses = (targetConfig.coursesConfig || []).filter(c => c.active !== false);
+
+      if (targetConfig.isOpen === false) {
+        throw new Error('As inscrições online desta instituição estão encerradas.');
+      }
+      const targetCourse = targetCourses.find(c => c.courseId === selectedCourse!.courseId);
+      if (!targetCourse) {
+        throw new Error('O curso seleccionado já não está disponível para candidatura pública.');
+      }
+      if (isCourseSoldOut(targetCourse)) {
+        throw new Error(`As vagas para "${targetCourse.courseName}" esgotaram. Seleccione outro curso.`);
+      }
+
+      if (remoteInst) {
+        const serverValidation = validateFullRegistration(currentFormInput, targetConfig, targetCourses);
+        if (!serverValidation.valid) {
+          setCurrentStep(serverValidation.firstInvalidStep || 1);
+          showStepValidationErrors(serverValidation.errors, serverValidation.fieldErrors);
+          return;
+        }
+      }
+
+      const targetReqOf = (
+        key: string,
+        fallback: NormalizedRequirement = 'opcional'
+      ): NormalizedRequirement => normalizeFieldRequirement(targetConfig.requiredFields?.[key], fallback);
+
+      const rawPrefix = (targetInst.code || 'CAND').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 24);
       const prefix = rawPrefix || 'CAND';
-      const year = effectiveConfig.academicYear?.match(/\d{4}/)?.[0] || String(new Date().getFullYear());
+      const year = targetConfig.academicYear?.match(/\d{4}/)?.[0] || String(new Date().getFullYear());
       const randomTokenSuffix = Math.random().toString(36).substring(2, 8).toUpperCase().padEnd(6, 'X');
       const applicationCode = `${prefix}-${year}-${randomTokenSuffix}`;
       const trackingToken = generateSecureInvitationToken();
       const applicationId = `reg-${Date.now()}-${randomTokenSuffix.toLowerCase()}`;
-      const portalSlug = freshInst.slug;
+      const portalSlug = targetInst.slug;
       const normalizedTxCode = paymentTxCode.trim().toUpperCase();
+      const safeFullName = fullName.trim().slice(0, 200);
+      const targetCoursePrice = typeof targetCourse.price === 'number' ? targetCourse.price : coursePrice;
 
       // Construir payload apenas com campos visíveis/fornecidos (sem valores fictícios nem undefined)
       const candidatePayload: any = sanitizeFirestoreData({
@@ -1127,44 +1160,45 @@ export const PublicRegistrationView: React.FC = () => {
         code: applicationCode,
         trackingToken,
         slug: portalSlug,
-        institutionId: resolvedPublicInst.institutionId,
-        branchId: resolvedPublicInst.branches?.[0]?.id || 'branch-main',
+        institutionId: targetInst.institutionId,
+        branchId: targetInst.branches?.[0]?.id || 'branch-main',
         status: 'submetida',
-        fullName: fullName.trim(),
+        origin: 'online_portal',
+        fullName: safeFullName,
         documentType,
-        ...(reqOf('documentNumber', 'opcional') !== 'oculto' && documentNumber.trim()
+        ...(targetReqOf('documentNumber', 'opcional') !== 'oculto' && documentNumber.trim()
           ? { documentNumber: documentNumber.trim() }
           : { documentNumber: '' }),
-        ...(reqOf('birthDate', 'opcional') !== 'oculto' && birthDate ? { birthDate } : { birthDate: '' }),
-        ...(reqOf('gender', 'opcional') !== 'oculto' && gender ? { gender } : { gender: 'Outro' }),
-        ...(reqOf('phone', 'obrigatorio') !== 'oculto' && phone.trim() ? { phone: phone.trim() } : { phone: '' }),
-        ...(reqOf('email', 'opcional') !== 'oculto' && email.trim() ? { email: email.trim() } : { email: '' }),
-        ...(reqOf('province', 'opcional') !== 'oculto' && province ? { province } : { province: '' }),
-        ...(reqOf('city', 'opcional') !== 'oculto' && city.trim() ? { city: city.trim() } : { city: '' }),
-        ...(reqOf('address', 'opcional') !== 'oculto' && address.trim() ? { address: address.trim() } : {}),
-        ...(reqOf('guardianName', 'opcional') !== 'oculto' && guardianName.trim()
+        ...(targetReqOf('birthDate', 'opcional') !== 'oculto' && birthDate ? { birthDate } : { birthDate: '' }),
+        ...(targetReqOf('gender', 'opcional') !== 'oculto' && gender ? { gender } : { gender: 'Outro' }),
+        ...(targetReqOf('phone', 'obrigatorio') !== 'oculto' && phone.trim() ? { phone: phone.trim() } : { phone: '' }),
+        ...(targetReqOf('email', 'opcional') !== 'oculto' && email.trim() ? { email: email.trim() } : { email: '' }),
+        ...(targetReqOf('province', 'opcional') !== 'oculto' && province ? { province } : { province: '' }),
+        ...(targetReqOf('city', 'opcional') !== 'oculto' && city.trim() ? { city: city.trim() } : { city: '' }),
+        ...(targetReqOf('address', 'opcional') !== 'oculto' && address.trim() ? { address: address.trim() } : {}),
+        ...(targetReqOf('guardianName', 'opcional') !== 'oculto' && guardianName.trim()
           ? { guardianName: guardianName.trim() }
           : {}),
-        ...(reqOf('guardianPhone', 'opcional') !== 'oculto' && guardianPhone.trim()
+        ...(targetReqOf('guardianPhone', 'opcional') !== 'oculto' && guardianPhone.trim()
           ? { guardianPhone: guardianPhone.trim() }
           : {}),
-        ...(reqOf('guardianRelationship', 'oculto') !== 'oculto' && guardianRelationship
+        ...(targetReqOf('guardianRelationship', 'oculto') !== 'oculto' && guardianRelationship
           ? { guardianRelationship }
           : {}),
-        ...(reqOf('authorizedPickupPersons', 'oculto') !== 'oculto' && authorizedPickupPersons.trim()
+        ...(targetReqOf('authorizedPickupPersons', 'oculto') !== 'oculto' && authorizedPickupPersons.trim()
           ? { authorizedPickupPersons: authorizedPickupPersons.trim() }
           : {}),
-        ...(reqOf('nuit', 'opcional') !== 'oculto' && nuit.trim() ? { nuit: nuit.trim() } : {}),
-        ...(reqOf('previousSchool', 'opcional') !== 'oculto' && previousSchool.trim()
+        ...(targetReqOf('nuit', 'opcional') !== 'oculto' && nuit.trim() ? { nuit: nuit.trim() } : {}),
+        ...(targetReqOf('previousSchool', 'opcional') !== 'oculto' && previousSchool.trim()
           ? { previousSchool: previousSchool.trim() }
           : {}),
-        courseId: selectedCourse!.courseId,
-        courseName: selectedCourse!.courseName,
+        courseId: targetCourse.courseId,
+        courseName: targetCourse.courseName,
         regime,
         shift,
         photoUrl: candidatePhotoUrl || '',
         paymentStatus: 'Pendente',
-        paymentAmount: coursePrice,
+        paymentAmount: targetCoursePrice,
         paymentMethod,
         paymentReference: normalizedTxCode || `PEND-${applicationCode}`,
         ...(mpesaNumber.trim() ? { payerPhone: mpesaNumber.trim() } : {}),
@@ -1183,16 +1217,16 @@ export const PublicRegistrationView: React.FC = () => {
         code: applicationCode,
         applicationId,
         slug: portalSlug,
-        institutionId: resolvedPublicInst.institutionId,
+        institutionId: targetInst.institutionId,
         status: 'submetida',
-        courseId: selectedCourse!.courseId,
-        courseName: selectedCourse!.courseName,
+        courseId: targetCourse.courseId,
+        courseName: targetCourse.courseName,
         paymentStatus: 'Pendente',
-        paymentAmount: coursePrice,
+        paymentAmount: targetCoursePrice,
         regime,
         shift,
         documentsCount: documentsList.length,
-        maskedName: maskCandidateName(fullName.trim())
+        maskedName: maskCandidateName(safeFullName)
       });
 
       const payloadByteSize = getUtf8Bytes(JSON.stringify(candidatePayload));
@@ -1225,7 +1259,10 @@ export const PublicRegistrationView: React.FC = () => {
       } catch (callableErr: any) {
         const rawCode = String(callableErr?.code || '').toLowerCase();
         const rawMsg = String(callableErr?.message || '').toLowerCase();
+        const isCourseIdFormatMismatch =
+          rawCode.includes('invalid-argument') && /courseid|identificador do curso/.test(rawMsg);
         const isTransportOrIamFallback =
+          isCourseIdFormatMismatch ||
           /not-found|not found|404|failed to fetch|network|cors|unimplemented|unavailable|internal|deadline-exceeded/.test(
             `${rawCode} ${rawMsg}`
           ) ||
@@ -1246,52 +1283,63 @@ export const PublicRegistrationView: React.FC = () => {
       }
 
       if (!submittedViaServerCallable) {
-        const safeCourse = selectedCourse!.courseId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+        const safeCourse = targetCourse.courseId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
         const normDoc = documentNumber.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
         const normEmail = email.trim().toLowerCase();
         const normPhone = phone.replace(/\D/g, '');
+        const normNameKey = safeFullName
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, ' ')
+          .trim();
+        const siblingScope = normDoc.length < 4 && normNameKey ? `|name:${normNameKey}` : '';
         const dedupEntries: Array<{ id: string; hash: string }> = [];
 
         if (normDoc.length >= 4) {
-          const h = await computeSha256Hex(`${resolvedPublicInst.institutionId}|${selectedCourse!.courseId}|doc:${normDoc}`);
+          const h = await computeSha256Hex(`${targetInst.institutionId}|${targetCourse.courseId}|doc:${normDoc}`);
           dedupEntries.push({ id: `doc_${safeCourse}_${h.slice(0, 32)}`, hash: h });
         }
         if (normEmail.length >= 5 && normEmail.includes('@')) {
-          const h = await computeSha256Hex(`${resolvedPublicInst.institutionId}|${selectedCourse!.courseId}|email:${normEmail}`);
+          const h = await computeSha256Hex(
+            `${targetInst.institutionId}|${targetCourse.courseId}|email:${normEmail}${siblingScope}`
+          );
           dedupEntries.push({ id: `eml_${safeCourse}_${h.slice(0, 32)}`, hash: h });
         }
         if (normPhone.length >= 6) {
-          const h = await computeSha256Hex(`${resolvedPublicInst.institutionId}|${selectedCourse!.courseId}|phone:${normPhone}`);
+          const h = await computeSha256Hex(
+            `${targetInst.institutionId}|${targetCourse.courseId}|phone:${normPhone}${siblingScope}`
+          );
           dedupEntries.push({ id: `phn_${safeCourse}_${h.slice(0, 32)}`, hash: h });
         }
 
         const batch = writeBatch(db);
         const nowServer = serverTimestamp();
+        const nowIso = new Date().toISOString();
 
         batch.set(
-          doc(db, 'institutions', resolvedPublicInst.institutionId, 'applications', finalAppId),
-          { ...candidatePayload, id: finalAppId, code: finalCode, trackingToken: finalTrackingToken, createdAt: nowServer }
+          doc(db, 'institutions', targetInst.institutionId, 'applications', finalAppId),
+          { ...candidatePayload, id: finalAppId, code: finalCode, trackingToken: finalTrackingToken, submittedAt: nowIso, createdAt: nowServer }
         );
         batch.set(
           doc(db, 'applications', finalAppId),
-          { ...candidatePayload, id: finalAppId, code: finalCode, trackingToken: finalTrackingToken, createdAt: nowServer }
+          { ...candidatePayload, id: finalAppId, code: finalCode, trackingToken: finalTrackingToken, submittedAt: nowIso, createdAt: nowServer }
         );
         batch.set(
           doc(db, 'applicationTracking', finalTrackingToken),
-          { ...trackingPayload, applicationId: finalAppId, code: finalCode, token: finalTrackingToken, createdAt: nowServer }
+          { ...trackingPayload, applicationId: finalAppId, code: finalCode, token: finalTrackingToken, submittedAt: nowIso, createdAt: nowServer }
         );
         batch.set(
           doc(db, 'applicationTracking', finalCode),
-          { ...trackingPayload, applicationId: finalAppId, code: finalCode, token: finalTrackingToken, createdAt: nowServer }
+          { ...trackingPayload, applicationId: finalAppId, code: finalCode, token: finalTrackingToken, submittedAt: nowIso, createdAt: nowServer }
         );
 
-        const nowIso = new Date().toISOString();
         for (const entry of dedupEntries) {
           batch.set(
-            doc(db, 'institutions', resolvedPublicInst.institutionId, 'courseApplicationDedup', entry.id),
+            doc(db, 'institutions', targetInst.institutionId, 'courseApplicationDedup', entry.id),
             {
-              institutionId: resolvedPublicInst.institutionId,
-              courseId: selectedCourse!.courseId,
+              institutionId: targetInst.institutionId,
+              courseId: targetCourse.courseId,
               dedupHash: entry.hash,
               createdAt: nowIso
             }
@@ -1301,25 +1349,33 @@ export const PublicRegistrationView: React.FC = () => {
         try {
           await batch.commit();
         } catch (batchErr: any) {
+          try {
+            handleFirestoreError(batchErr, OperationType.CREATE, `applications/${finalAppId}`);
+          } catch {
+            // Diagnóstico estruturado registado sem interromper o tratamento amigável abaixo
+          }
           if (batchErr?.code === 'permission-denied') {
-            if (!freshRes.institution) {
+            if (!remoteInst) {
               throw new Error(
-                `O portal "/i/${resolvedPublicInst.slug}" está visível no catálogo, mas o envio directo no servidor aguarda a sincronização do documento publicInstitutions/${resolvedPublicInst.slug} pela Secretaria.`
+                `O portal "/i/${targetInst.slug}" está visível no catálogo, mas as regras do servidor aguardam a publicação pela Secretaria ou activação da instituição.`
               );
             }
             throw new Error(
-              'Não foi possível registar a candidatura: já existe uma inscrição para este curso com o mesmo documento/e-mail/telefone ou as regras do portal recusaram o pedido.'
+              'Não foi possível registar a candidatura: já existe uma inscrição para este curso com os mesmos dados ou as regras do portal recusaram o pedido.'
             );
           }
           throw batchErr;
         }
       }
 
+      const submittedAtIso = new Date().toISOString();
       const createdLocal = addApplication({
         ...candidatePayload,
         id: finalAppId,
         code: finalCode,
         trackingToken: finalTrackingToken,
+        origin: 'online_portal',
+        submittedAt: submittedAtIso,
         createdAt: new Date().toLocaleString('pt-MZ'),
         skipFirestoreSync: true
       });
@@ -2170,7 +2226,7 @@ export const PublicRegistrationView: React.FC = () => {
                     <span className="text-slate-500 block text-[10px]">Estado da Candidatura</span>
                     <span className={`font-semibold flex items-center gap-1 ${isLight ? 'text-amber-700' : 'text-amber-400'}`}>
                       <Clock className="w-3 h-3" />
-                      Submetida (Em Análise)
+                      Pendente (Aguarda Aprovação)
                     </span>
                   </div>
                   <div>
@@ -2370,6 +2426,33 @@ export const PublicRegistrationView: React.FC = () => {
                         : 'Confira os valores, requisitos de ingresso e vagas disponíveis desta instituição.'}
                     </p>
                   </div>
+
+                  {!isLoadingInst && !isPortalPublishedRemotely && !isPreviewAuthorized && (
+                    <div
+                      role="status"
+                      className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
+                        isLight ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                        <p className="leading-relaxed">
+                          Este portal ainda aguarda publicação na base de dados em nuvem pela Secretaria ou Direção da {resolvedPublicInst.name}. Pode consultar os cursos, mas o envio de candidaturas online só ficará disponível após a publicação.
+                        </p>
+                      </div>
+                      {canAuthenticatedStaffPublishPortal && (
+                        <button
+                          type="button"
+                          disabled={isPublishingFromPortal}
+                          onClick={() => void handlePublishPortalDirectly(resolvedPublicInst.slug)}
+                          className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+                        >
+                          {isPublishingFromPortal ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                          <span>{isPublishingFromPortal ? 'A publicar...' : 'Publicar Portal Agora'}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   {activeCourses.length === 0 ? (
                     <div className={`p-8 rounded-2xl border text-center space-y-3 ${subPanelClass}`}>
@@ -3636,6 +3719,33 @@ export const PublicRegistrationView: React.FC = () => {
                     </label>
                   </div>
 
+                  {!isLoadingInst && !isPortalPublishedRemotely && !isPreviewAuthorized && !submitErrorMsg && (
+                    <div
+                      role="status"
+                      className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
+                        isLight ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                        <p className="leading-relaxed">
+                          O portal "/i/{resolvedPublicInst.slug}" ainda não está publicado na nuvem. Peça à Secretaria ou Direção da instituição para publicar o portal antes de submeter a candidatura.
+                        </p>
+                      </div>
+                      {canAuthenticatedStaffPublishPortal && (
+                        <button
+                          type="button"
+                          disabled={isPublishingFromPortal}
+                          onClick={() => void handlePublishPortalDirectly(resolvedPublicInst.slug)}
+                          className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+                        >
+                          {isPublishingFromPortal ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                          <span>{isPublishingFromPortal ? 'A publicar...' : 'Publicar / Sincronizar Portal Agora'}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   {submitErrorMsg && (
                     <div
                       role="alert"
@@ -3645,9 +3755,22 @@ export const PublicRegistrationView: React.FC = () => {
                     >
                       <div className="flex items-start gap-2.5 min-w-0">
                         <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-                        <div className="min-w-0">
-                          <p className="font-bold">Erro ao submeter candidatura</p>
-                          <p className="mt-0.5 leading-relaxed">{submitErrorMsg}</p>
+                        <div className="min-w-0 space-y-2">
+                          <div>
+                            <p className="font-bold">Erro ao submeter candidatura</p>
+                            <p className="mt-0.5 leading-relaxed">{submitErrorMsg}</p>
+                          </div>
+                          {canAuthenticatedStaffPublishPortal && !isPortalPublishedRemotely && (
+                            <button
+                              type="button"
+                              disabled={isPublishingFromPortal}
+                              onClick={() => void handlePublishPortalDirectly(resolvedPublicInst.slug)}
+                              className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              {isPublishingFromPortal ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                              <span>{isPublishingFromPortal ? 'A publicar...' : 'Publicar / Sincronizar Portal Agora'}</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                       <button
@@ -3761,7 +3884,9 @@ export const PublicRegistrationView: React.FC = () => {
                           : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
                       }`}
                     >
-                      {lookedUpApplication.status}
+                      {lookedUpApplication.status === 'submetida' || lookedUpApplication.status === 'Pendente'
+                        ? 'Pendente'
+                        : lookedUpApplication.status}
                     </span>
                   </div>
 

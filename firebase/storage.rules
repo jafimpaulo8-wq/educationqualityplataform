@@ -3,6 +3,8 @@ service firebase.storage {
   match /b/{bucket}/o {
     // =========================================================================
     // STORAGE RULES SIGAR PRO — ISOLAMENTO MULTI-INSTITUCIONAL & DEFAULT-DENY
+    // Fase 5A: Validação de utilizador ativo, caminhos privados, bloqueio de
+    // exclusão física de documentos emitidos/contratos e compatibilidade SIVEC.
     // =========================================================================
 
     function isSignedIn() {
@@ -18,8 +20,8 @@ service firebase.storage {
     // SUPER_ADMIN exclusivo: moztechwavenacala8@gmail.com ou UID canónico com e-mail verificado
     function isSuperAdmin() {
       return isVerifiedEmail() && (
-        (('email' in request.auth.token) && request.auth.token.email == 'moztechwavenacala8@gmail.com') ||
-        (request.auth.uid == '2dRLWqnY1zf1MlR9rZYhAKPvGbV2' && (!('email' in request.auth.token) || request.auth.token.email == 'moztechwavenacala8@gmail.com'))
+        (('email' in request.auth.token) && request.auth.token.email.lower() == 'moztechwavenacala8@gmail.com') ||
+        (request.auth.uid == '2dRLWqnY1zf1MlR9rZYhAKPvGbV2' && (!('email' in request.auth.token) || request.auth.token.email.lower() == 'moztechwavenacala8@gmail.com'))
       );
     }
 
@@ -32,44 +34,101 @@ service firebase.storage {
       return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
     }
 
+    function isUserDocActive(u) {
+      return (!('disabled' in u) || u.disabled != true) &&
+        (!('status' in u) || !(u.status in ['Inativo', 'Inactivo', 'Suspenso', 'Suspensa', 'Revogado', 'Revogada', 'Bloqueado', 'Bloqueada'])) &&
+        (!('estado' in u) || !(u.estado in ['inativo', 'inactivo', 'suspenso', 'suspensa', 'revogado', 'revogada', 'bloqueado', 'bloqueada', 'pendente']));
+    }
+
+    function isActiveCeuAzulDirector(instId) {
+      return instId == 'ceu-azul-nacala' &&
+        isVerifiedEmail() &&
+        ('email' in request.auth.token) &&
+        request.auth.token.email.lower() == 'jafimpaulo8@gmail.com' &&
+        (!hasUserProfileDoc() || isUserDocActive(userProfileDoc()));
+    }
+
+    function userDataBelongsToInst(u, instId) {
+      return (('institutionId' in u) && u.institutionId == instId) ||
+        (('institutionIds' in u) && u.institutionIds is list && instId in u.institutionIds) ||
+        (('ownedInstitutions' in u) && u.ownedInstitutions is list && instId in u.ownedInstitutions);
+    }
+
+    function hasRoleInProfile(u, allowedRoles) {
+      return (('role' in u) && u.role in allowedRoles) ||
+        (('roles' in u) && u.roles is list && u.roles.hasAny(allowedRoles));
+    }
+
     function belongsToInstitution(instId) {
       return isSignedIn() &&
         instId is string &&
-        instId.size() > 0 && (
-          (('institutionId' in request.auth.token) && request.auth.token.institutionId == instId) ||
-          (hasUserProfileDoc() && ('institutionId' in userProfileDoc()) && userProfileDoc().institutionId == instId)
+        instId.size() > 0 &&
+        instId.size() <= 128 && (
+          isActiveCeuAzulDirector(instId) ||
+          (hasUserProfileDoc() && isUserDocActive(userProfileDoc()) && userDataBelongsToInst(userProfileDoc(), instId))
         );
     }
 
+    // Exige perfil Firestore ativo pertencente à própria instituição (nunca confia apenas em claims isolados)
     function hasInstitutionRole(instId, allowedRoles) {
-      return isSuperAdmin() || (
-        belongsToInstitution(instId) && (
-          (('role' in request.auth.token) && request.auth.token.role in allowedRoles) ||
-          (hasUserProfileDoc() && ('role' in userProfileDoc()) && userProfileDoc().role in allowedRoles)
-        )
+      return isSuperAdmin() || isActiveCeuAzulDirector(instId) || (
+        belongsToInstitution(instId) &&
+        hasUserProfileDoc() &&
+        isUserDocActive(userProfileDoc()) &&
+        hasRoleInProfile(userProfileDoc(), allowedRoles)
       );
+    }
+
+    function isInstAdmin(instId) {
+      return hasInstitutionRole(instId, [
+        'ADMIN_INSTITUICAO', 'admin_instituicao', 'Admin Instituição',
+        'ADMIN', 'admin', 'Administrador', 'administrador', 'ADMIN_INSTITUCIONAL',
+        'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director', 'diretor',
+        'Diretor Geral', 'Director Geral', 'diretor_geral', 'director_geral', 'DIRETOR_GERAL', 'DIRECTOR_GERAL',
+        'Diretor Executivo', 'Director Executivo', 'diretor_executivo', 'director_executivo', 'DIRETOR_EXECUTIVO', 'DIRECTOR_EXECUTIVO',
+        'CEO', 'ceo'
+      ]);
     }
 
     function isInstSecretaria(instId) {
       return hasInstitutionRole(instId, [
-        'ADMIN_INSTITUICAO', 'DIRETOR', 'director', 'CEO', 'SECRETARIA', 'secretaria'
+        'ADMIN_INSTITUICAO', 'admin_instituicao', 'Admin Instituição',
+        'ADMIN', 'admin', 'Administrador', 'administrador', 'ADMIN_INSTITUCIONAL',
+        'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director', 'diretor',
+        'Diretor Geral', 'Director Geral', 'DIRETOR_GERAL', 'DIRECTOR_GERAL',
+        'Diretor Executivo', 'Director Executivo', 'diretor_executivo', 'director_executivo', 'DIRETOR_EXECUTIVO', 'DIRECTOR_EXECUTIVO',
+        'Coordenador Geral', 'coordenador_geral', 'COORDENADOR_GERAL', 'Coordenador', 'coordenador', 'COORDENADOR',
+        'CEO', 'ceo',
+        'SECRETARIA', 'secretaria', 'Secretaria', 'Secretária',
+        'SECRETARIA_ACADEMICA', 'secretaria_academica',
+        'Secretaria Académica', 'Secretária Académica', 'Secretaria Acadêmica', 'Secretária Acadêmica'
       ]);
     }
 
     function isInstFinanceiro(instId) {
       return hasInstitutionRole(instId, [
-        'ADMIN_INSTITUICAO', 'DIRETOR', 'director', 'CEO', 'FINANCEIRO', 'financeiro'
+        'ADMIN_INSTITUICAO', 'admin_instituicao', 'ADMIN', 'admin', 'Administrador', 'administrador',
+        'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director', 'diretor',
+        'Diretor Geral', 'Director Geral', 'DIRETOR_GERAL', 'DIRECTOR_GERAL',
+        'Diretor Executivo', 'Director Executivo', 'diretor_executivo', 'director_executivo', 'DIRETOR_EXECUTIVO', 'DIRECTOR_EXECUTIVO',
+        'CEO', 'ceo', 'FINANCEIRO', 'financeiro', 'TESOURARIA', 'tesouraria'
+      ]);
+    }
+
+    function isInstDocente(instId) {
+      return hasInstitutionRole(instId, [
+        'ADMIN_INSTITUICAO', 'admin_instituicao', 'ADMIN', 'admin', 'Administrador', 'administrador',
+        'DIRETOR', 'DIRECTOR', 'Director', 'Diretor', 'director', 'diretor',
+        'Diretor Geral', 'Director Geral', 'DIRETOR_GERAL', 'DIRECTOR_GERAL',
+        'Diretor Executivo', 'Director Executivo', 'diretor_executivo', 'director_executivo', 'DIRETOR_EXECUTIVO', 'DIRECTOR_EXECUTIVO',
+        'Coordenador Geral', 'coordenador_geral', 'COORDENADOR_GERAL', 'Coordenador', 'coordenador', 'COORDENADOR',
+        'PROFESSOR', 'FORMADOR', 'professor', 'formador', 'DOCENTE', 'docente'
       ]);
     }
 
     function isInstStaff(instId) {
-      return hasInstitutionRole(instId, [
-        'ADMIN_INSTITUICAO', 'DIRETOR', 'director', 'CEO',
-        'SECRETARIA', 'secretaria',
-        'FINANCEIRO', 'financeiro',
-        'PROFESSOR', 'FORMADOR', 'professor', 'formador',
-        'PORTEIRO', 'porteiro'
-      ]);
+      return isInstAdmin(instId) || isInstSecretaria(instId) || isInstFinanceiro(instId) || isInstDocente(instId) ||
+        hasInstitutionRole(instId, ['PORTEIRO', 'porteiro']);
     }
 
     function isValidCvUpload(fileName) {
@@ -84,54 +143,143 @@ service firebase.storage {
         );
     }
 
+    function isValidImageUpload(maxBytes) {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= maxBytes &&
+        request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    function isValidPdfUpload(maxBytes) {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= maxBytes &&
+        request.resource.contentType == 'application/pdf';
+    }
+
+    function isValidDocumentOrImageUpload(maxBytes) {
+      return isValidPdfUpload(maxBytes) || isValidImageUpload(maxBytes);
+    }
+
     function isInstRecruitmentStaff(instId) {
-      return isSuperAdmin() ||
-        hasInstitutionRole(instId, ['ADMIN_INSTITUICAO', 'DIRETOR', 'director', 'CEO', 'ceo']) || (
-          hasInstitutionRole(instId, ['SECRETARIA', 'secretaria']) &&
-          hasUserProfileDoc() &&
-          ('permissions' in userProfileDoc()) &&
-          userProfileDoc().permissions is list &&
-          userProfileDoc().permissions.hasAny(['vagas.manage', 'vagas.review_applications', 'publish_vacancies', 'manage_recruitment'])
-        );
+      return isInstAdmin(instId) || (
+        isInstSecretaria(instId) &&
+        hasUserProfileDoc() &&
+        ('permissions' in userProfileDoc()) &&
+        userProfileDoc().permissions is list &&
+        userProfileDoc().permissions.hasAny(['vagas.manage', 'vagas.review_applications', 'publish_vacancies', 'manage_recruitment'])
+      );
     }
 
     // Currículos e anexos de candidaturas de emprego (privado a gestores de recrutamento da instituição)
     match /institutions/{instId}/jobApplications/{applicationId}/{fileName} {
       allow read: if isInstRecruitmentStaff(instId);
-      allow write: if isInstRecruitmentStaff(instId) && isValidCvUpload(fileName);
+      allow create, update: if isInstRecruitmentStaff(instId) && isValidCvUpload(fileName);
+      allow delete: if false;
     }
 
-    // Fotografias de perfil de estudantes (isoladas por instituição)
+    // Fotografias de perfil de estudantes (privadas e isoladas por instituição)
     match /institutions/{instId}/students/{studentId}/photos/{fileName} {
-      allow read: if isSuperAdmin() || isInstStaff(instId);
-      allow write: if (isSuperAdmin() || isInstSecretaria(instId)) &&
-        request.resource != null &&
-        request.resource.size > 0 &&
-        request.resource.size <= 2 * 1024 * 1024 &&
-        request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow read: if isInstStaff(instId);
+      allow create, update: if isInstSecretaria(instId) && isValidImageUpload(2 * 1024 * 1024);
+      allow delete: if isInstAdmin(instId);
     }
 
-    // Certificados & Diplomas Oficiais SIVEC (verificáveis publicamente por URL/QR, escrita restrita)
+    // Compatibilidade com caminho legado de fotos de estudantes em storageService.ts
+    match /institutions/{instId}/students/{studentId}/{fileName} {
+      allow read: if isInstStaff(instId);
+      allow create, update: if isInstSecretaria(instId) && isValidImageUpload(2 * 1024 * 1024);
+      allow delete: if isInstAdmin(instId);
+    }
+
+    // Certificados & Diplomas Oficiais SIVEC:
+    // - Leitura directa via SDK/REST restrita a staff autenticado da instituição
+    //   (tokens de download antigos não são revogados; novos downloads usam URL assinado temporário)
+    // - Bloqueia listagem pública, sobrescrita e exclusão física
     match /institutions/{instId}/certificates/{certId}/{fileName} {
-      allow read: if true;
-      allow write: if (isSuperAdmin() || isInstSecretaria(instId)) &&
-        request.resource != null &&
-        request.resource.size > 0 &&
-        request.resource.size <= 5 * 1024 * 1024 &&
-        request.resource.contentType == 'application/pdf';
+      allow get: if isInstStaff(instId);
+      allow list: if isInstStaff(instId);
+      allow create: if isInstSecretaria(instId) && isValidPdfUpload(5 * 1024 * 1024);
+      allow update: if false;
+      allow delete: if false;
     }
 
-    // Faturas e Recibos Financeiros (estritamente restrito ao Financeiro/Direcção da instituição)
+    // Faturas e Recibos Financeiros (estritamente restrito ao Financeiro/Direção da instituição)
     match /institutions/{instId}/finance/{receiptId}/{fileName} {
-      allow read: if isSuperAdmin() || isInstFinanceiro(instId);
-      allow write: if (isSuperAdmin() || isInstFinanceiro(instId)) &&
+      allow read: if isInstFinanceiro(instId);
+      allow create: if isInstFinanceiro(instId) && isValidDocumentOrImageUpload(5 * 1024 * 1024);
+      allow update, delete: if false;
+    }
+
+    // Comprovativos de pagamento submetidos (privado ao Financeiro/Secretaria da instituição)
+    match /institutions/{instId}/proofs/{paymentId}/{fileName} {
+      allow read: if isInstFinanceiro(instId) || isInstSecretaria(instId);
+      allow create: if isInstFinanceiro(instId) && isValidDocumentOrImageUpload(5 * 1024 * 1024);
+      allow update, delete: if false;
+    }
+
+    // Contratos assinados e termos jurídicos (acesso privado; sem sobrescrita nem exclusão física)
+    match /institutions/{instId}/contracts/{contractId}/{fileName} {
+      allow read: if isInstSecretaria(instId) || isInstFinanceiro(instId);
+      allow create: if isInstSecretaria(instId) && isValidPdfUpload(5 * 1024 * 1024);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Modelos do Document Studio (acesso privado à equipa administrativa/secretaria/docente; sem PORTEIRO)
+    match /institutions/{instId}/templates/{templateId}/{fileName} {
+      allow read: if isInstSecretaria(instId) || isInstDocente(instId);
+      allow create, update: if isInstSecretaria(instId) && (
+        isValidDocumentOrImageUpload(5 * 1024 * 1024) ||
+        (
+          request.resource != null &&
+          request.resource.size > 0 &&
+          request.resource.size <= 2 * 1024 * 1024 &&
+          request.resource.contentType == 'application/json'
+        )
+      );
+      allow delete: if false;
+    }
+
+    // Papéis timbrados frente/verso importados para o Document Studio (restrito a Secretaria/Admin/Direção)
+    match /institutions/{instId}/letterheads/{templateId}/{fileName} {
+      allow read: if isInstSecretaria(instId);
+      allow create, update: if isInstSecretaria(instId) && isValidDocumentOrImageUpload(5 * 1024 * 1024);
+      allow delete: if false;
+    }
+
+    // Assinaturas, rubricas e carimbos oficiais (leitura e escrita restritas a Admin/Direção da própria instituição)
+    match /institutions/{instId}/signatures/{signerId}/{fileName} {
+      allow read: if isInstAdmin(instId);
+      allow create, update: if isInstAdmin(instId) &&
         request.resource != null &&
         request.resource.size > 0 &&
-        request.resource.size <= 5 * 1024 * 1024 &&
+        request.resource.size <= 1024 * 1024 &&
+        request.resource.contentType.matches('image/(png|webp)');
+      allow delete: if false;
+    }
+
+    // Documentos institucionais e pessoais de formandos (BI, declarações, fichas; bloqueado a PORTEIRO)
+    match /institutions/{instId}/documents/{docId}/{fileName} {
+      allow read: if isInstSecretaria(instId) || isInstFinanceiro(instId);
+      allow create, update: if isInstSecretaria(instId) && isValidDocumentOrImageUpload(5 * 1024 * 1024);
+      allow delete: if false;
+    }
+
+    // Materiais didáticos da instituição
+    match /institutions/{instId}/materials/{materialId}/{fileName} {
+      allow read: if isInstStaff(instId);
+      allow create, update: if (isInstDocente(instId) || isInstSecretaria(instId)) &&
+        request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 10 * 1024 * 1024 &&
         (
           request.resource.contentType == 'application/pdf' ||
+          request.resource.contentType == 'application/msword' ||
+          request.resource.contentType == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
           request.resource.contentType.matches('image/(jpeg|png|webp)')
         );
+      allow delete: if isInstAdmin(instId);
     }
 
     // Default-Deny estrito para todos os demais caminhos

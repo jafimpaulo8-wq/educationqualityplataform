@@ -17,17 +17,30 @@ import {
   UploadCloud, 
   Paperclip, 
   Trash2, 
-  AlertCircle
+  AlertCircle,
+  AlertTriangle,
+  UserPlus,
+  RefreshCw
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { compressImageToBase64 } from '../../services/publicInstitutionService';
 import { PROVINCES_MOZAMBIQUE } from '../../data/mockData';
-import { StudentAttachedDocument, StudentStatus } from '../../types';
+import { EnrollmentStatus, StudentAttachedDocument, StudentStatus } from '../../types';
 
 export const StudentRegistrationForm: React.FC = () => {
-  const { courses, classes, addStudent, navigate, activeInstitution, activeBranch, activeBranchId } = useApp();
-  const { error: toastError, success: toastSuccess } = useToast();
+  const {
+    courses,
+    classes,
+    addStudentAsync,
+    findDuplicateStudents,
+    createStudentEnrollment,
+    navigate,
+    activeInstitution,
+    activeBranchId
+  } = useApp();
+  const { error: toastError, success: toastSuccess, info: toastInfo } = useToast();
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // 1. Identificação Pessoal
   const [fullName, setFullName] = useState('');
@@ -37,6 +50,10 @@ export const StudentRegistrationForm: React.FC = () => {
   const [documentType, setDocumentType] = useState<'BI' | 'DIRE' | 'Passaporte'>('BI');
   const [documentNumber, setDocumentNumber] = useState('');
   const [nuit, setNuit] = useState('');
+
+  // Deteção de duplicados (sem fusão automática)
+  const [duplicateConfirmedDistinct, setDuplicateConfirmedDistinct] = useState(false);
+  const [showDuplicateDecisionAlert, setShowDuplicateDecisionAlert] = useState(false);
 
   // 2. Contactos & Residência
   const [phone, setPhone] = useState('+258 84 ');
@@ -64,11 +81,19 @@ export const StudentRegistrationForm: React.FC = () => {
   // 6. Observações
   const [notes, setNotes] = useState('');
 
-  // 7. Dados Acadêmicos & Matrícula
+  // 7. Dados Acadêmicos & Matrícula por Ano Letivo / Período
   const [selectedCourseId, setSelectedCourseId] = useState(courses[0]?.id || '');
   const [selectedClassId, setSelectedClassId] = useState(classes[0]?.id || '');
   const [regime, setRegime] = useState<'Laboral' | 'Pós-Laboral' | 'Híbrido' | 'Online EAD'>('Pós-Laboral');
   const [paymentStatus, setPaymentStatus] = useState<'Pago' | 'Pendente'>('Pago');
+  const [academicYear, setAcademicYear] = useState<string>(
+    activeInstitution.onlineRegistrationConfig?.academicYear || String(new Date().getFullYear())
+  );
+  const [enrollmentPeriod, setEnrollmentPeriod] = useState<string>('Anual');
+  const [classLevel, setClassLevel] = useState<string>('');
+  const [room, setRoom] = useState<string>('');
+  const [enrollmentDate, setEnrollmentDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [enrollmentStatus, setEnrollmentStatus] = useState<EnrollmentStatus>('Ativa');
   const [initialStatus, setInitialStatus] = useState<StudentStatus>('Matriculado');
 
   const availableClassesForCourse = useMemo(() => {
@@ -91,6 +116,29 @@ export const StudentRegistrationForm: React.FC = () => {
       setSelectedClassId(availableClassesForCourse[0].id);
     }
   }, [availableClassesForCourse, selectedClassId]);
+
+  useEffect(() => {
+    const classObj = availableClassesForCourse.find(c => c.id === selectedClassId) || classes.find(c => c.id === selectedClassId);
+    if (classObj?.room && !room.trim()) {
+      setRoom(classObj.room);
+    }
+  }, [selectedClassId, availableClassesForCourse, classes, room]);
+
+  // Reset confirmation flag whenever identity inputs change
+  useEffect(() => {
+    setDuplicateConfirmedDistinct(false);
+    setShowDuplicateDecisionAlert(false);
+  }, [documentNumber, fullName, birthDate, activeInstitution.id]);
+
+  const duplicateMatches = useMemo(() => {
+    if (!fullName.trim() && !documentNumber.trim()) return [];
+    return findDuplicateStudents({
+      documentNumber: documentNumber.trim() || undefined,
+      fullName: fullName.trim() || undefined,
+      birthDate: birthDate.trim() || undefined,
+      institutionId: activeInstitution.id
+    });
+  }, [documentNumber, fullName, birthDate, activeInstitution.id, findDuplicateStudents]);
 
   const handlePhotoUpload = async (file: File | undefined) => {
     if (!file) return;
@@ -125,10 +173,57 @@ export const StudentRegistrationForm: React.FC = () => {
     setAttachedDocuments(prev => prev.filter(d => d.id !== id));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleReuseExistingStudentAndEnroll = async (existingStudentId: string, existingStudentCode: string, existingName: string) => {
+    if (isSubmitting) return;
+    const courseObj = courses.find(c => c.id === selectedCourseId);
+    const classObj = availableClassesForCourse.find(c => c.id === selectedClassId) || classes.find(c => c.id === selectedClassId);
+
+    setIsSubmitting(true);
+    try {
+      await createStudentEnrollment({
+        studentId: existingStudentId,
+        academicYear: academicYear.trim() || String(new Date().getFullYear()),
+        period: enrollmentPeriod.trim() || 'Anual',
+        courseId: courseObj?.id || selectedCourseId,
+        courseName: courseObj?.name || 'Curso Geral',
+        classLevel: classLevel.trim() || undefined,
+        room: room.trim() || classObj?.room || undefined,
+        classGroupId: classObj?.id || selectedClassId,
+        classGroupName: classObj?.name || 'Turma A',
+        regime,
+        enrollmentDate: enrollmentDate || new Date().toISOString().split('T')[0],
+        status: enrollmentStatus,
+        notes: notes.trim() || undefined,
+        actorName: activeInstitution.representativeName
+      });
+
+      toastSuccess(
+        'Cadastro Reutilizado com Sucesso',
+        `Nova matrícula para ${academicYear} ligada ao cadastro permanente #${existingStudentCode} (${existingName}).`
+      );
+      navigate('alunos_perfil', { id: existingStudentId });
+    } catch (err: any) {
+      const msg = err instanceof Error ? err.message : 'Não foi possível criar nova matrícula neste período.';
+      toastError('Matrícula não Criada', msg);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim() || !documentNumber.trim()) {
-      toastError('Campos Obrigatórios', 'Por favor preencha o Nome Completo e o Número de Documento.');
+    if (isSubmitting) return;
+    if (!fullName.trim()) {
+      toastError('Campo Obrigatório', 'Por favor preencha o Nome Completo do aluno.');
+      return;
+    }
+
+    if (duplicateMatches.length > 0 && !duplicateConfirmedDistinct) {
+      setShowDuplicateDecisionAlert(true);
+      toastInfo(
+        'Possível Aluno Já Cadastrado',
+        'Foram encontrados registos compatíveis na instituição. Escolha reutilizar o cadastro existente ou confirmar nova pessoa.'
+      );
       return;
     }
 
@@ -136,66 +231,82 @@ export const StudentRegistrationForm: React.FC = () => {
     const classObj = availableClassesForCourse.find(c => c.id === selectedClassId) || classes.find(c => c.id === selectedClassId);
 
     const targetBranchId = activeBranchId !== 'todas' ? activeBranchId : (activeInstitution.branches?.[0]?.id || 'branch-default');
+    const cleanEnrollmentDate = enrollmentDate || new Date().toISOString().split('T')[0];
+    const cleanYear = academicYear.trim() || cleanEnrollmentDate.slice(0, 4);
 
-    const createdStudent = addStudent({
-      institutionId: activeInstitution.id,
-      fullName: fullName.trim(),
-      socialName: socialName.trim() || undefined,
-      gender,
-      birthDate,
-      documentType,
-      documentNumber: documentNumber.trim(),
-      nuit: nuit.trim() || undefined,
-      phone: phone.trim(),
-      whatsapp: whatsapp.trim() || phone.trim(),
-      email: email.trim(),
-      province,
-      city,
-      neighborhood: neighborhood.trim() || 'Central',
-      address: address.trim() || `${city}, ${province}`,
-      photoUrl,
-      guardianName: guardianName.trim() || 'O Próprio',
-      guardianPhone: guardianPhone.trim() || phone.trim(),
-      emergencyContact: emergencyContact.trim() || phone.trim(),
-      notes: notes.trim() || 'Matrícula efetuada via Secretaria Central com documentação regular.',
-      attachedDocuments,
-      courseId: courseObj?.id || selectedCourseId,
-      courseName: courseObj?.name || 'Curso Geral',
-      classGroupId: classObj?.id || selectedClassId,
-      classGroupName: classObj?.name || 'Turma A',
-      regime,
-      status: initialStatus,
-      enrollmentDate: new Date().toISOString().split('T')[0],
-      paymentStatus,
-      balanceOwing: paymentStatus === 'Pago' ? 0 : (courseObj?.feeMonthly || courseObj?.registrationFee || 0),
-      attendancePercentage: 100,
-      averageGrade: 0,
-      assessments: [],
-      branchId: targetBranchId,
-      historyEvents: [
-        {
-          id: `he-${Date.now()}`,
-          date: new Date().toISOString().split('T')[0],
-          title: 'Matrícula Inicial Efetivada',
-          category: 'matrícula',
-          description: `Ingresso registrado no curso ${courseObj?.name || 'Geral'} (${regime}) na turma ${classObj?.name || 'A'}.`,
-          recordedBy: activeInstitution.representativeName
-        }
-      ],
-      auditTrail: [
-        {
-          id: `aud-${Date.now()}`,
-          timestamp: new Date().toLocaleString('pt-MZ'),
-          actorName: activeInstitution.representativeName,
-          actorRole: 'Secretaria / Direção',
-          action: 'CADASTRO_COMPLETO_ALUNO',
-          details: `Novo processo gerado com ${attachedDocuments.length} documentos anexados.`
-        }
-      ]
-    });
+    setIsSubmitting(true);
+    try {
+      const createdStudent = await addStudentAsync({
+        institutionId: activeInstitution.id,
+        fullName: fullName.trim(),
+        socialName: socialName.trim() || undefined,
+        gender,
+        birthDate,
+        documentType,
+        documentNumber: documentNumber.trim(),
+        nuit: nuit.trim() || undefined,
+        phone: phone.trim(),
+        whatsapp: whatsapp.trim() || phone.trim(),
+        email: email.trim(),
+        province,
+        city,
+        neighborhood: neighborhood.trim() || 'Central',
+        address: address.trim() || `${city}, ${province}`,
+        photoUrl,
+        guardianName: guardianName.trim() || 'O Próprio',
+        guardianPhone: guardianPhone.trim() || phone.trim(),
+        emergencyContact: emergencyContact.trim() || phone.trim(),
+        notes: notes.trim() || 'Matrícula efetuada via Secretaria Central com documentação regular.',
+        attachedDocuments,
+        courseId: courseObj?.id || selectedCourseId,
+        courseName: courseObj?.name || 'Curso Geral',
+        classGroupId: classObj?.id || selectedClassId,
+        classGroupName: classObj?.name || 'Turma A',
+        regime,
+        status: enrollmentStatus === 'Pendente' ? 'Pré-inscrito' : initialStatus,
+        enrollmentDate: cleanEnrollmentDate,
+        academicYear: cleanYear,
+        enrollmentPeriod: enrollmentPeriod.trim() || 'Anual',
+        classLevel: classLevel.trim() || undefined,
+        room: room.trim() || classObj?.room || undefined,
+        enrollmentStatus,
+        allowDuplicateConfirmed: duplicateConfirmedDistinct,
+        paymentStatus,
+        balanceOwing: paymentStatus === 'Pago' ? 0 : (courseObj?.feeMonthly || courseObj?.registrationFee || 0),
+        attendancePercentage: 100,
+        averageGrade: 0,
+        assessments: [],
+        branchId: targetBranchId,
+        historyEvents: [
+          {
+            id: `he-${Date.now()}`,
+            date: cleanEnrollmentDate,
+            title: `Matrícula Inicial Efetivada (${cleanYear})`,
+            category: 'matrícula',
+            description: `Ingresso registrado no curso ${courseObj?.name || 'Geral'} (${regime}) na turma ${classObj?.name || 'A'}${classLevel.trim() ? ` • ${classLevel.trim()}` : ''}.`,
+            recordedBy: activeInstitution.representativeName
+          }
+        ],
+        auditTrail: [
+          {
+            id: `aud-${Date.now()}`,
+            timestamp: new Date().toLocaleString('pt-MZ'),
+            actorName: activeInstitution.representativeName,
+            actorRole: 'Secretaria / Direção',
+            action: 'CADASTRO_COMPLETO_ALUNO',
+            details: `Novo processo gerado com ${attachedDocuments.length} documentos anexados (${cleanYear}).`
+          }
+        ]
+      });
 
-    // Directly open the comprehensive student profile!
-    navigate('alunos_perfil', { id: createdStudent.id });
+      toastSuccess('Aluno Matriculado', `Processo #${createdStudent.code} (${cleanYear}) gravado com sucesso.`);
+      navigate('alunos_perfil', { id: createdStudent.id });
+    } catch (err: any) {
+      const msg = err instanceof Error ? err.message : 'Erro ao gravar cadastro no servidor.';
+      toastError('Falha ao Gravar Cadastro', msg);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -372,10 +483,11 @@ export const StudentRegistrationForm: React.FC = () => {
 
             {/* BI / Número do Documento */}
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-300">BI / Número do Documento *</label>
+              <label className="text-xs font-semibold text-slate-300">
+                BI / Número do Documento <span className="text-[10px] text-slate-500 font-normal">(Opcional se ainda sem BI)</span>
+              </label>
               <input
                 type="text"
-                required
                 placeholder="Ex: 110293847182A"
                 value={documentNumber}
                 onChange={(e) => setDocumentNumber(e.target.value)}
@@ -395,6 +507,101 @@ export const StudentRegistrationForm: React.FC = () => {
               />
             </div>
           </div>
+
+          {/* Alerta de Deteção Básica de Duplicados (Nunca faz fusão automática) */}
+          {duplicateMatches.length > 0 && (
+            <div
+              className={`rounded-2xl p-4 border space-y-3 transition-all ${
+                duplicateConfirmedDistinct
+                  ? 'bg-emerald-950/20 border-emerald-500/30'
+                  : showDuplicateDecisionAlert
+                    ? 'bg-rose-950/25 border-rose-500/50 shadow-lg shadow-rose-950/20'
+                    : 'bg-amber-950/25 border-amber-500/40'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle
+                    className={`w-5 h-5 shrink-0 mt-0.5 ${
+                      duplicateConfirmedDistinct ? 'text-emerald-400' : 'text-amber-400'
+                    }`}
+                  />
+                  <div>
+                    <h4 className="text-xs sm:text-sm font-bold text-white">
+                      {duplicateConfirmedDistinct
+                        ? 'Confirmado pela Secretaria: Novo Cadastro Permanente Distinto'
+                        : 'Possível Aluno Já Cadastrado Nesta Instituição'}
+                    </h4>
+                    <p className="text-[11px] text-slate-300 mt-0.5 leading-relaxed">
+                      {duplicateConfirmedDistinct
+                        ? 'O cadastro será criado como uma nova ficha permanente sem alterar nem fundir os registos existentes.'
+                        : 'Para evitar duplicação de fichas pessoais, selecione se pretende reutilizar um cadastro permanente existente para criar a nova matrícula do período, ou confirmar que se trata de outra pessoa.'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {!duplicateConfirmedDistinct && (
+                <div className="space-y-2.5">
+                  {duplicateMatches.map((match) => (
+                    <div
+                      key={match.student.id}
+                      className="p-3 rounded-xl bg-slate-950/90 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                            {match.student.code}
+                          </span>
+                          <span className="text-xs font-bold text-white truncate">
+                            {match.student.fullName}
+                          </span>
+                          <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
+                            {match.matchedBy === 'documentNumber' ? 'Correspondência por BI/Doc' : 'Nome + Data de Nascimento'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-400">
+                          {match.reason} • Nascimento: {match.student.birthDate || '—'} • Último curso: {match.student.courseName || '—'}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={() =>
+                            handleReuseExistingStudentAndEnroll(
+                              match.student.id,
+                              match.student.code,
+                              match.student.fullName
+                            )
+                          }
+                          className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>É o mesmo aluno — Reutilizar &amp; Matricular ({academicYear})</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDuplicateConfirmedDistinct(true);
+                        setShowDuplicateDecisionAlert(false);
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <UserPlus className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>É outra pessoa — Confirmar novo cadastro permanente</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* ===================================================================
@@ -552,17 +759,59 @@ export const StudentRegistrationForm: React.FC = () => {
         </div>
 
         {/* ===================================================================
-            SEÇÃO 4: CURSO, TURMA & REGIME DE FORMAÇÃO
+            SEÇÃO 4: MATRÍCULA POR ANO LETIVO, CURSO, CLASSE, TURMA & REGIME
             =================================================================== */}
         <div className="space-y-4 pt-4 border-t border-slate-800">
-          <div className="border-b border-slate-800 pb-3">
+          <div className="border-b border-slate-800 pb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold uppercase tracking-wider text-indigo-400 flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-indigo-400" />
-              4. Atribuição de Curso, Turma &amp; Regime
+              4. Matrícula do Período, Curso, Classe &amp; Turma
             </h3>
+            <span className="text-[11px] text-slate-400">
+              Cria a matrícula inicial associada ao cadastro permanente do aluno
+            </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-300">Ano Letivo *</label>
+              <input
+                type="text"
+                required
+                placeholder="Ex: 2026"
+                value={academicYear}
+                onChange={(e) => setAcademicYear(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono font-bold focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-300">Período de Formação *</label>
+              <select
+                value={enrollmentPeriod}
+                onChange={(e) => setEnrollmentPeriod(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-indigo-500"
+              >
+                <option value="Anual">Anual / Regular</option>
+                <option value="1.º Semestre">1.º Semestre</option>
+                <option value="2.º Semestre">2.º Semestre</option>
+                <option value="1.º Trimestre">1.º Trimestre</option>
+                <option value="2.º Trimestre">2.º Trimestre</option>
+                <option value="3.º Trimestre">3.º Trimestre</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-300">Data da Matrícula *</label>
+              <input
+                type="date"
+                required
+                value={enrollmentDate}
+                onChange={(e) => setEnrollmentDate(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
             <div className="space-y-1.5 sm:col-span-2">
               <label className="text-xs font-semibold text-slate-300">Curso Escolhido *</label>
               <select
@@ -579,10 +828,26 @@ export const StudentRegistrationForm: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-300">Classe / Ano Curricular (Opcional)</label>
+              <input
+                type="text"
+                placeholder="Ex: 1.ª Classe, 10.ª Classe, Nível 1"
+                value={classLevel}
+                onChange={(e) => setClassLevel(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-300">Turma Designada *</label>
               <select
                 value={selectedClassId}
-                onChange={(e) => setSelectedClassId(e.target.value)}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setSelectedClassId(nextId);
+                  const found = availableClassesForCourse.find(cl => cl.id === nextId) || classes.find(cl => cl.id === nextId);
+                  if (found?.room) setRoom(found.room);
+                }}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-indigo-500"
               >
                 {availableClassesForCourse.length === 0 ? (
@@ -593,6 +858,17 @@ export const StudentRegistrationForm: React.FC = () => {
                   ))
                 )}
               </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-300">Sala (Opcional)</label>
+              <input
+                type="text"
+                placeholder="Ex: Sala 04 / Lab 1"
+                value={room}
+                onChange={(e) => setRoom(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-indigo-500"
+              />
             </div>
 
             <div className="space-y-1.5">
@@ -610,7 +886,27 @@ export const StudentRegistrationForm: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-300">Estado Inicial Regulamentar *</label>
+              <label className="text-xs font-semibold text-slate-300">Estado da Matrícula ({academicYear}) *</label>
+              <select
+                value={enrollmentStatus}
+                onChange={(e) => {
+                  const nextEnr = e.target.value as EnrollmentStatus;
+                  setEnrollmentStatus(nextEnr);
+                  if (nextEnr === 'Pendente') {
+                    setInitialStatus('Pré-inscrito');
+                  } else if (nextEnr === 'Ativa') {
+                    setInitialStatus('Matriculado');
+                  }
+                }}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-indigo-500"
+              >
+                <option value="Ativa">Ativa (Matrícula Regularizada)</option>
+                <option value="Pendente">Pendente (Aguardando Documentos/Taxa)</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-300">Estado Académico no Processo *</label>
               <select
                 value={initialStatus}
                 onChange={(e) => setInitialStatus(e.target.value as any)}
@@ -764,10 +1060,11 @@ export const StudentRegistrationForm: React.FC = () => {
 
           <button
             type="submit"
-            className="px-8 py-3 rounded-2xl bg-gradient-to-r from-sky-500 via-teal-400 to-emerald-400 hover:brightness-110 text-slate-950 font-black text-sm shadow-xl shadow-sky-500/20 cursor-pointer transition-all flex items-center justify-center gap-2"
+            disabled={isSubmitting}
+            className="px-8 py-3 rounded-2xl bg-gradient-to-r from-sky-500 via-teal-400 to-emerald-400 hover:brightness-110 text-slate-950 font-black text-sm shadow-xl shadow-sky-500/20 cursor-pointer transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Check className="w-5 h-5 stroke-[3]" />
-            <span>Gravar Cadastro Completo &amp; Abrir Perfil</span>
+            <span>{isSubmitting ? 'A gravar cadastro...' : 'Gravar Cadastro Completo & Abrir Perfil'}</span>
           </button>
         </div>
       </form>

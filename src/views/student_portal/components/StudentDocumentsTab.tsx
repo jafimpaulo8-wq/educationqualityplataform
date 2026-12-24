@@ -24,53 +24,15 @@ export const StudentDocumentsTab: React.FC<StudentDocumentsTabProps> = ({
   currentStudent,
   onRequestDocumentReview
 }) => {
-  const [documents, setDocuments] = useState([
-    {
-      id: 'doc-01',
-      name: `Bilhete_de_Identidade_${currentStudent.fullName.split(' ')[0]}.pdf`,
-      type: 'BI / Documento de Identificação',
-      size: '1.8 MB',
-      uploadDate: '2026-02-01',
-      status: 'Verificado',
-      notes: 'Conferido com original na Secretaria'
-    },
-    {
-      id: 'doc-02',
-      name: 'Certificado_12a_Classe_Habilitacoes.pdf',
-      type: 'Certificado de Habilitações Literárias',
-      size: '3.2 MB',
-      uploadDate: '2026-02-01',
-      status: 'Verificado',
-      notes: 'Autenticado pelo Notário'
-    },
-    {
-      id: 'doc-03',
-      name: 'Cartao_NUIT_Contribuinte.pdf',
-      type: 'Comprovativo de NUIT',
-      size: '850 KB',
-      uploadDate: '2026-02-03',
-      status: 'Verificado',
-      notes: 'Emitido pela Autoridade Tributária'
-    },
-    {
-      id: 'doc-04',
-      name: 'Contrato_Prestacao_Servicos_Assinado.pdf',
-      type: 'Contrato Educacional Homologado',
-      size: '2.4 MB',
-      uploadDate: '2026-02-05',
-      status: 'Verificado',
-      notes: 'Assinatura digital válida'
-    },
-    {
-      id: 'doc-05',
-      name: 'Atestado_Medico_Aptidao_Fisica.pdf',
-      type: 'Atestado Médico & Sanidade',
-      size: '1.1 MB',
-      uploadDate: '2026-02-02',
-      status: 'Verificado',
-      notes: 'Clínica Autorizada'
-    }
-  ]);
+  const [documents, setDocuments] = useState<Array<{
+    id: string;
+    name: string;
+    type: string;
+    size: string;
+    uploadDate: string;
+    status: string;
+    notes: string;
+  }>>([]);
 
   const [newDocType, setNewDocType] = useState('Outro');
   const [uploadSuccess, setUploadSuccess] = useState(false);

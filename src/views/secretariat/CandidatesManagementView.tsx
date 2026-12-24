@@ -67,27 +67,37 @@ import {
   isPdfFileMeta,
   isSafeDocumentUrl
 } from '../../utils/documentPreviewUtils';
+import {
+  buildApprovedCandidateWhatsAppMessage,
+  getCandidateStatusLabel,
+  resolveCandidateWhatsAppPhone
+} from '../../utils/whatsappApprovalMessage';
+import {
+  formatApplicationDateValue,
+  resolveApplicationDateSource
+} from '../../utils/applicationVisibilityUtils';
 
 function formatDateValue(val: any): string {
-  if (!val) return '';
-  if (typeof val === 'string') return val;
-  if (typeof val.toDate === 'function') return val.toDate().toLocaleString('pt-MZ');
-  if (val.seconds !== undefined) return new Date(val.seconds * 1000).toLocaleString('pt-MZ');
-  if (val instanceof Date) return val.toLocaleString('pt-MZ');
-  return String(val);
+  return formatApplicationDateValue(val);
 }
 
 export const CandidatesManagementView: React.FC = () => {
   const { 
     applications, 
+    applicationsError,
+    isLoadingApplications,
     activeInstitution, 
     activeRole,
+    currentUser,
     classes,
     courses,
+    students,
+    paymentRecords,
+    contasReceber,
     activeBranchId,
     onlineRegistrationConfig,
     updateOnlineRegistrationConfig,
-    addApplication,
+    addApplicationAsync,
     deleteApplication,
     approveApplication,
     rejectApplication,
@@ -100,6 +110,8 @@ export const CandidatesManagementView: React.FC = () => {
 
   const { success, error: toastError, info } = useToast();
   const [isRefreshingApps, setIsRefreshingApps] = useState(false);
+  const [isSavingNewCandidate, setIsSavingNewCandidate] = useState(false);
+  const [isApproving, setIsApproving] = useState(false);
 
   // Active View Tab: 'candidatos' | 'configuracao' | 'estatisticas'
   const [activeTab, setActiveTab] = useState<'candidatos' | 'configuracao'>('candidatos');
@@ -163,7 +175,7 @@ export const CandidatesManagementView: React.FC = () => {
     courseId: '',
     regime: 'Pós-Laboral' as 'Laboral' | 'Pós-Laboral' | 'Online' | 'Híbrido' | 'Sábado',
     shift: 'Noite',
-    paymentStatus: 'Pago' as 'Pago' | 'Pendente',
+    paymentStatus: 'Pendente' as 'Pago' | 'Pendente',
     paymentAmount: 1500,
     paymentMethod: 'Dinheiro',
     analysisNotes: ''
@@ -342,14 +354,70 @@ export const CandidatesManagementView: React.FC = () => {
     soundManager.playClick();
   };
 
+  const getApprovalWhatsAppData = (cand: RegistrationApplication) => {
+    const matchedCourse =
+      courses.find(c => c.id === cand.courseId || c.name === cand.courseName) || null;
+    const matchedOnlineCourse =
+      (onlineRegistrationConfig.coursesConfig || []).find(
+        c => c.courseId === cand.courseId || c.courseName === cand.courseName
+      ) || null;
+
+    return buildApprovedCandidateWhatsAppMessage({
+      candidate: cand,
+      institution: activeInstitution,
+      course: matchedCourse,
+      onlineCourse: matchedOnlineCourse,
+      students,
+      paymentRecords,
+      contasReceber
+    });
+  };
+
+  const handleSendApprovalWhatsApp = (cand: RegistrationApplication) => {
+    const payload = getApprovalWhatsAppData(cand);
+    if (!payload.phone) {
+      toastError(
+        'Contacto em Falta',
+        `O candidato ${cand.fullName} não tem telefone ou contacto de encarregado registado para WhatsApp.`
+      );
+      return;
+    }
+    openWhatsAppMessage(payload.phone, payload.message);
+    soundManager.playClick();
+  };
+
   // Handle Approval Action
   const handleApprove = async () => {
-    if (!selectedCandidate) return;
-    const notes = reviewNotes || 'Candidatura analisada e aprovada pela secretaria acadêmica.';
-    const ok = await approveApplication(selectedCandidate.id, notes);
-    if (!ok) return;
-    setSelectedCandidate(prev => prev ? { ...prev, status: 'Aprovada', analysisNotes: notes } : null);
-    success('Candidatura Aprovada', `A candidatura de ${selectedCandidate.fullName} (#${selectedCandidate.code}) foi aprovada para matrícula.`);
+    if (!selectedCandidate || isApproving) return;
+    setIsApproving(true);
+    try {
+      const notes = reviewNotes || 'Candidatura analisada e aprovada pela secretaria acadêmica.';
+      const actorName = currentUser?.name || 'Secretaria Acadêmica';
+      const ok = await approveApplication(selectedCandidate.id, notes, actorName);
+      if (!ok) return;
+      setSelectedCandidate(prev =>
+        prev
+          ? {
+              ...prev,
+              status: 'Aprovada',
+              analysisNotes: notes,
+              analyzedBy: actorName,
+              analyzedAt: new Date().toLocaleString('pt-MZ')
+            }
+          : null
+      );
+      success(
+        'Candidatura Aprovada Sem Erros',
+        `A candidatura de ${selectedCandidate.fullName} (#${selectedCandidate.code}) foi aprovada. Já pode notificar o candidato via WhatsApp.`
+      );
+    } catch (err: any) {
+      toastError(
+        'Erro ao Aprovar Candidatura',
+        err?.message || 'Não foi possível concluir a aprovação neste momento.'
+      );
+    } finally {
+      setIsApproving(false);
+    }
   };
 
   // Handle Rejection Action
@@ -501,7 +569,7 @@ export const CandidatesManagementView: React.FC = () => {
         `"${c.status}"`,
         `"${c.paymentStatus}"`,
         `"${c.paymentAmount || 1500}"`,
-        `"${formatDateValue(c.createdAt)}"`,
+        `"${formatDateValue(resolveApplicationDateSource(c))}"`,
         `"${c.analyzedAt || ''}"`,
         `"${(c.analysisNotes || '').replace(/"/g, '""')}"`
       ]);
@@ -525,66 +593,75 @@ export const CandidatesManagementView: React.FC = () => {
   };
 
   // Handle Save New Candidate (Manual / Balcão)
-  const handleSaveNewCandidate = (e: React.FormEvent) => {
+  const handleSaveNewCandidate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!candidateFormData.fullName || !candidateFormData.documentNumber || !candidateFormData.phone) {
+    if (isSavingNewCandidate) return;
+
+    if (!candidateFormData.fullName.trim() || !candidateFormData.documentNumber.trim() || !candidateFormData.phone.trim()) {
       toastError('Campos Obrigatórios', 'Preencha o Nome Completo, Número de Documento e Telefone.');
       return;
     }
 
     const selectedCourse = courses.find(c => c.id === candidateFormData.courseId) || courses[0];
-    const newCandidate = addApplication({
-      institutionId: activeInstitution.id,
-      branchId: activeBranchId !== 'todas' ? activeBranchId : undefined,
-      fullName: candidateFormData.fullName,
-      documentType: candidateFormData.documentType as any,
-      documentNumber: candidateFormData.documentNumber,
-      birthDate: candidateFormData.birthDate || '2000-01-01',
-      gender: candidateFormData.gender as any,
-      phone: candidateFormData.phone,
-      email: candidateFormData.email.trim(),
-      province: candidateFormData.province,
-      city: candidateFormData.city,
-      address: candidateFormData.address,
-      guardianName: candidateFormData.guardianName,
-      guardianPhone: candidateFormData.guardianPhone,
-      courseId: selectedCourse?.id || 'crs-default',
-      courseName: selectedCourse?.name || 'Curso Técnico',
-      regime: candidateFormData.regime,
-      shift: candidateFormData.shift,
-      status: 'Pendente',
-      photoUrl: '',
-      paymentReference: `BALCAO-${Date.now().toString().slice(-6)}`,
-      paymentStatus: candidateFormData.paymentStatus,
-      paymentAmount: Number(candidateFormData.paymentAmount) || (selectedCourse?.registrationFee ?? 1500),
-      paymentMethod: candidateFormData.paymentMethod,
-      analysisNotes: candidateFormData.analysisNotes,
-      documents: [
-        {
-          id: `doc-${Date.now()}-1`,
-          name: `Documento de Identificação (${candidateFormData.documentType})`,
-          fileName: `identificacao_${candidateFormData.documentNumber}.pdf`,
-          fileSize: '1.4 MB',
-          type: 'BI',
-          verified: true,
-          uploadedAt: new Date().toISOString().split('T')[0]
-        },
-        {
-          id: `doc-${Date.now()}-2`,
-          name: 'Certificado de Habilitações',
-          fileName: 'certificado_habilitacoes.pdf',
-          fileSize: '2.1 MB',
-          type: 'Certificado',
-          verified: false,
-          uploadedAt: new Date().toISOString().split('T')[0]
-        }
-      ]
-    });
+    if (!selectedCourse) {
+      toastError('Curso Obrigatório', 'Adicione ou seleccione um curso da instituição antes de inscrever o candidato.');
+      return;
+    }
 
-    success('Candidato Cadastrado', `Inscrição #${newCandidate.code} criada com sucesso para ${newCandidate.fullName}.`);
-    setIsAddCandidateModalOpen(false);
-    // Reset form
-    setCandidateFormData({
+    setIsSavingNewCandidate(true);
+    try {
+      const newCandidate = await addApplicationAsync({
+        institutionId: activeInstitution.id,
+        branchId: activeBranchId !== 'todas' ? activeBranchId : undefined,
+        fullName: candidateFormData.fullName.trim(),
+        documentType: candidateFormData.documentType as any,
+        documentNumber: candidateFormData.documentNumber.trim(),
+        birthDate: candidateFormData.birthDate || '2000-01-01',
+        gender: candidateFormData.gender as any,
+        phone: candidateFormData.phone.trim(),
+        email: candidateFormData.email.trim(),
+        province: candidateFormData.province,
+        city: candidateFormData.city,
+        address: candidateFormData.address,
+        guardianName: candidateFormData.guardianName,
+        guardianPhone: candidateFormData.guardianPhone,
+        courseId: selectedCourse.id,
+        courseName: selectedCourse.name,
+        regime: candidateFormData.regime,
+        shift: candidateFormData.shift,
+        status: 'submetida',
+        photoUrl: '',
+        paymentReference: `BALCAO-${Date.now().toString().slice(-6)}`,
+        paymentStatus: candidateFormData.paymentStatus,
+        paymentAmount: Number(candidateFormData.paymentAmount) || (selectedCourse.registrationFee ?? 1500),
+        paymentMethod: candidateFormData.paymentMethod,
+        analysisNotes: candidateFormData.analysisNotes,
+        documents: [
+          {
+            id: `doc-${Date.now()}-1`,
+            name: `Documento de Identificação (${candidateFormData.documentType})`,
+            fileName: `identificacao_${candidateFormData.documentNumber.trim()}.pdf`,
+            fileSize: '1.4 MB',
+            type: 'BI',
+            verified: true,
+            uploadedAt: new Date().toISOString().split('T')[0]
+          },
+          {
+            id: `doc-${Date.now()}-2`,
+            name: 'Certificado de Habilitações',
+            fileName: 'certificado_habilitacoes.pdf',
+            fileSize: '2.1 MB',
+            type: 'Certificado',
+            verified: false,
+            uploadedAt: new Date().toISOString().split('T')[0]
+          }
+        ]
+      });
+
+      success('Candidato Cadastrado', `Inscrição #${newCandidate.code} gravada com sucesso para ${newCandidate.fullName}.`);
+      setIsAddCandidateModalOpen(false);
+      // Reset form
+      setCandidateFormData({
       fullName: '',
       documentType: 'BI',
       documentNumber: '',
@@ -600,11 +677,17 @@ export const CandidatesManagementView: React.FC = () => {
       courseId: courses[0]?.id || '',
       regime: 'Pós-Laboral',
       shift: 'Noite',
-      paymentStatus: 'Pago',
-      paymentAmount: 1500,
+      paymentStatus: 'Pendente',
+      paymentAmount: courses[0]?.registrationFee ?? 1500,
       paymentMethod: 'Dinheiro',
       analysisNotes: ''
     });
+    } catch (err: any) {
+      const msg = err instanceof Error ? err.message : 'Erro ao gravar o candidato no servidor.';
+      toastError('Falha ao Cadastrar Candidato', msg);
+    } finally {
+      setIsSavingNewCandidate(false);
+    }
   };
 
   // Open Edit Candidate Modal
@@ -866,6 +949,11 @@ export const CandidatesManagementView: React.FC = () => {
                 const updated = await refreshApplications(activeInstitution.id);
                 soundManager.playClick();
                 info('Candidaturas Sincronizadas', `${updated.length} inscrição(ões) carregada(s) em tempo real.`);
+              } catch (err: any) {
+                toastError(
+                  'Erro ao Sincronizar Candidaturas',
+                  err instanceof Error ? err.message : 'Não foi possível consultar as candidaturas no servidor.'
+                );
               } finally {
                 setIsRefreshingApps(false);
               }
@@ -1008,7 +1096,7 @@ export const CandidatesManagementView: React.FC = () => {
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs scrollbar-thin">
             {[
               { id: 'todos', label: 'Todas', count: applications.length },
-              { id: 'Pendente', label: 'Submetida', count: applications.filter(a => a.status === 'Pendente' || a.status === 'submetida').length },
+              { id: 'Pendente', label: 'Pendente', count: applications.filter(a => a.status === 'Pendente' || a.status === 'submetida').length },
               { id: 'Em Análise', label: 'Em Análise', count: applications.filter(a => a.status === 'Em Análise').length },
               { id: 'Documentação Pendente', label: 'Doc. Pendente', count: applications.filter(a => a.status === 'Documentação Pendente').length },
               { id: 'Correcção Solicitada', label: 'Correcção Solicitada', count: applications.filter(a => a.status === 'Correcção Solicitada').length },
@@ -1070,7 +1158,7 @@ export const CandidatesManagementView: React.FC = () => {
                 className="max-w-full min-w-0 px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-300 focus:outline-none focus:border-emerald-500/60 cursor-pointer"
               >
                 <option value="todos">Todas (Todos os Estados)</option>
-                <option value="Pendente">Submetida (Pendente)</option>
+                <option value="Pendente">Pendente (Nova Inscrição)</option>
                 <option value="Em Análise">Em Análise</option>
                 <option value="Documentação Pendente">Documentação Pendente</option>
                 <option value="Correcção Solicitada">Correcção Solicitada</option>
@@ -1122,15 +1210,60 @@ export const CandidatesManagementView: React.FC = () => {
             </div>
           </div>
 
+          {/* Banner explícito de erro de leitura / autorização ou carregamento */}
+          {applicationsError && (
+            <div
+              role="alert"
+              className="p-4 rounded-2xl bg-rose-950/60 border border-rose-500/40 text-rose-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <p className="text-xs font-bold text-rose-200">
+                    Falha ao carregar candidaturas do servidor
+                  </p>
+                  <p className="text-xs text-rose-200/90 leading-relaxed">{applicationsError}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (isRefreshingApps) return;
+                  setIsRefreshingApps(true);
+                  try {
+                    await refreshApplications(activeInstitution.id);
+                  } catch {
+                    // Estado applicationsError já atualizado pelo contexto
+                  } finally {
+                    setIsRefreshingApps(false);
+                  }
+                }}
+                disabled={isRefreshingApps}
+                className="px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-xs font-bold text-rose-100 shrink-0 cursor-pointer disabled:opacity-50"
+              >
+                {isRefreshingApps ? 'A tentar...' : 'Tentar novamente'}
+              </button>
+            </div>
+          )}
+
           {/* Candidates List: Mobile Cards (<768px) + Desktop Table (>=768px) */}
           <div className="rounded-2xl bg-slate-900/80 border border-slate-800/80 overflow-hidden shadow-xl min-w-0">
             {/* Mobile Responsive Card View */}
             <div className="md:hidden divide-y divide-slate-800/70">
-              {filteredCandidates.length === 0 ? (
+              {isLoadingApplications && applications.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+                  <RefreshCw className="w-4 h-4 animate-spin text-emerald-400" />
+                  <span>A carregar candidaturas do servidor...</span>
+                </div>
+              ) : filteredCandidates.length === 0 ? (
                 <div className="p-4">
                   <EmptyState
-                    title="Nenhum candidato encontrado"
-                    description="Não existem candidaturas que correspondam aos filtros aplicados."
+                    title={applicationsError ? 'Não foi possível carregar os candidatos' : 'Nenhum candidato encontrado'}
+                    description={
+                      applicationsError
+                        ? applicationsError
+                        : 'Não existem candidaturas que correspondam aos filtros aplicados.'
+                    }
                     actionLabel="Inscrever Candidato (Balcão)"
                     onAction={() => setIsAddCandidateModalOpen(true)}
                     resetLabel="Limpar Filtros"
@@ -1146,7 +1279,9 @@ export const CandidatesManagementView: React.FC = () => {
                 filteredCandidates.map((candidate) => {
                   const docsCount = candidate.documents?.length || 0;
                   const verifiedDocsCount = candidate.documents?.filter((d) => d.verified).length || 0;
-                  const statusLabel = candidate.status === 'submetida' ? 'Submetida' : candidate.status;
+                  const statusLabel = getCandidateStatusLabel(candidate.status);
+                  const mobileWhatsAppPhone = resolveCandidateWhatsAppPhone(candidate);
+                  const isApprovedOrEnrolled = candidate.status === 'Aprovada' || candidate.status === 'Matriculado';
                   return (
                     <div
                       key={candidate.id}
@@ -1191,7 +1326,7 @@ export const CandidatesManagementView: React.FC = () => {
                       </div>
 
                       <div className="flex items-center justify-between gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
-                        <span className="text-[10px] text-slate-500 truncate">{formatDateValue(candidate.createdAt)}</span>
+                        <span className="text-[10px] text-slate-500 truncate">{formatDateValue(resolveApplicationDateSource(candidate))}</span>
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <button
                             onClick={() => setViewingCandidateDetails(candidate)}
@@ -1214,6 +1349,16 @@ export const CandidatesManagementView: React.FC = () => {
                           >
                             <Edit3 className="w-4 h-4" />
                           </button>
+                          {isApprovedOrEnrolled && mobileWhatsAppPhone && (
+                            <button
+                              onClick={() => handleSendApprovalWhatsApp(candidate)}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold flex items-center gap-1"
+                              title="Enviar mensagem de aprovação no WhatsApp"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              WhatsApp
+                            </button>
+                          )}
                           {candidate.status === 'Aprovada' && (
                             <button
                               onClick={() => {
@@ -1248,12 +1393,25 @@ export const CandidatesManagementView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60 text-xs">
-                  {filteredCandidates.length === 0 ? (
+                  {isLoadingApplications && applications.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-xs text-slate-400">
+                        <div className="flex items-center justify-center gap-2">
+                          <RefreshCw className="w-4 h-4 animate-spin text-emerald-400" />
+                          <span>A carregar candidaturas do servidor...</span>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : filteredCandidates.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="p-6">
                         <EmptyState
-                          title="Nenhum candidato encontrado"
-                          description="Não existem candidaturas que correspondam aos filtros ou termos de pesquisa aplicados."
+                          title={applicationsError ? 'Não foi possível carregar os candidatos' : 'Nenhum candidato encontrado'}
+                          description={
+                            applicationsError
+                              ? applicationsError
+                              : 'Não existem candidaturas que correspondam aos filtros ou termos de pesquisa aplicados.'
+                          }
                           actionLabel="Inscrever Candidato (Balcão)"
                           onAction={() => setIsAddCandidateModalOpen(true)}
                           resetLabel="Limpar Filtros"
@@ -1275,7 +1433,7 @@ export const CandidatesManagementView: React.FC = () => {
                       } else if (candidate.status === 'Em Análise') {
                         statusBadge = { bg: 'bg-amber-500/15 text-amber-300 border-amber-500/30', label: 'Em Análise' };
                       } else if (candidate.status === 'Pendente' || candidate.status === 'submetida') {
-                        statusBadge = { bg: 'bg-yellow-500/15 text-yellow-300 border-yellow-500/30', label: candidate.status === 'submetida' ? 'Submetida' : 'Pendente' };
+                        statusBadge = { bg: 'bg-yellow-500/15 text-yellow-300 border-yellow-500/30', label: getCandidateStatusLabel(candidate.status) };
                       } else if (candidate.status === 'Matriculado') {
                         statusBadge = { bg: 'bg-blue-500/15 text-blue-300 border-blue-500/30', label: 'Matriculado' };
                       } else if (candidate.status === 'Rejeitada') {
@@ -1362,7 +1520,7 @@ export const CandidatesManagementView: React.FC = () => {
 
                           {/* Submission Date */}
                           <td className="py-3 px-4 text-slate-400 text-[11px] whitespace-nowrap" onClick={() => handleOpenDetail(candidate)}>
-                            {formatDateValue(candidate.createdAt)}
+                            {formatDateValue(resolveApplicationDateSource(candidate))}
                           </td>
 
                           {/* Actions */}
@@ -1404,19 +1562,37 @@ export const CandidatesManagementView: React.FC = () => {
                                 <History className="w-4 h-4 text-purple-400" />
                               </button>
 
-                              {/* WhatsApp Direct Message */}
-                              {candidate.phone && (
-                                <button
-                                  onClick={() => openWhatsAppMessage(
-                                    candidate.phone, 
-                                    `Olá ${candidate.fullName}! Entramos em contato da secretaria do ${activeInstitution.name} a respeito da sua candidatura #${candidate.code}.`
-                                  )}
-                                  className="p-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900 border border-emerald-800 text-emerald-400 transition-colors cursor-pointer"
-                                  title="Enviar mensagem no WhatsApp"
-                                >
-                                  <MessageCircle className="w-4 h-4" />
-                                </button>
-                              )}
+                              {/* WhatsApp Direct Message (com mensagem inteligente após aprovação) */}
+                              {(() => {
+                                const rowPhone = resolveCandidateWhatsAppPhone(candidate);
+                                if (!rowPhone) return null;
+                                if (candidate.status === 'Aprovada' || candidate.status === 'Matriculado') {
+                                  return (
+                                    <button
+                                      onClick={() => handleSendApprovalWhatsApp(candidate)}
+                                      className="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-bold transition-colors cursor-pointer flex items-center gap-1"
+                                      title="Enviar confirmação de aprovação e dados de pagamento / comparência no WhatsApp"
+                                    >
+                                      <MessageCircle className="w-3.5 h-3.5" />
+                                      <span>WhatsApp</span>
+                                    </button>
+                                  );
+                                }
+                                return (
+                                  <button
+                                    onClick={() =>
+                                      openWhatsAppMessage(
+                                        rowPhone,
+                                        `Olá ${candidate.fullName}! Entramos em contato da secretaria do ${activeInstitution.name} a respeito da sua candidatura #${candidate.code}.`
+                                      )
+                                    }
+                                    className="p-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900 border border-emerald-800 text-emerald-400 transition-colors cursor-pointer"
+                                    title="Enviar mensagem no WhatsApp"
+                                  >
+                                    <MessageCircle className="w-4 h-4" />
+                                  </button>
+                                );
+                              })()}
 
                               {/* Matricular Aluno (se aprovada) */}
                               {candidate.status === 'Aprovada' && (
@@ -1985,25 +2161,41 @@ export const CandidatesManagementView: React.FC = () => {
                       {selectedCandidate.code}
                     </span>
                     <span className="text-xs text-slate-400">•</span>
-                    <span className="text-xs text-slate-400">Submetido: {formatDateValue(selectedCandidate.createdAt)}</span>
+                    <span className="text-xs text-slate-400">Submetido: {formatDateValue(resolveApplicationDateSource(selectedCandidate))}</span>
                   </div>
                   <h3 className="text-lg font-bold text-white mt-0.5">{selectedCandidate.fullName}</h3>
                 </div>
               </div>
 
               <div className="flex items-center gap-2">
-                {selectedCandidate.phone && (
-                  <button
-                    onClick={() => openWhatsAppMessage(
-                      selectedCandidate.phone,
-                      `Olá ${selectedCandidate.fullName}! Entramos em contato a respeito da sua inscrição #${selectedCandidate.code} no curso ${selectedCandidate.courseName}.`
-                    )}
-                    className="px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold flex items-center gap-1.5 hover:bg-emerald-500/20 transition-all cursor-pointer"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    WhatsApp
-                  </button>
-                )}
+                {(() => {
+                  const drawerPhone = resolveCandidateWhatsAppPhone(selectedCandidate);
+                  if (!drawerPhone) return null;
+                  const isApprovedState =
+                    selectedCandidate.status === 'Aprovada' || selectedCandidate.status === 'Matriculado';
+                  return (
+                    <button
+                      onClick={() => {
+                        if (isApprovedState) {
+                          handleSendApprovalWhatsApp(selectedCandidate);
+                        } else {
+                          openWhatsAppMessage(
+                            drawerPhone,
+                            `Olá ${selectedCandidate.fullName}! Entramos em contato a respeito da sua inscrição #${selectedCandidate.code} no curso ${selectedCandidate.courseName}.`
+                          );
+                        }
+                      }}
+                      className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                        isApprovedState
+                          ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 border-emerald-400 font-bold shadow-sm'
+                          : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20'
+                      }`}
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      {isApprovedState ? 'WhatsApp Aprovação' : 'WhatsApp'}
+                    </button>
+                  );
+                })()}
                 <button
                   onClick={() => setSelectedCandidate(null)}
                   className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
@@ -2028,7 +2220,7 @@ export const CandidatesManagementView: React.FC = () => {
                       ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
                       : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
                   }`}>
-                    {selectedCandidate.status}
+                    {getCandidateStatusLabel(selectedCandidate.status)}
                   </span>
                   {selectedCandidate.status === 'Matriculado' && selectedCandidate.convertedStudentCode && (
                     <span className="text-blue-300 font-mono">
@@ -2044,10 +2236,51 @@ export const CandidatesManagementView: React.FC = () => {
                       ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
                       : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
                   }`}>
-                    {selectedCandidate.paymentStatus === 'Pago' ? `Pago (${(selectedCandidate.paymentAmount || 1500).toLocaleString()} MT)` : 'Pendente'}
+                    {selectedCandidate.paymentStatus === 'Pago' ? `Pago (${(selectedCandidate.paymentAmount ?? 0).toLocaleString()} MT)` : 'Pendente'}
                   </span>
                 </div>
               </div>
+
+              {(selectedCandidate.status === 'Aprovada' || selectedCandidate.status === 'Matriculado') && (() => {
+                const approvalWa = getApprovalWhatsAppData(selectedCandidate);
+                return (
+                  <div className="p-4 rounded-2xl bg-emerald-950/35 border border-emerald-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <div className="flex items-center gap-2 text-emerald-300 font-bold text-xs">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <span>Curso Aprovado — Notificar Candidato via WhatsApp</span>
+                      </div>
+                      {approvalWa.evaluation.allPaid ? (
+                        <p className="text-[11px] text-emerald-100/90 leading-relaxed">
+                          Pagamentos aplicáveis já registados. A mensagem orientará o candidato a <strong>apresentar-se no centro</strong> com os seus documentos.
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-emerald-100/90 leading-relaxed">
+                          Valores ainda por registar/pagar:{' '}
+                          <strong className="text-white">
+                            {approvalWa.evaluation.unpaidItems
+                              .map(item => `${item.label} (${item.amount.toLocaleString('pt-MZ')} ${approvalWa.evaluation.currency})`)
+                              .join(' + ')}
+                          </strong>
+                          .{' '}
+                          {approvalWa.bankAccounts.length > 0
+                            ? `Serão enviados automaticamente os dados bancários da instituição (${approvalWa.bankAccounts[0].bankName} • Conta ${approvalWa.bankAccounts[0].accountNumber || approvalWa.bankAccounts[0].nib}).`
+                            : 'Sem conta bancária configurada — a mensagem orientará o pagamento na secretaria do centro.'}
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleSendApprovalWhatsApp(selectedCandidate)}
+                      disabled={!approvalWa.phone}
+                      className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 shrink-0 cursor-pointer shadow-lg shadow-emerald-500/20 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      <span>{approvalWa.phone ? 'Enviar no WhatsApp' : 'Sem Telefone'}</span>
+                    </button>
+                  </div>
+                );
+              })()}
 
               {/* Two-Column Candidate Profile */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -2271,11 +2504,15 @@ export const CandidatesManagementView: React.FC = () => {
 
                 <button
                   onClick={handleApprove}
-                  disabled={selectedCandidate.status === 'Aprovada' || selectedCandidate.status === 'Matriculado'}
+                  disabled={isApproving || selectedCandidate.status === 'Aprovada' || selectedCandidate.status === 'Matriculado'}
                   className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-emerald-400 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  {selectedCandidate.status === 'Aprovada' ? 'Já Aprovada' : 'Aprovar Candidatura'}
+                  {isApproving
+                    ? 'A aprovar...'
+                    : selectedCandidate.status === 'Aprovada'
+                    ? 'Já Aprovada'
+                    : 'Aprovar Candidatura'}
                 </button>
 
                 <button
@@ -2926,9 +3163,10 @@ export const CandidatesManagementView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl text-xs font-bold text-slate-950 bg-emerald-500 hover:bg-emerald-400 cursor-pointer shadow-md shadow-emerald-500/20"
+                  disabled={isSavingNewCandidate}
+                  className="px-5 py-2 rounded-xl text-xs font-bold text-slate-950 bg-emerald-500 hover:bg-emerald-400 cursor-pointer shadow-md shadow-emerald-500/20 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
                 >
-                  Confirmar Inscrição
+                  {isSavingNewCandidate ? 'A gravar...' : 'Confirmar Inscrição'}
                 </button>
               </div>
             </form>
@@ -3122,7 +3360,7 @@ export const CandidatesManagementView: React.FC = () => {
               viewingCandidateDetails.status === 'Aprovada' || viewingCandidateDetails.status === 'Matriculado' ? 'bg-emerald-500/20 text-emerald-300' :
               viewingCandidateDetails.status === 'Rejeitada' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300'
             }`}>
-              {viewingCandidateDetails.status}
+              {getCandidateStatusLabel(viewingCandidateDetails.status)}
             </span>
           }
           imageUrl={viewingCandidateDetails.photoUrl}
@@ -3146,7 +3384,7 @@ export const CandidatesManagementView: React.FC = () => {
             { label: 'Taxa de Inscrição', value: `${(viewingCandidateDetails.paymentAmount || 1500).toLocaleString()} MT` },
             { label: 'Estado do Pagamento', value: viewingCandidateDetails.paymentStatus },
             { label: 'Método de Pagamento', value: viewingCandidateDetails.paymentMethod || 'Dinheiro / Balcão' },
-            { label: 'Data de Submissão', value: formatDateValue(viewingCandidateDetails.createdAt) },
+            { label: 'Data de Submissão', value: formatDateValue(resolveApplicationDateSource(viewingCandidateDetails)) },
             { label: 'Parecer da Secretaria', value: viewingCandidateDetails.analysisNotes || 'Pendente de parecer formal', fullWidth: true },
             { label: 'Motivo de Rejeição', value: viewingCandidateDetails.rejectionReason || 'Nenhum', fullWidth: true }
           ]}
@@ -3172,8 +3410,8 @@ export const CandidatesManagementView: React.FC = () => {
           customEvents={[
             {
               id: 'evt-1',
-              timestamp: `${historyCandidate.createdAt} 08:30`,
-              date: historyCandidate.createdAt,
+              timestamp: formatDateValue(resolveApplicationDateSource(historyCandidate)) || 'Submissão registada',
+              date: formatDateValue(resolveApplicationDateSource(historyCandidate)),
               time: '08:30',
               operatorName: 'Portal / Secretaria',
               action: 'Submissão de Candidatura',

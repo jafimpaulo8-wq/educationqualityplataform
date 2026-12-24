@@ -29,98 +29,41 @@ export const StudentReceiptsTab: React.FC<StudentReceiptsTabProps> = ({
   currentStudent,
   initialSelectedReceipt
 }) => {
-  const { activeInstitution } = useApp();
+  const { activeInstitution, paymentRecords } = useApp();
   const identity = resolveInstitutionIdentity(activeInstitution);
   const receiptLocationLine = [
     identity.nuit ? `NUIT: ${identity.nuit}` : null,
     [identity.city, identity.province].filter(Boolean).join(', ') || identity.address || null,
   ].filter(Boolean).join(' • ');
 
-  const receiptsList = [
-    {
-      id: 'rec-01',
-      number: 'REC-2026-1042-01',
-      date: '05/02/2026 09:14',
-      month: 'Fevereiro/2026',
-      amount: 4500,
-      paymentMethod: 'M-Pesa (MP91823901A)',
-      operator: 'Teresa Mondlane (Tesouraria)',
-      qrCode: 'SIGAR-REC-2026-01-9921',
-      description: 'Propina Mensal - Curso de Engenharia de Software & Web Full-Stack'
-    },
-    {
-      id: 'rec-02',
-      number: 'REC-2026-1042-02',
-      date: '08/03/2026 14:22',
-      month: 'Março/2026',
-      amount: 4500,
-      paymentMethod: 'e-Mola (EM77120391B)',
-      operator: 'Teresa Mondlane (Tesouraria)',
-      qrCode: 'SIGAR-REC-2026-02-8812',
-      description: 'Propina Mensal - Curso de Engenharia de Software & Web Full-Stack'
-    },
-    {
-      id: 'rec-03',
-      number: 'REC-2026-1042-03',
-      date: '09/04/2026 10:45',
-      month: 'Abril/2026',
-      amount: 4500,
-      paymentMethod: 'Transferência Bancária (BIM-TRF-09182)',
-      operator: 'Armindo Sitoe (Caixa Geral)',
-      qrCode: 'SIGAR-REC-2026-03-7741',
-      description: 'Propina Mensal - Curso de Engenharia de Software & Web Full-Stack'
-    },
-    {
-      id: 'rec-04',
-      number: 'REC-2026-1042-04',
-      date: '04/05/2026 11:30',
-      month: 'Maio/2026',
-      amount: 4500,
-      paymentMethod: 'M-Pesa (MP44019283K)',
-      operator: 'Teresa Mondlane (Tesouraria)',
-      qrCode: 'SIGAR-REC-2026-04-6632',
-      description: 'Propina Mensal - Curso de Engenharia de Software & Web Full-Stack'
-    },
-    {
-      id: 'rec-05',
-      number: 'REC-2026-1042-05',
-      date: '08/06/2026 15:10',
-      month: 'Junho/2026',
-      amount: 4500,
-      paymentMethod: 'M-Pesa (MP88129034L)',
-      operator: 'Teresa Mondlane (Tesouraria)',
-      qrCode: 'SIGAR-REC-2026-05-5521',
-      description: 'Propina Mensal - Curso de Engenharia de Software & Web Full-Stack'
-    },
-    {
-      id: 'rec-06',
-      number: 'REC-2026-1042-06',
-      date: '09/07/2026 08:50',
-      month: 'Julho/2026',
-      amount: 4500,
-      paymentMethod: 'e-Mola (EM22910482P)',
-      operator: 'Armindo Sitoe (Caixa Geral)',
-      qrCode: 'SIGAR-REC-2026-06-4410',
-      description: 'Propina Mensal - Curso de Engenharia de Software & Web Full-Stack'
-    },
-    {
-      id: 'rec-07',
-      number: 'REC-2026-1042-07',
-      date: '07/08/2026 13:40',
-      month: 'Agosto/2026',
-      amount: 4500,
-      paymentMethod: 'M-Pesa (MP99182746Q)',
-      operator: 'Teresa Mondlane (Tesouraria)',
-      qrCode: 'SIGAR-REC-2026-07-3309',
-      description: 'Propina Mensal - Curso de Engenharia de Software & Web Full-Stack'
-    }
-  ];
+  const instId = currentStudent.institutionId || activeInstitution?.id || '';
+
+  // Apenas recibos reais originados de pagamentos confirmados/aprovados no Firestore
+  const receiptsList = paymentRecords
+    .filter(
+      p =>
+        Boolean(instId) &&
+        p.institutionId === instId &&
+        p.studentId === currentStudent.id &&
+        ['APPROVED', 'PAGO', 'APROVADO', 'Confirmado', 'Pago'].includes(p.status)
+    )
+    .map(p => ({
+      id: p.id,
+      number: p.receiptNumber || p.transactionCode || p.id,
+      date: p.date || '—',
+      month: p.monthReference || '—',
+      amount: Number(p.amount) || 0,
+      paymentMethod: p.network || '—',
+      operator: p.reviewedBy || 'Tesouraria',
+      qrCode: p.receiptNumber || p.id,
+      description: p.feeType || p.courseName || 'Pagamento Institucional'
+    }));
 
   const [showExtrato, setShowExtrato] = useState(false);
 
   const [activeReceiptModal, setActiveReceiptModal] = useState<typeof receiptsList[0] | null>(() => {
     if (initialSelectedReceipt) {
-      return receiptsList.find(r => r.number === initialSelectedReceipt) || receiptsList[0];
+      return receiptsList.find(r => r.number === initialSelectedReceipt) || null;
     }
     return null;
   });
@@ -171,6 +114,13 @@ export const StudentReceiptsTab: React.FC<StudentReceiptsTabProps> = ({
       )}
 
       {/* Grid de Recibos Emitidos */}
+      {receiptsList.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-10 text-center space-y-2 text-xs text-slate-500">
+          <Receipt className="w-8 h-8 text-slate-300 mx-auto" />
+          <p className="font-bold text-slate-700 text-sm">Sem recibos emitidos</p>
+          <p>Não existem pagamentos confirmados com recibo emitido para a sua matrícula.</p>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {receiptsList.map(rec => (
           <div
@@ -217,6 +167,7 @@ export const StudentReceiptsTab: React.FC<StudentReceiptsTabProps> = ({
           </div>
         ))}
       </div>
+      )}
 
       {/* MODAL DE RECIBO OFICIAL COM QR CODE */}
       {activeReceiptModal && (

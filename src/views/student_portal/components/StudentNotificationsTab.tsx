@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { Student } from '../../../types';
-import { INITIAL_STUDENT_NOTIFICATIONS } from '../mockStudentData';
 import { 
   Bell, 
   CheckCircle2, 
@@ -24,7 +23,16 @@ export const StudentNotificationsTab: React.FC<StudentNotificationsTabProps> = (
   currentStudent,
   onNavigateTab
 }) => {
-  const [notifications, setNotifications] = useState(INITIAL_STUDENT_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<Array<{
+    id: string;
+    title: string;
+    message: string;
+    date: string;
+    category: string;
+    isRead: boolean;
+    actionTab?: string;
+    actionLabel?: string;
+  }>>([]);
 
   const unreadCount = notifications.filter(n => !n.isRead).length;
 
@@ -102,7 +110,15 @@ export const StudentNotificationsTab: React.FC<StudentNotificationsTabProps> = (
 
       {/* Lista de Notificações */}
       <div className="space-y-3">
-        {notifications.map(item => (
+        {notifications.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200/90 p-10 text-center space-y-2">
+            <Bell className="w-7 h-7 text-slate-400 mx-auto" />
+            <h3 className="text-sm font-bold text-slate-900">Sem notificações registadas</h3>
+            <p className="text-xs text-slate-500">
+              Os avisos oficiais da secretaria e confirmações serão apresentados aqui quando forem emitidos.
+            </p>
+          </div>
+        ) : notifications.map(item => (
           <div
             key={item.id}
             onClick={() => markAsRead(item.id)}
@@ -142,16 +158,16 @@ export const StudentNotificationsTab: React.FC<StudentNotificationsTabProps> = (
               </div>
             </div>
 
-            {item.linkTab && onNavigateTab && (
+            {item.actionTab && onNavigateTab && (
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  onNavigateTab(item.linkTab!);
+                  onNavigateTab(item.actionTab!);
                 }}
                 className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1 shrink-0 self-center cursor-pointer transition"
               >
-                <span>Acessar</span>
+                <span>{item.actionLabel || 'Acessar'}</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             )}

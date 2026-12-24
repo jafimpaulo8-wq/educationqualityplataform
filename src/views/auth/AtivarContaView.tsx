@@ -37,6 +37,8 @@ import {
 } from '../../services/inviteAuthService';
 import { getInstitutionById } from '../../services/firestoreService';
 import { fetchAllPublishedPublicInstitutions } from '../../services/publicInstitutionService';
+import { InstitutionLogoBadge } from '../../components/common/InstitutionLogoBadge';
+import { resolveInstitutionIdentity } from '../../utils/institutionIdentity';
 import { getDefaultRouteForRole, getRoleDisplayName } from '../../security/routeSecurity';
 
 interface AtivarContaViewProps {
@@ -48,7 +50,7 @@ export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
   initialToken,
   onActivated
 }) => {
-  const { navigate, allInstitutions, setActiveInstitution, setActiveRole, refreshAuthSession, setHasSigarProfile } = useApp();
+  const { navigate, allInstitutions, setActiveInstitution, setActiveRole, refreshAuthSession, setHasSigarProfile, setPublicPortalIdentity } = useApp();
   const { success, error: toastError, info } = useToast();
 
   const [tokenValue, setTokenValue] = useState(initialToken || '');
@@ -58,7 +60,32 @@ export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
     typeof USER_INVITATIONS_COLLECTION | typeof LEGACY_STUDENT_INVITATIONS_COLLECTION | null
   >(null);
   const [resolvedInstitutionName, setResolvedInstitutionName] = useState<string>('');
+  const [resolvedInstitutionObj, setResolvedInstitutionObj] = useState<Partial<Institution> | null>(null);
   const [tokenError, setTokenError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (resolvedInstitutionObj?.id || resolvedInstitutionName) {
+      const id = resolvedInstitutionObj?.id || invitation?.institutionId || '';
+      const identity = resolveInstitutionIdentity(
+        resolvedInstitutionObj || (id ? { id, name: resolvedInstitutionName } : null)
+      );
+      if (identity.hasInstitution) {
+        setPublicPortalIdentity({
+          officialName: resolvedInstitutionName || identity.officialName,
+          logoUrl: identity.logoUrl,
+          emblemUrl: identity.emblemUrl,
+          faviconUrl: identity.faviconUrl,
+          institutionId: identity.id,
+          slug: resolvedInstitutionObj?.slug
+        });
+      }
+    } else {
+      setPublicPortalIdentity(null);
+    }
+    return () => {
+      setPublicPortalIdentity(null);
+    };
+  }, [resolvedInstitutionObj, resolvedInstitutionName, invitation?.institutionId, setPublicPortalIdentity]);
 
   // Form states
   const [password, setPassword] = useState('');
@@ -118,16 +145,47 @@ export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
         const localInst = allInstitutions.find((i) => i.id === inv.institutionId);
         if (localInst) {
           setResolvedInstitutionName(localInst.name);
-        } else if (inv.institutionName) {
-          setResolvedInstitutionName(inv.institutionName);
-        } else if (inv.institutionId) {
-          try {
-            const instSnap = await getDoc(doc(db, 'institutions', inv.institutionId));
-            if (instSnap.exists()) {
-              setResolvedInstitutionName((instSnap.data() as Institution).name || inv.institutionId);
+          setResolvedInstitutionObj(localInst);
+        } else {
+          if (inv.institutionName) {
+            setResolvedInstitutionName(inv.institutionName);
+          }
+          if (inv.institutionId) {
+            let foundObj: Partial<Institution> | null = null;
+            try {
+              const pubRes = await fetchAllPublishedPublicInstitutions();
+              const pubMatch = pubRes.institutions.find((p) => p.institutionId === inv.institutionId);
+              if (pubMatch) {
+                foundObj = {
+                  id: pubMatch.institutionId,
+                  slug: pubMatch.slug,
+                  name: pubMatch.name,
+                  shortName: pubMatch.sigla,
+                  sigla: pubMatch.sigla,
+                  logoUrl: pubMatch.logoUrl,
+                  emblemUrl: pubMatch.emblemUrl,
+                  faviconUrl: pubMatch.faviconUrl
+                };
+              }
+            } catch {
+              // ignore
             }
-          } catch {
-            // fallback silencioso
+            if (!foundObj) {
+              try {
+                const instSnap = await getDoc(doc(db, 'institutions', inv.institutionId));
+                if (instSnap.exists()) {
+                  foundObj = { id: instSnap.id, ...(instSnap.data() as Institution) };
+                }
+              } catch {
+                // fallback silencioso
+              }
+            }
+            if (foundObj) {
+              setResolvedInstitutionObj(foundObj);
+              if (foundObj.name) setResolvedInstitutionName(foundObj.name);
+            } else if (inv.institutionName) {
+              setResolvedInstitutionObj({ id: inv.institutionId, name: inv.institutionName });
+            }
           }
         }
       }
@@ -454,9 +512,11 @@ export const AtivarContaView: React.FC<AtivarContaViewProps> = ({
 
       <div className="w-full max-w-lg bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl relative z-10 space-y-6">
         <div className="text-center space-y-2 border-b border-slate-200 dark:border-slate-800/80 pb-5">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-sky-600 to-emerald-500 flex items-center justify-center mx-auto text-white shadow-lg shadow-sky-500/20">
-            <KeyRound className="w-7 h-7" />
-          </div>
+          {resolvedInstitutionObj ? (
+            <InstitutionLogoBadge institution={resolvedInstitutionObj} size="lg" rounded="2xl" className="mx-auto" />
+          ) : (
+            <img src="/sigar-logo.svg" alt="SIGAR PRO" className="w-14 h-14 mx-auto rounded-2xl shadow-lg" />
+          )}
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
             Activação de Conta — Convite SIGAR PRO
           </h1>

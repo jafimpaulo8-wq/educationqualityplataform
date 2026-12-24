@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { Student } from '../../../types';
-import { INITIAL_ONLINE_CLASSES } from '../mockStudentData';
 import { OnlineClassSession } from '../types';
 import { 
   Video, 
@@ -22,7 +21,7 @@ interface StudentOnlineClassesTabProps {
 }
 
 export const StudentOnlineClassesTab: React.FC<StudentOnlineClassesTabProps> = ({ currentStudent }) => {
-  const [onlineSessions, setOnlineSessions] = useState<OnlineClassSession[]>(INITIAL_ONLINE_CLASSES);
+  const [onlineSessions] = useState<OnlineClassSession[]>([]);
   const [selectedVideo, setSelectedVideo] = useState<OnlineClassSession | null>(null);
   const [doubtText, setDoubtText] = useState('');
   const [doubtSuccess, setDoubtSuccess] = useState(false);

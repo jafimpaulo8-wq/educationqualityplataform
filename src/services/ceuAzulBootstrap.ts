@@ -328,7 +328,7 @@ export async function bootstrapAndPublishCeuAzul(
       }
     }
 
-    isBootstrapped = portalPublished;
+    isBootstrapped = portalPublished && !localSyncedOnly;
     return {
       ok: portalPublished,
       institution: effectiveInst,
